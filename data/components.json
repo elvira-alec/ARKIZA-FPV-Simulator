@@ -635,7 +635,7 @@
    "cda_m2": [
     0.0062,
     0.023,
-    0.03
+    0.019
    ],
    "source": "https://www.getfpv.com/tbs-source-one-v5-5-frame-kit.html ; x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL",
    "estimate": [
@@ -677,7 +677,7 @@
    "cda_m2": [
     0.0062,
     0.023,
-    0.03
+    0.019
    ],
    "source": "https://github.com/tbs-trappy/source_one (So1-V6-2025-AUG-19.dxf: wheelbase, arm angle, plate thickness, standoffs) ; x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL",
    "estimate": [
@@ -718,7 +718,7 @@
    "cda_m2": [
     0.0062,
     0.023,
-    0.03
+    0.019
    ],
    "source": "https://www.getfpv.com/impulserc-apex-5-base-frame-kit.html ; x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL",
    "estimate": [
@@ -761,7 +761,7 @@
    "cda_m2": [
     0.002,
     0.002,
-    0.0045
+    0.003
    ],
    "source": "https://rcdrone.top/products/air75-ii-brushless-whoop-frame",
    "estimate": [
@@ -802,7 +802,7 @@
    "cda_m2": [
     0.003,
     0.006,
-    0.01
+    0.0066
    ],
    "source": null,
    "estimate": [

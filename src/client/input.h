@@ -51,23 +51,24 @@ class Calibrator {
   std::vector<float> sum_, lo_, hi_;
   int n_ = 0;
 };
-// WASD is the right stick, the mouse turns, its left button is the throttle.
+// WASD is the right stick, the mouse turns. The throttle channel is one key: held or not.
 struct MouseFly {
-  bool on = false, up = false, cut = false;
+  bool on = false;
   bool sink = false;      // let go: false cuts the throttle, true keeps a little less than hovering
   float dx = 0;           // points moved to the right since the last read
   float degrees = 0.12f;  // turn for one point
   float hover = 0.2f;     // throttle that holds this quad in the air
   const Rates* rates = nullptr;
 };
-Bindings mouseBindings(Bindings);  // the same bindings with WASD on roll and pitch
+constexpr int kMouseKey = 1000;  // key codes from here on are mouse buttons
+Bindings mouseBindings();        // WASD, space for throttle, E to arm
 class Pilot {
  public:
   RcInput read(const Bindings&, const PadState&, double dt, const MouseFly& = {});
   bool reset = false, viewPressed = false, markPressed = false, menuPressed = false,
-       trackPressed = false;   // true for one read per press
-  bool camKeys = false;        // up and down arrows tilt the camera, so they do not fly
-  bool keepArm = false;        // a reset leaves the arm switch alone
+       trackPressed = false;          // true for one read per press
+  bool camKeys = false;               // up and down arrows tilt the camera, so they do not fly
+  bool keepArm = false;               // a reset leaves the arm switch alone
   void setMode(int m) { mode_ = m; }  // 0 acro, 1 angle, 2 horizon
   void disarm() {
     arm_ = false;

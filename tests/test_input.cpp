@@ -111,10 +111,11 @@ int main() {
   {  // --- WASD and mouse: the turn follows the mouse, the throttle needs an armed quad
     for (Rates rt : {betaflightDefaultRates(), Rates{}}) {
       Pilot pl;
-      Bindings b = mouseBindings(defaultBindings(PadKind::Keyboard));
-      CHECK(b.ch[kThrottle].keyPos == 0 && b.ch[kPitch].keyPos == KEY_W && b.ch[kRoll].keyPos == KEY_D);
+      Bindings b = mouseBindings();
+      CHECK(b.ch[kThrottle].keyPos == KEY_SPACE && b.ch[kArm].keyPos == KEY_E && b.ch[kPitch].keyPos == KEY_W &&
+            b.ch[kRoll].keyPos == KEY_D);
       MouseFly m;
-      m.on = m.up = true, m.rates = &rt, m.dx = 300, m.degrees = 0.1f;
+      m.on = true, m.rates = &rt, m.dx = 300, m.degrees = 0.1f;
       double turned = 0;
       for (int i = 0; i < 800; i++) {
         RcInput r = pl.read(b, {}, 0.002, m);
@@ -127,16 +128,16 @@ int main() {
       for (bool sink : {false, true}) {  // letting go drops the quad, or keeps a bit less than hovering
         Pilot q;
         MouseFly t;
-        t.on = t.up = true, t.sink = sink, t.hover = 0.2f, t.rates = &rt;
+        t.on = true, t.sink = sink, t.hover = 0.2f, t.rates = &rt;
         PadState arm;
         arm.present = true;
-        arm.buttons = {1};
+        arm.buttons = {1, 1};
         Bindings c = b;
-        c.ch[kArm].button = 0;
+        c.ch[kArm].button = 0, c.ch[kThrottle].button = 1;
         RcInput r;
         for (int i = 0; i < 100; i++) r = q.read(c, arm, 0.005, t);
         CHECK(r.arm && r.throttle > 0.4f);
-        t.up = false;
+        arm.buttons[1] = 0;
         for (int i = 0; i < 200; i++) r = q.read(c, arm, 0.005, t);
         CHECK(sink ? isNear(r.throttle, 0.19f) : r.throttle == 0);
       }

@@ -72,7 +72,7 @@ struct Settings {
   std::vector<std::string> news;  // what the version being installed brings
   bool mouseFly = kWeb;
   bool mouseSink = false;
-  int mouseMode = 1;  // the flight mode used last; angle is easier without sticks
+  int mouseMode = 0;  // the flight mode used last, acro at first
   int mouseSpeed = 100;
   int lastCourse = 0;
   int course = 0;  // 0 map gates, 1 own checkpoints, 2 none
@@ -111,7 +111,7 @@ struct Settings {
   template <class F>
   void prefs(F f) {  // one list for loading and saving
     f("mouse_and_wasd", mouseFly), f("mouse_speed", mouseSpeed), f("mouse_soft_sink", mouseSink),
-        f("mouse_flight_mode", mouseMode), f("updates", updates), f("fullscreen", fullscreen), f("vsync", vsync), f("msaa", msaa),
+        f("mouse_mode", mouseMode), f("updates", updates), f("fullscreen", fullscreen), f("vsync", vsync), f("msaa", msaa),
         f("shadows", shadows), f("grass", detail), f("textures", textures), f("show_fps", showFps);
     f("fps_limit", fpsLimit), f("render_scale", scale), f("view_distance", range), f("fov_deg", fov);
     f("camera_shake", shake), f("osd_hide", osdHide), f("video_static", noise), f("picture_shape", shape),
@@ -350,11 +350,12 @@ struct App {
       if (fs::exists(p)) return p;
     return "";
   }
+  fpv::Bindings stockBinds() { return st.mouseFly ? fpv::mouseBindings() : fpv::defaultBindings(fpv::kindOf(pad)); }
   void loadBinds() {
-    std::string k = pad.present ? pad.name : "keyboard";
+    std::string k = st.mouseFly ? "wasd and mouse" : pad.present ? pad.name : "keyboard";
     if (k == bindKey) return;
     bindKey = k;
-    binds = fpv::defaultBindings(fpv::kindOf(pad));
+    binds = stockBinds();
     if (st.binds.contains(k)) binds = fpv::bindingsFromJson(st.binds[k], binds);
   }
   Screen home() { return flying ? Screen::Pause : Screen::Menu; }
@@ -1116,19 +1117,37 @@ struct App {
     nav(i);
     footer("Shift: bigger steps. Each quad keeps its own profile.");
   }
+  bool bindNeg = false;
+  static int anyKey() {
+    for (int m = MOUSE_BUTTON_LEFT; m <= MOUSE_BUTTON_EXTRA; m++)
+      if (IsMouseButtonPressed(m)) return fpv::kMouseKey + m;
+    return GetKeyPressed();
+  }
+  void freeKey(int k) {  // one key does one thing
+    for (int c = 0; c < fpv::kChannels; c++)
+      for (int* o : {&binds.ch[c].keyPos, &binds.ch[c].keyNeg})
+        if (*o == k) {
+          *o = 0;
+          if (c != bindCh) say(std::string("That key was \"") + fpv::kChannelName[c] + "\" before. Give that one a new key.");
+        }
+  }
   void controls() {
     float s = u(), y = s * 7.2f, d = std::min(s * 2.12f, (H - s * 11.5f) / 20);
     title("CONTROLS");
     fpv::drawText(s * 24, s * 3.5f, s, bindKey.substr(0, 40), {160, 205, 225}, false);
+    const bool sticks = pad.present && !st.mouseFly;
+    bool took = false;  // this frame's key or click was the answer, not a choice in the list
     if (bindCh >= 0) {
       auto& b = binds.ch[bindCh];
       bool stick = bindCh < 4, done = false;
       if (IsKeyPressed(KEY_ESCAPE)) {
         bindCh = wizard = -1;
+        bindNeg = false;
+        took = true;
       } else {
         size_t m = 0;
         float best = 0.6f;  // the axis that moved most
-        for (size_t i = 0; i < pad.axes.size() && i < padBase.axes.size(); i++)
+        for (size_t i = 0; sticks && i < pad.axes.size() && i < padBase.axes.size(); i++)
           if (std::fabs(pad.axes[i] - padBase.axes[i]) > best)
             best = std::fabs(pad.axes[i] - padBase.axes[i]), m = i, done = true;
         if (done) {
@@ -1138,7 +1157,7 @@ struct App {
           if (wizard >= 0 && bindCh == fpv::kThrottle) binds.throttleFromCentre = std::fabs(padBase.axes[m]) < 0.4f;
         }
         if (!done)
-          for (size_t i = 0; i < pad.buttons.size() && i < padBase.buttons.size(); i++)
+          for (size_t i = 0; sticks && i < pad.buttons.size() && i < padBase.buttons.size(); i++)
             if (pad.buttons[i] && !padBase.buttons[i] && !stick) {
               b.button = (int)i;
               b.axis = -1;
@@ -1146,14 +1165,21 @@ struct App {
               break;
             }
         if (!done && wizard < 0 && GetTime() - bindT > 0.2)
-          if (int k = GetKeyPressed()) {
-            b.keyPos = k;
-            if (stick && b.keyNeg == k) b.keyNeg = 0;
-            done = true;
+          if (int k = anyKey()) {
+            freeKey(k);
+            (bindNeg ? b.keyNeg : b.keyPos) = k;
+            took = true;
+            if (stick && !bindNeg) {  // then the key for the other direction
+              bindNeg = true;
+              bindT = GetTime();
+              saveBinds();
+            } else
+              done = true;
           }
         if (done) {
           saveBinds();
           bindCh = -1;
+          bindNeg = false;
           padBase = pad;
           bindT = GetTime();
           if (wizard >= 0 && ++wizard > fpv::kMode) {
@@ -1178,15 +1204,26 @@ struct App {
                                  "move a switch or press a button", "move a switch or press a button",
                                  "move a switch or press a button"};
     static_assert(sizeof kAsk / sizeof *kAsk == fpv::kChannels, "one question for every channel");
-    static const char* kMouse[] = {"D/A", "W/S", "LEFT MOUSE BUTTON", "MOUSE LEFT AND RIGHT"};
+    static const char* kKeys[2][4] = {
+        {"key to ROLL RIGHT", "key to TILT FORWARD", "key for THROTTLE UP", "key to TURN RIGHT"},
+        {"now the key to ROLL LEFT", "now the key to TILT BACK", "now THROTTLE DOWN", "now the key to TURN LEFT"}};
     for (int c = 0; c < fpv::kChannels; c++) {
       bool wait = bindCh == c;
       int r = row(c, y, fpv::kChannelName[c],
-                  wait                                   ? kAsk[c]
-                  : st.mouseFly && !pad.present && c < 4 ? kMouse[c]
-                                                         : fpv::describe(binds.ch[c], c < 4, pad.present),
+                  wait ? (sticks && !bindNeg ? kAsk[c]
+                          : c < 4            ? kKeys[bindNeg][c]
+                                             : "press a key or a mouse button")
+                  : st.mouseFly && c == fpv::kYaw
+                      ? "MOUSE" + (binds.ch[c].keyPos ? ", " + fpv::describe(binds.ch[c], true, false) : std::string())
+                      : fpv::describe(binds.ch[c], c < 4, sticks),
                   false);
-      if (r == 2) {
+      if (!took && bindCh < 0 && wizard < 0 && sel == c && (IsKeyPressed(KEY_DELETE) || IsKeyPressed(KEY_BACKSPACE))) {
+        binds.ch[c] = {};
+        saveBinds();
+      }
+      if (r == 2 && !took) {
+        msg.clear();
+        bindNeg = false;
         bindCh = c;
         padBase = pad;
         bindT = GetTime();
@@ -1202,27 +1239,32 @@ struct App {
       y += d;
     }
     int i = fpv::kChannels;
-    if (row(i++, y, "Keyboard flying", st.mouseFly ? "WASD and mouse" : "the keys above", true)) {
+    if (row(i++, y, "Keyboard flying", st.mouseFly ? "WASD and mouse" : "arrow keys and WASD", true)) {
       st.mouseFly = !st.mouseFly;
+      loadBinds();
       if (flying) hover = fpv::hoverThrottle(net ? net->params() : prm);
-      if (st.mouseFly) say("WASD tilts, mouse left and right turns, left button is throttle, right button cuts it.", true);
+      if (st.mouseFly) say("WASD tilts, the mouse turns, SPACE is the throttle, E arms. All keys can be changed above.", true);
       st.save();
     }
     if (int r = row(i++, y += d, "Mouse speed", TextFormat("%d%%", st.mouseSpeed), true, st.mouseFly))
       st.mouseSpeed = fpv::clampv(st.mouseSpeed + r * 10, 10, 500), st.save();
-    if (row(i++, y += d, "Letting go of left click", st.mouseSink ? "sinks slowly" : "cuts the throttle", true, st.mouseFly))
+    if (row(i++, y += d, "Letting go of throttle", st.mouseSink ? "sinks slowly" : "cuts the throttle", true, st.mouseFly))
       st.mouseSink = !st.mouseSink, st.save();
     if (row(i++, y += d, "Calibrate sticks",
             !pad.present        ? "connect a controller first"
             : binds.cal.empty() ? "not calibrated"
                                 : "calibrated",
             false, pad.present) == 2) {
+      st.mouseFly = false;
+      loadBinds();
       calStep = 0;
       calib.start(pad);
       return go(Screen::Calibrate);
     }
     if (row(i++, y += d, "Set up radio or gamepad", pad.present ? "step by step" : "connect one first", false, pad.present) ==
         2) {
+      st.mouseFly = false;
+      loadBinds();
       wizard = 0;
       padBase = pad;
       bindT = GetTime();
@@ -1237,13 +1279,14 @@ struct App {
       saveBinds();
     }
     if (row(i++, y += d, "Restore defaults", "", false) == 2) {
-      binds = fpv::defaultBindings(fpv::kindOf(pad));
+      binds = stockBinds();
       saveBinds();
     }
     if (row(i++, y += d, "Back", "", false) == 2) return back();
     nav(i);
     footer(bindCh >= 0 || wizard >= 0 ? "Esc cancels"
-                                      : "Enter rebinds one channel. EdgeTX radios: choose USB Joystick on the radio.");
+           : sel < fpv::kChannels     ? "Enter or click: new key or mouse button.   Delete: remove it."
+                                      : "EdgeTX radios: choose USB Joystick on the radio.");
   }
   static std::string pct(int v) { return std::to_string(v) + "%"; }
   static std::string onoff(bool v) { return v ? "on" : "off"; }
@@ -1589,7 +1632,8 @@ struct App {
       scr = Screen::Fly;
       return;
     }
-    if (row(i++, y += d, "New quad at the start", fpv::describe(binds.ch[fpv::kReset], false, pad.present), false) == 2) {
+    if (row(i++, y += d, "New quad at the start", fpv::describe(binds.ch[fpv::kReset], false, pad.present && !st.mouseFly),
+            false) == 2) {
       askReset = true;
       scr = Screen::Fly;
       return;
@@ -1613,12 +1657,15 @@ struct App {
     }
     if (row(i++, y += d, recording ? "Stop recording" : "Record my own course",
             recording ? std::to_string(draft.size()) + " checkpoints so far"
-                      : "press " + fpv::describe(binds.ch[fpv::kMark], false, pad.present) + " in flight for each checkpoint",
+                      : "press " + fpv::describe(binds.ch[fpv::kMark], false, pad.present && !st.mouseFly) +
+                            " in flight for each checkpoint",
             false) == 2) {
       if (recording)
         recording = false;
       else
-        note("PRESS " + fpv::describe(binds.ch[fpv::kMark], false, pad.present) + " WHERE THE START LINE SHOULD BE"), toastT = 6;
+        note("PRESS " + fpv::describe(binds.ch[fpv::kMark], false, pad.present && !st.mouseFly) +
+             " WHERE THE START LINE SHOULD BE"),
+            toastT = 6;
       scr = Screen::Fly;
       return;
     }
@@ -1748,14 +1795,11 @@ struct App {
         mf.on = true, mf.sink = st.mouseSink;
         mf.dx = mouseSkip > 0 ? 0 : GetMouseDelta().x;
         mouseSkip = std::max(0, mouseSkip - 1);
-        mf.up = IsMouseButtonDown(MOUSE_BUTTON_LEFT) && mouseHeld;
-        mf.cut = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
         mf.degrees = 0.0012f * st.mouseSpeed;
         mf.hover = (float)hover;
         mf.rates = &st.profiles[st.prof()];
-        pilot.camKeys = true;
       }
-      rc = pilot.read(st.mouseFly ? fpv::mouseBindings(binds) : binds, pad, dt, mf);
+      rc = pilot.read(binds, pad, dt, mf);
       if (st.mouseFly && rc.mode != st.mouseMode) st.mouseMode = rc.mode, st.save();
       rst = pilot.reset || askReset;
       if (rst && st.rearm && !askReset && rc.arm) rearmT = 0;
@@ -2131,7 +2175,7 @@ struct App {
     if (toastT > 0 && !paused) fpv::drawText((W - fpv::textWidth(toast, u())) / 2, H * 0.30f, u(), toast, {255, 224, 120});
     if (flight < 3 && !demo && !paused && toastT <= 0) {
       std::string h = std::string("Controller: ") + (net ? net->fcName : fcName) + "   Esc: menu   " +
-                      fpv::describe(binds.ch[fpv::kReset], false, pad.present) + ": reset";
+                      fpv::describe(binds.ch[fpv::kReset], false, pad.present && !st.mouseFly) + ": reset";
       fpv::drawText((W - fpv::textWidth(h, u())) / 2, H * 0.22f, u(), h, {220, 226, 230});
     }
     if (paused) pause();

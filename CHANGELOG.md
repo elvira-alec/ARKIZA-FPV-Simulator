@@ -3,9 +3,11 @@
 The newest part is shown in the game when it offers the update. One short line for each change.
 
 ## 1.0.1
-- WASD and mouse: letting go of left click now cuts the throttle
-- WASD and mouse remembers acro, angle or horizon mode
-- Sinking slowly instead is an option under Controls
+- Quads fall faster: the propellers idled too fast and body drag was too high
+- WASD and mouse: SPACE is the throttle, E arms
+- Every key can be changed, also to mouse buttons and in both directions
+- Letting go of the throttle drops the quad; sinking slowly is an option
+- WASD and mouse starts in acro, and remembers the mode you pick
 
 ## 1.0.0
 - First public release

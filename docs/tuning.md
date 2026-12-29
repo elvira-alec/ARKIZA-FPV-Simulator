@@ -24,30 +24,30 @@ build/x64/fpv_flighttest data build/betaflight_sitl
 
 | Manoeuvre | How to fly it | 5-inch 6S | Air75 II | 3-inch 3S |
 |---|---|---|---|---|
-| Hover throttle | Hold still, read throttle | 9.0 % | 19.7 % | 16.6 % |
-| Punch-out height | Hover, full throttle, height gained after 1 s | 27.0 m | 9.5 m | 12.3 m |
-| Punch-out speed | Same, climb speed after 1 s | 40.0 m/s | 14.9 m/s | 17.5 m/s |
-| Top speed | Full throttle at 78° tilt until speed is steady | 155 km/h | 68 km/h | 73 km/h |
-| Long fall | Level, zero throttle for 12 s, sink speed | 15.3 m/s | 10.8 m/s | 13.5 m/s |
+| Hover throttle | Hold still, read throttle | 9.5 % | 16.1 % | 15.7 % |
+| Punch-out height | Hover, full throttle, height gained after 1 s | 28.8 m | 10.4 m | 12.8 m |
+| Punch-out speed | Same, climb speed after 1 s | 44.6 m/s | 16.8 m/s | 18.7 m/s |
+| Top speed | Full throttle at 78° tilt until speed is steady | 177 km/h | 77 km/h | 78 km/h |
+| Long fall | Level, zero throttle for 12 s, sink speed | 17.1 m/s | 11.4 m/s | 13.9 m/s |
 | Roll step | Full stick roll (667°/s here), time to 50 % / 90 % | 16 / 43 ms | 18 / 38 ms | 16 / 45 ms |
 
 Throttle cut from a level hover in angle mode, sticks centred:
 
 | Time after cut | 5-inch drop | 5-inch sink speed | Air75 drop | Air75 sink speed | No air at all |
 |---|---|---|---|---|---|
-| 0.5 s | 0.89 m | 3.6 m/s | 0.97 m | 4.1 m/s | 1.23 m |
-| 1.0 s | 3.51 m | 6.7 m/s | 3.89 m | 7.3 m/s | 4.91 m |
-| 1.5 s | 7.54 m | 9.3 m/s | 8.08 m | 9.2 m/s | 11.04 m |
-| 2.0 s | 12.70 m | 11.2 m/s | 12.93 m | 10.1 m/s | 19.62 m |
+| 0.5 s | 1.00 m | 4.1 m/s | 0.96 m | 4.0 m/s | 1.23 m |
+| 1.0 s | 4.03 m | 7.9 m/s | 3.85 m | 7.4 m/s | 4.91 m |
+| 1.5 s | 8.73 m | 10.8 m/s | 8.09 m | 9.4 m/s | 11.04 m |
+| 2.0 s | 14.72 m | 13.0 m/s | 13.08 m | 10.5 m/s | 19.62 m |
 
 Coast-down: fly level, cut the throttle, keep the quad level, read forward speed.
 
 | Time after cut | 5-inch from 79 km/h | Air75 from 29 km/h |
 |---|---|---|
-| 0.5 s | 69 km/h | 24 km/h |
-| 1.0 s | 62 km/h | 21 km/h |
-| 1.5 s | 55 km/h | 18 km/h |
-| 2.0 s | 49 km/h | 16 km/h |
+| 0.5 s | 70 km/h | 24 km/h |
+| 1.0 s | 63 km/h | 21 km/h |
+| 1.5 s | 57 km/h | 18 km/h |
+| 2.0 s | 52 km/h | 16 km/h |
 
 The quad falls more slowly than in a vacuum because the propellers keep turning at idle and the body has drag.
 

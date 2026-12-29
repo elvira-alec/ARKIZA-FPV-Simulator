@@ -188,12 +188,10 @@ void Calibrator::finish(Bindings& b) const {
   }
   b.deadband = clampv(std::max(b.deadband, noise * 1.3), 0.0, 0.1);  // sticks that jitter at rest need a little more
 }
-Bindings mouseBindings(Bindings b) {
-  const int k[4][2] = {{KEY_D, KEY_A}, {KEY_W, KEY_S}, {0, 0}, {0, 0}};
-  for (int i = 0; i < 4; i++) b.ch[i].keyPos = k[i][0], b.ch[i].keyNeg = k[i][1];
-  for (int i = 4; i < kChannels; i++)
-    for (auto& w : {k[0][0], k[0][1], k[1][0], k[1][1]})
-      if (b.ch[i].keyPos == w) b.ch[i].keyPos = 0;
+Bindings mouseBindings() {
+  Bindings b = defaultBindings(PadKind::Keyboard);
+  const int k[5][2] = {{KEY_D, KEY_A}, {KEY_W, KEY_S}, {KEY_SPACE, kMouseKey + MOUSE_BUTTON_RIGHT}, {0, 0}, {KEY_E, 0}};
+  for (int i = 0; i < 5; i++) b.ch[i].keyPos = k[i][0], b.ch[i].keyNeg = k[i][1];
   return b;
 }
 RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const MouseFly& mouse) {
@@ -205,7 +203,10 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
     if (k.invert) v = -v;
     return true;
   };
-  auto IsDown = [&](int k) { return k && !(camKeys && (k == KEY_UP || k == KEY_DOWN)) && IsKeyDown(k); };
+  auto IsDown = [&](int k) {
+    return k && !(camKeys && (k == KEY_UP || k == KEY_DOWN)) &&
+           (k >= kMouseKey ? IsMouseButtonDown(k - kMouseKey) : IsKeyDown(k));
+  };
   auto keys = [&](int c) {
     auto& k = b.ch[c];
     return (IsDown(k.keyPos) ? 1.f : 0.f) - (IsDown(k.keyNeg) ? 1.f : 0.f);
@@ -226,7 +227,7 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   }
   float v = 0;
   bool stick = axis(kThrottle, v);
-  thr_ = clampv(thr_ + keys(kThrottle) * (float)dt * 0.6f, 0.f, 1.f);
+  if (!mouse.on) thr_ = clampv(thr_ + keys(kThrottle) * (float)dt * 0.6f, 0.f, 1.f);
   float t = 0;
   if (stick) {
     t = b.throttleFromCentre ? std::max(0.f, (v - (float)b.deadband) / (1 - (float)b.deadband)) : (v + 1) / 2;
@@ -272,9 +273,9 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
     }
     if (want > 0.5f) r.yaw = clampv(r.yaw + std::copysign(hi, turn_), -1.f, 1.f);
     turn_ -= std::copysign(std::min(want * (float)dt, std::fabs(turn_)), turn_);
-    if (!arm_ || mouse.cut || reset)
+    if (!arm_ || IsDown(b.ch[kThrottle].keyNeg) || reset)
       mouseThr_ = 0;
-    else if (mouse.up)
+    else if (down(kThrottle))
       mouseThr_ = std::min(1.f, std::max(mouseThr_, mouse.hover) * std::exp(1.9f * (float)std::min(dt, 0.1)));
     else if (mouseThr_ > 0)
       mouseThr_ += ((mouse.sink ? mouse.hover * 0.95f : 0) - mouseThr_) * (float)std::min(1.0, dt * (mouse.sink ? 9 : 25));
@@ -286,6 +287,10 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   return r;
 }
 static std::string keyName(int k) {
+  if (k >= kMouseKey) {
+    const int n = k - kMouseKey;
+    return n == 0 ? "LEFT CLICK" : n == 1 ? "RIGHT CLICK" : n == 2 ? "MIDDLE CLICK" : "MOUSE " + std::to_string(n + 1);
+  }
   if (k >= 33 && k <= 96) return std::string(1, (char)k);
   switch (k) {
     case KEY_SPACE:
@@ -317,7 +322,8 @@ std::string describe(const Binding& b, bool stick, bool pad) {
     s = std::string("AXIS ") + std::to_string(b.axis) + (b.invert ? " INV" : "");
   else if (pad && b.button >= 0)
     s = "BUTTON " + std::to_string(b.button);
-  std::string k = b.keyPos ? keyName(b.keyPos) + (stick && b.keyNeg ? "/" + keyName(b.keyNeg) : "") : "";
+  std::string k = b.keyPos ? keyName(b.keyPos) : "";
+  if (stick && b.keyNeg) k = (k.empty() ? "-" : k) + "/" + keyName(b.keyNeg);
   if (s.empty() && k.empty()) return "not set";
   return s.empty() ? k : k.empty() ? s : s + ", " + k;
 }

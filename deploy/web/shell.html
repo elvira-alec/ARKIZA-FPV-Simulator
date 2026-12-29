@@ -16,7 +16,7 @@ p{margin:0}[hidden]{display:none!important}
 </style></head><body>
 <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
 <div id="start"><h1>ARKIZA Flight Sim</h1>
-<dl><dt>Space</dt><dd>arm the motors</dd><dt>Left click</dt><dd>throttle: hold to climb, let go to drop</dd><dt>Mouse</dt><dd>turn left and right</dd><dt>W A S D</dt><dd>tilt forward, left, back, right</dd><dt>M / R / P</dt><dd>flight mode / new quad / menu</dd></dl>
+<dl><dt>E</dt><dd>arm the motors</dd><dt>Space</dt><dd>throttle: hold to climb, let go to drop</dd><dt>Mouse</dt><dd>turn left and right</dd><dt>W A S D</dt><dd>tilt; the quad holds its angle (acro)</dd><dt>M / R / P</dt><dd>acro or self-levelling / new quad / menu (all keys can be changed there)</dd></dl>
 <button id="go" disabled>Loading</button><p id="msg" role="status" hidden></p></div>
 <script>
 var go = document.getElementById("go"), msg = document.getElementById("msg"), canvas = document.getElementById("canvas");

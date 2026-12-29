@@ -7,8 +7,10 @@ static double table(const double (*t)[2], int n, double x) {
   return t[n - 1][1];
 }
 double escDuty(double u) {
-  static const double t[][2] = {{0, 0}, {.2, .30}, {.4, .49}, {.6, .64}, {.8, .835}, {1, 1}};
-  return table(t, 6, u);
+  // The table of the maker starts far above idle. Down there the duty is what was asked for, otherwise an idling
+  // motor would turn faster than its voltage allows.
+  static const double t[][2] = {{0, 0}, {.06, .06}, {.2, .30}, {.4, .49}, {.6, .64}, {.8, .835}, {1, 1}};
+  return table(t, 7, u);
 }
 double openCircuitCell(double soc, double vMax) {
   static const double t[][2] = {{-.05, .5},  {-.02, 2.7}, {0, 3.27},   {.05, 3.61}, {.1, 3.69},  {.2, 3.75},
@@ -118,33 +120,39 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
     double T = grip * ct * kRho * n * n * D4, Q = std::max(grip, 0.01) * cp * kRho * n * n * D4 * D / (2 * kPi),
            T0 = grip * p.ct0 * kRho * n * n * D4;
     // Descending into the wake: strongest near 0.4-1.4 times hover induced velocity, blown clear by sideways air.
+    const double R = D / 2;
     double vh = std::sqrt(std::max(T0, 1e-6) / (2 * kRho * A)), xd = -vp.z / vh, lat = std::hypot(vp.x, vp.y) / vh;
     double target =
         n > 20 ? clampv((xd - 0.15) / 0.5, 0.0, 1.0) * clampv((2.6 - xd) / 1.2, 0.0, 1.0) * std::exp(-lat * lat * 0.8) : 0;
     s.wash[i] += (target - s.wash[i]) * dt / (target > s.wash[i] ? 0.06 : 0.15);
     if (o.washStrength > 0)
       T *= 1 - o.washStrength * s.wash[i] * clampv(0.14 + 0.13 * smoothNoise(seed, tick, 10 + i, 22), 0.0, 0.5);
+    // Falling fast on slow propellers: the air hits the blades flat, beyond what the thrust curve covers.
+    if (double cover = 0.6 * p.j0 * n * D; -vp.z > cover)
+      T += grip * 0.5 * kRho * 1.1 * p.blades * 0.085 * D * R * (vp.z * vp.z - cover * cover);
     // Ground effect (Cheeseman-Bennett), height clamped so the measured ~20% peak gain is not exceeded.
     V3 mp = s.pos + s.q.rot(p.motorPos[i]);
-    double hAbove = mp.z - std::max(world.ground(mp.x, mp.y), world.waterZ), R = D / 2;
+    double hAbove = mp.z - std::max(world.ground(mp.x, mp.y), world.waterZ);
     if (hAbove < 4 * R && up.z > 0) {
       double k = R / (4 * std::max(hAbove, 0.62 * R));
       T *= 1 + (1 / (1 - k * k) - 1) * up.z;
     }
     // Motor: V = I R + ke w. Solved implicitly because the electrical damping is stiff on small motors.
+    // No-load current is given near full speed. Most of it is iron loss, which fades as the motor slows down.
+    const double i0 = p.i0 * (0.25 + 0.75 * clampv(w * p.ke / std::max(v, 1.0), 0.0, 1.0));
     double tauAero = Q, dnew;
     if (duty[i] > 0) {
-      double a = p.ke * p.ke / p.rEff, b = p.ke * duty[i] * v / p.rEff - p.ke * p.i0 - tauAero + 2 * tauAero,
+      double a = p.ke * p.ke / p.rEff, b = p.ke * duty[i] * v / p.rEff - p.ke * i0 - tauAero + 2 * tauAero,
              c = w > 1 ? 2 * tauAero / w : 0;
       dnew = (w + dt / p.jRotor * b) / (1 + dt / p.jRotor * (a + c));
       double I = (duty[i] * v - p.ke * dnew) / p.rEff, lim = p.escAmp;
       if (std::fabs(I) > lim) {
         I = clampv(I, -lim, lim);
-        dnew = w + dt / p.jRotor * (p.ke * (I - p.i0) - tauAero);
+        dnew = w + dt / p.jRotor * (p.ke * (I - i0) - tauAero);
       }
       s.amps += I * duty[i];
     } else
-      dnew = w - dt / p.jRotor * (tauAero + p.ke * p.i0);
+      dnew = w - dt / p.jRotor * (tauAero + p.ke * i0);
     dnew = std::max(dnew, 0.0);
     double react = -p.spin[i] * (Q + p.jRotor * (dnew - w) / dt);  // drag torque plus rotor acceleration
     s.motorW[i] = dnew;

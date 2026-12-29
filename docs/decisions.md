@@ -33,6 +33,8 @@ It is closed source and its physics is its developers' own work, so it was not d
 | Prop thrust and torque against airspeed | With x = J/J0: CT/CT0 = 1 − 0.35x − 0.65x², CP/CP0 = 1 − 0.78x² | Fitted to UIUC data for the DA4052 5x3.75 three-blade, read from a third-party copy (GitHub: pfreitas97, `Parser_UIUC_AeroData`) |
 | Zero-thrust advance ratio J0 | 0.95 × pitch / diameter | ESTIMATE from two UIUC props |
 | Rotor and body drag | Quadratic per axis plus rotor drag | TU Delft M16: https://github.com/tudelft/optimal_quad_control_RL. Other frames: ESTIMATE |
+| Idle speed | Below 6 % throttle the ESC duty equals the command. The no-load current fades with motor speed | Follows from motor voltage and KV. The fade is an ESTIMATE |
+| Falling flat | Body: seen area times 1.25. Blades: hit flat by the air above the range of the thrust curve, factor 1.1 | Area from the frame dimensions, factors ESTIMATE. A 5-inch settles at 17.1 m/s. For comparison only: 18.5 m/s was reported for an uncontrolled small quadcopter of another type (AIAA 2023-1741, abstract) |
 | Battery | Open-circuit voltage curve, 70 % ohmic and 30 % slow resistance with 1.5 s time constant | Curve from UFine, Tycorun and circuits-diy articles. The split follows an idea in SimITL (GPL). All cell resistances: ESTIMATE |
 | Ground effect | Cheeseman and Bennett, limited to about 20 % | Textbook formula |
 | Prop wash | Random thrust changes when sinking into your own air | Literature reports more than 15 % variation (ScienceDirect). Strength and frequency: ESTIMATE |
