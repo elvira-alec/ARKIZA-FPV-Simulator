@@ -349,6 +349,7 @@ World World::load(const std::string& path) {
       bool small = e.value("small", false);
       for (int i = 0; i < want * 12 && done < want; i++) {
         double x = cx + (hash01(i, 1, rs) * 2 - 1) * R, y = cy + (hash01(i, 2, rs) * 2 - 1) * R;
+        if (std::max(std::fabs(x), std::fabs(y)) < e.value("min_radius", 0.0)) continue;
         if (std::fabs(x) > w.terrain.half - 4 || std::fabs(y) > w.terrain.half - 4) continue;
         if (cluster && valueNoise(x / 28, y / 28, rs) < cluster - 0.5) continue;
         V3 n;

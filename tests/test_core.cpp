@@ -173,7 +173,7 @@ int main(int argc, char** argv) {
     CHECK(a.pos.x == b.pos.x && a.q.w == b.q.w && a.motorW[2] == b.motorW[2], "determinism");
   }
   // --- maps load, laps count in order, collisions stop and crash
-  for (const char* m : {"race", "park", "open"}) {
+  for (const char* m : {"race", "park", "open", "site", "town"}) {
     World w = World::load(data + "/maps/" + m + ".json");
     QuadState s;
     resetQuad(s, p5, w);
@@ -211,6 +211,32 @@ int main(int argc, char** argv) {
       double d;
       CHECK(!w.contact(g.c, 0.4, n, d), "gate opening is clear");
     }
+  }
+  for (uint32_t seed = 1; seed <= 8; seed++) {  // castle ruin: a quad 0.5 m wide can reach every room at flying height
+    World w;
+    PropDef d;
+    d.type = "great_ruin";
+    d.seed = seed;
+    addProp(w, d);
+    w.buildGrid();
+    const double g = 0.4;
+    const int nx = 250, ny = 200;
+    std::vector<char> st(nx * ny, 0);
+    V3 n;
+    double dep;
+    for (int j = 0; j < ny; j++)
+      for (int i = 0; i < nx; i++) st[j * nx + i] = w.contact({(i - nx / 2) * g, (j - ny / 2) * g, 1.6}, 0.25, n, dep);
+    std::vector<int> q{0};
+    st[0] = 2;
+    while (!q.empty()) {
+      int k = q.back(), i = k % nx, j = k / nx;
+      q.pop_back();
+      for (auto [a, b] : {std::pair<int, int>{i + 1, j}, {i - 1, j}, {i, j + 1}, {i, j - 1}})
+        if (a >= 0 && b >= 0 && a < nx && b < ny && !st[b * nx + a]) st[b * nx + a] = 2, q.push_back(b * nx + a);
+    }
+    int open = 0, lost = 0;
+    for (char c : st) open += c == 2, lost += c == 0;
+    CHECK(lost < open * 0.004, "castle ruin seed %u has closed rooms: %d of %d cells", seed, lost, open);
   }
   struct Way {
     const char* type;

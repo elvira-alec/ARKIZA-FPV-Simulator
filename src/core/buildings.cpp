@@ -1,0 +1,633 @@
+// Large and dense structures: the castle ruin, the building site and the old town.
+#include "scenery_build.h"
+namespace fpv {
+namespace {
+const C kCon{166, 164, 160}, kCon2{146, 146, 146}, kSteel{104, 112, 124}, kRust{150, 84, 56}, kPlank{196, 158, 104},
+    kYellow{236, 178, 44}, kOrange{232, 112, 44}, kBrick{162, 94, 74};
+Quat yawQ(double a) { return Quat::axis({0, 0, 1}, a); }
+// Floor with a square hole; fly up or down through it.
+void slab(Build& b, double x0, double y0, double x1, double y1, double z, double th, C c, double hx = 0, double hy = 0,
+          double hw = 0) {
+  auto put = [&](double a, double e, double f, double g) {
+    if (f - a > .05 && g - e > .05) b.box({(a + f) / 2, (e + g) / 2, z - th / 2}, {f - a, g - e, th}, b.vary(c, .04));
+  };
+  if (hw <= 0) return put(x0, y0, x1, y1);
+  put(x0, y0, hx - hw / 2, y1);
+  put(hx + hw / 2, y0, x1, y1);
+  put(hx - hw / 2, y0, hx + hw / 2, hy - hw / 2);
+  put(hx - hw / 2, hy + hw / 2, hx + hw / 2, y1);
+}
+void ring(Build& b, V3 o, double r, int n, double h, double th, C c, uint32_t open, double doorW, double doorH, double ragged,
+          double foot) {
+  for (int i = 0; i < n; i++) {
+    double a = 2 * kPi * i / n, e = 2 * kPi * (i + 1) / n;
+    V3 A = o + V3{r * std::cos(a), r * std::sin(a), 0}, B = o + V3{r * std::cos(e), r * std::sin(e), 0};
+    std::vector<Hole> q;
+    if (open >> i & 1) q.push_back({len(B - A) / 2, doorW, 0, doorH});
+    if (h > 7 && i % 2) q.push_back({len(B - A) / 2, .95, h * .55, h * .55 + 2});
+    wall(b, A, B, h, th, c, q, ragged, foot);
+  }
+}
+struct Room {
+  double x0, y0, x1, y1;
+  double w() const { return x1 - x0; }
+  double h() const { return y1 - y0; }
+  double area() const { return w() * h(); }
+};
+struct Part {  // a wall line of the plan
+  bool vert;
+  double c, a, b;
+  bool outer;
+};
+void splitRooms(Build& b, Room r, std::vector<Room>& rooms, std::vector<Part>& parts, int depth) {
+  double mn = std::min(r.w(), r.h()), mx = std::max(r.w(), r.h()), stop = b.rnd(38, 230);
+  if (mx < 9.5 || (depth > 2 && r.area() < stop && mx / mn < 3.2)) {
+    rooms.push_back(r);
+    return;
+  }
+  bool vert = mx / mn > 1.35 ? r.w() > r.h() : b.rnd() > .5;
+  if ((vert ? r.w() : r.h()) < 9.5) vert = !vert;
+  double lo = vert ? r.x0 : r.y0, L = vert ? r.w() : r.h(), c = lo + clampv(L * b.rnd(.28, .72), 4.6, L - 4.6);
+  parts.push_back(vert ? Part{true, c, r.y0, r.y1, false} : Part{false, c, r.x0, r.x1, false});
+  Room p = r, q = r;
+  (vert ? p.x1 : p.y1) = c;
+  (vert ? q.x0 : q.y0) = c;
+  splitRooms(b, p, rooms, parts, depth + 1);
+  splitRooms(b, q, rooms, parts, depth + 1);
+}
+// Big ruined castle. The plan is cut into rooms of very different size; every dividing wall gets at
+// least one opening, so all rooms are connected.
+void greatRuin(Build& b) {
+  const double L = b.d.len ? b.d.len : 78, W = b.d.w ? b.d.w : 58, z = b.low(L, W) - .3;
+  const C c1{178, 168, 148}, c2{164, 154, 136};
+  std::vector<Room> rooms;
+  std::vector<Part> parts{{true, -L / 2, -W / 2, W / 2, true},
+                          {true, L / 2, -W / 2, W / 2, true},
+                          {false, -W / 2, -L / 2, L / 2, true},
+                          {false, W / 2, -L / 2, L / 2, true}};
+  splitRooms(b, {-L / 2, -W / 2, L / 2, W / 2}, rooms, parts, 0);
+  std::vector<V3> doors;
+  for (size_t k = 0; k < parts.size(); k++) {
+    auto& p = parts[k];
+    std::vector<double> j{p.a, p.b};
+    for (auto& q : parts)
+      if (q.vert != p.vert && (std::fabs(q.a - p.c) < .01 || std::fabs(q.b - p.c) < .01) && q.c > p.a + .1 && q.c < p.b - .1)
+        j.push_back(q.c);
+    std::sort(j.begin(), j.end());
+    size_t best = 0;
+    for (size_t i = 0; i + 1 < j.size(); i++)
+      if (j[i + 1] - j[i] > j[best + 1] - j[best]) best = i;
+    std::vector<Hole> h;
+    double H = p.outer ? 7.5 : b.rnd(5.2, 9);
+    for (size_t i = 0; i + 1 < j.size(); i++) {
+      double u = j[i] - p.a, S = j[i + 1] - j[i];
+      if (S < 2.9) continue;
+      if (i == best || b.rnd() < .6) {
+        double w = std::min(b.rnd(1.5, 3.4), S - 1.4), x = u + .7 + w / 2 + (S - 1.4 - w) * b.rnd();
+        h.push_back({x, w, z, b.rnd(2.3, 4)});
+        doors.push_back(p.vert ? V3{p.c, p.a + x, 0} : V3{p.a + x, p.c, 0});
+      }
+      if (S > 5 && b.rnd() < .5) h.push_back({u + S * b.rnd(.25, .75), b.rnd(1.2, 2.2), 4.5, 6.4});  // hole high up
+    }
+    V3 A = p.vert ? V3{p.c, p.a, 0} : V3{p.a, p.c, 0}, B = p.vert ? V3{p.c, p.b, 0} : V3{p.b, p.c, 0};
+    wall(b, A, B, H, p.outer ? 1.2 : .7, k & 1 ? c1 : c2, h, p.outer ? .3 : b.rnd(.04, .5), z);
+  }
+  size_t court = 0;
+  for (size_t i = 0; i < rooms.size(); i++)
+    if (rooms[i].area() > rooms[court].area()) court = i;
+  int towers = 0;
+  for (size_t i = 0; i < rooms.size(); i++) {
+    Room r = rooms[i];
+    double cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2, mn = std::min(r.w(), r.h()), mx = std::max(r.w(), r.h());
+    auto nearDoor = [&](double x, double y, double d) {
+      for (auto& q : doors)
+        if (std::hypot(q.x - x, q.y - y) < d) return true;
+      return false;
+    };
+    slab(b, r.x0, r.y0, r.x1, r.y1, .06, .5, i % 3 ? C{150, 142, 124} : C{136, 134, 110});
+    if (i == court) {  // open yard with a broken fountain and a colonnade
+      b.cone({cx, cy, 0}, 1.8, 1.7, .7, 8, kStone, kStone2);
+      b.cone({cx, cy, .7}, .4, .3, 1.5, 6, kStone, kStone);
+      for (double x = r.x0 + 2.4; x < r.x1 - 1.8; x += 3)
+        if (b.rnd() > .2) b.cone({x, r.y0 + 2.4, 0}, .34, .3, b.rnd(1.2, 4.6), 7, c1, c2);
+      continue;
+    }
+    double t = b.rnd();
+    if (mx / mn > 2 && mn < 8) {  // passage with ribs overhead
+      bool alongX = r.w() > r.h();
+      for (double u = (alongX ? r.x0 : r.y0) + 1.6; u < (alongX ? r.x1 : r.y1) - 1; u += 3.1) {
+        if (b.rnd() < .15) continue;
+        double h = 3.4;
+        V3 A = alongX ? V3{u, r.y0, h} : V3{r.x0, u, h}, B = alongX ? V3{u, r.y1, h} : V3{r.x1, u, h},
+           M = alongX ? V3{u, cy, h + 1.5} : V3{cx, u, h + 1.5};
+        b.beam(A, M, .22, c2, 5);
+        b.beam(B, M, .22, c2, 5);
+      }
+    } else if (r.area() > 105) {  // hall: columns, some fallen, with arches between them
+      bool alongX = r.w() > r.h();
+      double lo = (alongX ? r.x0 : r.y0) + 2.6, hi = (alongX ? r.x1 : r.y1) - 2.4, off = mn * .24;
+      for (int s = -1; s <= 1; s += 2) {
+        V3 prev;
+        bool have = false;
+        for (double u = lo; u < hi; u += 4.1) {
+          V3 p = alongX ? V3{u, cy + s * off, 0} : V3{cx + s * off, u, 0};
+          bool up = b.rnd() > .22 && !nearDoor(p.x, p.y, 1.8);
+          if (up) b.cone(p, .48, .4, 4.8, 8, c1, c2);
+          if (up && have) {
+            V3 m = (p + prev) * .5;
+            b.beam({prev.x, prev.y, 4.5}, {m.x, m.y, 5.6}, .25, c2, 5);
+            b.beam({p.x, p.y, 4.5}, {m.x, m.y, 5.6}, .25, c2, 5);
+          }
+          prev = p;
+          have = up;
+        }
+      }
+    } else if (t < .3 && towers < 4 && mn > 5) {  // tower shaft above the room, open at the top
+      towers++;
+      double T = b.rnd(14, 21), g = 5.2, o = .35;
+      Room q{r.x0 + o, r.y0 + o, r.x1 - o, r.y1 - o};
+      auto win = [&](double S) { return std::vector<Hole>{{S * .5, 1.7, 1.8, 4.2}, {S * .5, 1.5, 7, 9}}; };
+      double h = T - g;
+      wall(b, {q.x0, q.y0, g}, {q.x1, q.y0, g}, h, .6, c1, win(q.w()), .1);
+      wall(b, {q.x0, q.y1, g}, {q.x1, q.y1, g}, h, .6, c2, win(q.w()), .5);
+      wall(b, {q.x0, q.y0, g}, {q.x0, q.y1, g}, h, .6, c2, win(q.h()), .15);
+      wall(b, {q.x1, q.y0, g}, {q.x1, q.y1, g}, h, .6, c1, win(q.h()), .35);
+      slab(b, r.x0, r.y0, r.x1, r.y1, g, .35, c2, cx, cy, 2.8);
+    } else if (t < .62) {  // upper floor, partly there
+      double hw = std::min(mn - 1.6, b.rnd(2.2, 3.6)),
+             hx = clampv(cx + b.rnd(-1, 1) * r.w() * .2, r.x0 + hw / 2 + .5, r.x1 - hw / 2 - .5);
+      slab(b, r.x0, r.y0, b.rnd() < .4 ? cx + hw * .5 : r.x1, r.y1, 4.35, .3, C{150, 128, 98}, hx, cy, hw);
+    } else if (t < .8) {  // roof beams only
+      for (double x = r.x0 + 1.2; x < r.x1 - .6; x += 1.9)
+        if (b.rnd() > .25) b.beam({x, r.y0, 4.7}, {x + b.rnd(-.4, .4), r.y1, b.rnd() < .2 ? 1.2 : 4.7}, .14, kDarkWood, 5);
+    }
+    if (mn > 6.5 && r.area() < 160)  // cut corners make odd-shaped rooms
+      for (int s = 0; s < 4; s++) {
+        double x = s & 1 ? r.x1 : r.x0, y = s & 2 ? r.y1 : r.y0, k = b.rnd(1.6, 2.8);
+        if (b.rnd() < .5 || nearDoor(x, y, k + 2.4)) continue;
+        wall(b, {x + (s & 1 ? -k : k), y, 0}, {x, y + (s & 2 ? -k : k), 0}, b.rnd(3, 5.5), .5, c2, {}, .3, z);
+      }
+    for (int k = 0; k < 3; k++) {
+      double x = b.rnd(r.x0 + 1, r.x1 - 1), y = b.rnd(r.y0 + 1, r.y1 - 1), s = b.rnd(.25, .65);
+      if (!nearDoor(x, y, 2)) b.lump({x, y, .1}, {s, s * .8, s * .7}, b.vary(c2), 10, .25);
+    }
+  }
+  for (int s = 0; s < 4; s++) {  // round corner towers, hollow
+    V3 o{(s & 1 ? 1 : -1) * (L / 2 + 2.2), (s & 2 ? 1 : -1) * (W / 2 + 2.2), 0};
+    ring(b, o, 4.6, 8, s == 1 ? 5 : b.rnd(9, 14), .8, c1, 0b10110101, 1.9, 3, .22, z);
+  }
+  V3 ap{L / 2, 0, 0};  // half-round chapel end
+  for (int i = 0; i < 6; i++) {
+    double a = -kPi / 2 + kPi * i / 6, e = a + kPi / 6;
+    V3 A = ap + V3{7 * std::cos(a), 7 * std::sin(a), 0}, B = ap + V3{7 * std::cos(e), 7 * std::sin(e), 0};
+    wall(b, A, B, 6.5, .7, c1, {{len(B - A) / 2, 1.6, i == 2 || i == 4 ? z : 1.6, 4.6}}, .15, z);
+  }
+  for (int i = 0; i < 26; i++) {
+    double a = b.rnd() * 6.28, x = std::cos(a) * L * b.rnd(.56, .66), y = std::sin(a) * W * b.rnd(.6, .72), s = b.rnd(.3, .9);
+    b.lump({x, y, b.groundAt(x, y) + .1}, {s, s * .8, s * .6}, b.vary(c2), 11, .25);
+  }
+}
+// ---- building site ----
+void concreteFrame(Build& b) {  // half-built block. len x w bays, variant floors
+  const double bay = 4.6, F = 3.3;
+  int nx = b.d.len ? (int)b.d.len : 4, ny = b.d.w ? (int)b.d.w : 3, fl = b.d.variant ? b.d.variant : 3;
+  double L = nx * bay, W = ny * bay, z = b.low(L, W);
+  slab(b, -L / 2 - .3, -W / 2 - .3, L / 2 + .3, W / 2 + .3, .08, .3 - z, kCon2);
+  for (int f = 0; f < fl; f++) {
+    bool top = f == fl - 1;
+    for (int i = 0; i <= nx; i++)
+      for (int j = 0; j <= ny; j++) {
+        double x = -L / 2 + i * bay, y = -W / 2 + j * bay, h = top && b.rnd() < .4 ? F * .55 : F;
+        b.box({x, y, f * F + h / 2}, {.4, .4, h}, b.vary(kCon, .04));
+        if (top)
+          for (int k = 0; k < 3; k++)
+            b.beam({x - .12 + .12 * k, y + (k & 1) * .1, f * F + h}, {x - .14 + .14 * k, y + (k & 1) * .12, f * F + h + .9}, .022,
+                   kRust, 4);
+      }
+    if (top) continue;
+    for (int i = 0; i < nx; i++)
+      for (int j = 0; j < ny; j++) {
+        double x = -L / 2 + i * bay, y = -W / 2 + j * bay, k = b.rnd();
+        if (f == fl - 2 && k < .28) {  // still formwork: joists on props
+          for (int q = 0; q < 4; q++) b.box({x + .6 + q * 1.1, y + bay / 2, (f + 1) * F - .1}, {.12, bay, .16}, kPlank);
+          continue;
+        }
+        bool hole = k > .72;
+        slab(b, x, y, x + bay, y + bay, (f + 1) * F, .26, kCon, x + bay / 2, y + bay / 2, hole ? 2.3 : 0);
+        if (!hole && k < .45)
+          for (int q = 0; q < 2; q++)
+            b.beam({x + 1.4 + q * 1.8, y + 1.3 + q, f * F}, {x + 1.4 + q * 1.8, y + 1.3 + q, (f + 1) * F - .25}, .045, kOrange,
+                   5);
+      }
+    for (int s = -1; s <= 1; s += 2) {  // some block walls going up, edge rails elsewhere
+      for (int i = 0; i < nx; i++) {
+        double k = b.rnd(), x = -L / 2 + i * bay;
+        V3 A{x + .2, s * W / 2, f * F}, B{x + bay - .2, s * W / 2, f * F};
+        if (k < .22)
+          wall(b, A, B, F - .26, .2, kBrick, {{bay / 2 - .2, 1.9, .8, 2.5}});
+        else if (k < .36)
+          wall(b, A, B, 1.7, .2, kBrick, {}, .7);
+        else if (f)
+          for (double h : {.5, 1.05}) b.beam(A + V3{0, 0, h}, B + V3{0, 0, h}, .03, kYellow, 4);
+      }
+      for (int j = 0; j < ny; j++) {
+        double k = b.rnd(), y = -W / 2 + j * bay;
+        V3 A{s * L / 2, y + .2, f * F}, B{s * L / 2, y + bay - .2, f * F};
+        if (j != ny / 2 && k < .3)
+          wall(b, A, B, F - .26, .2, kBrick, {{bay / 2 - .2, 1.8, .7, 2.5}});
+        else if (f)
+          for (double h : {.5, 1.05}) b.beam(A + V3{0, 0, h}, B + V3{0, 0, h}, .03, kYellow, 4);
+      }
+    }
+  }
+  double sx = -L / 2 + bay * .5;  // ramp stairs in one bay
+  b.box({sx, -W / 2 - 1.1, F / 2}, {5.4, 1.3, .2}, kCon2, Quat::axis({0, 1, 0}, -.65));
+}
+void scaffold(Build& b) {  // along x, fly between the levels or lengthwise
+  double L = b.d.len ? b.d.len : 10, D = 1.7, H = 2.1;
+  int n = std::max(1, (int)std::lround(L / 2.5)), lv = b.d.variant ? b.d.variant : 3;
+  double st = L / n;
+  for (int i = 0; i <= n; i++)
+    for (int s = -1; s <= 1; s += 2) {
+      double x = -L / 2 + i * st, g = std::min(b.groundAt(x, s * D / 2), 0.0);
+      b.beam({x, s * D / 2, g - .1}, {x, s * D / 2, lv * H + 1.1}, .04, kSteel, 5);
+    }
+  for (int k = 1; k <= lv; k++) {
+    for (int s = -1; s <= 1; s += 2)
+      for (double h : {0., 1.}) b.beam({-L / 2, s * D / 2, k * H + h}, {L / 2, s * D / 2, k * H + h}, .032, kSteel, 4);
+    for (int i = 0; i < n; i++)
+      if (b.rnd() < .78) b.box({-L / 2 + (i + .5) * st, 0, k * H + .05}, {st, D - .15, .07}, b.vary(kPlank, .1));
+    int i = int(b.rnd() * n);
+    b.beam({-L / 2 + i * st, D / 2, (k - 1) * H}, {-L / 2 + (i + 1) * st, D / 2, k * H}, .03, kYellow, 4);
+  }
+}
+void crane(Build& b) {  // tower crane with a load on the hook
+  double H = b.d.h ? b.d.h : 26, w = .85, J = b.d.len ? b.d.len : 24;
+  b.box({0, 0, .3}, {4.2, 4.2, 1.2}, kCon);
+  auto lattice = [&](V3 a, V3 e, double r, int n, V3 u, V3 v) {
+    for (int i = 0; i < 4; i++) {
+      V3 o = u * ((i & 1 ? 1 : -1) * r) + v * ((i & 2 ? 1 : -1) * r);
+      b.beam(a + o, e + o, .07, kYellow, 4);
+    }
+    for (int i = 0; i < n; i++)
+      for (int s = 0; s < 2; s++) {
+        V3 p = a + (e - a) * (double(i) / n), q = a + (e - a) * (double(i + 1) / n), o = s ? u * r : v * r, t = s ? v * r : u * r;
+        double g = i & 1 ? 1 : -1;
+        b.beam(p + o - t * g, q + o + t * g, .04, kYellow, 4);
+        b.beam(p - o + t * g, q - o - t * g, .04, kYellow, 4);
+      }
+  };
+  lattice({0, 0, .8}, {0, 0, H}, w, 9, {1, 0, 0}, {0, 1, 0});
+  b.box({0, 0, H + .3}, {2.2, 2.2, .6}, kSteel);
+  b.box({1.2, -1.3, H + 1.3}, {1.6, 1.2, 1.7}, kWhite);
+  lattice({1, 0, H + 1}, {J, 0, H + 1}, .5, 9, {0, 1, 0}, {0, 0, 1});
+  lattice({-1, 0, H + 1}, {-8, 0, H + 1}, .5, 3, {0, 1, 0}, {0, 0, 1});
+  b.box({-7, 0, H - .1}, {2, 1.4, 2.4}, kCon2);
+  b.beam({0, 0, H + .6}, {0, 0, H + 5}, .14, kYellow, 5);
+  b.beam({0, 0, H + 5}, {J * .75, 0, H + 1.5}, .035, kIron, 4);
+  b.beam({0, 0, H + 5}, {-7, 0, H + 1.5}, .035, kIron, 4);
+  double tx = J * b.rnd(.45, .9), lz = b.rnd(6, 11);
+  b.beam({tx, 0, lz + 1.4}, {tx, 0, H + .5}, .03, kIron, 4);
+  for (int s = -1; s <= 1; s += 2) b.beam({tx, s * 1.8, lz}, {tx, 0, lz + 1.4}, .025, kIron, 4);
+  b.box({tx, 0, lz}, {.3, 5.5, .35}, kRust);
+}
+void containerAt(Build& b, V3 o, Quat r, C c, bool open) {
+  const double L = 6.06, W = 2.6, H = 2.7, t = .09;
+  auto P = [&](double x, double y, double z, V3 s, C k) { b.box(o + r.rot({x, y, z}), s, k, r); };
+  P(0, W / 2, H / 2, {L, t, H}, c);
+  P(0, -W / 2, H / 2, {L, t, H}, c);
+  P(0, 0, H - t / 2, {L, W, t}, b.vary(c));
+  P(0, 0, .06, {L, W, .12}, kDarkWood);
+  if (!open)
+    for (int s = -1; s <= 1; s += 2) P(s * L / 2, 0, H / 2, {t, W, H}, b.vary(c, .1));
+  else
+    for (int s = -1; s <= 1; s += 2) P(L / 2 + .55, s * (W / 2 + .4), H / 2, {1.25, t, H - .2}, b.vary(c, .1));
+  for (int i = -2; i <= 2; i++)
+    for (int s = -1; s <= 1; s += 2) P(i * 1.15, s * (W / 2 + .06), H / 2, {.5, .05, H - .3}, b.vary(c, .08));
+}
+C crateColour(Build& b) {
+  static const C k[] = {{184, 64, 48}, {44, 98, 142}, {58, 122, 92}, {214, 132, 48}, {120, 124, 130}};
+  return k[std::min(4, int(b.rnd() * 5))];
+}
+void container(Build& b) { containerAt(b, {0, 0, 0}, {}, crateColour(b), b.d.variant == 0); }
+void containerStack(Build& b) {  // two columns with a slot between, one bridging on top
+  C c = crateColour(b);
+  for (int s = -1; s <= 1; s += 2) {
+    containerAt(b, {0, s * 2.6, 0}, {}, crateColour(b), b.rnd() < .6);
+    if (b.rnd() < .75)
+      containerAt(b, {b.rnd(-.8, .8), s * 2.6, 2.75}, yawQ(b.rnd(-.06, .06)), crateColour(b), b.rnd() < .5);
+    else
+      containerAt(b, {0, s * 2.6, 2.75}, {}, c, true);
+  }
+  containerAt(b, {b.rnd(-1, 1), 0, 5.5}, yawQ(kPi / 2), crateColour(b), true);
+}
+void tubeWalls(Build& b, V3 o, double r, double L, int n, C c) {  // concrete pipe along x
+  for (int i = 0; i < n; i++) {
+    double a = 2 * kPi * (i + .5) / n, w = 2 * (r + .16) * std::tan(kPi / n);
+    b.box(o + V3{0, (r + .08) * std::cos(a), (r + .08) * std::sin(a)}, {L, .16, w}, b.vary(c, .04), Quat::axis({1, 0, 0}, a));
+  }
+}
+void pipeGate(Build& b) {  // one large culvert ring; opening w x h
+  double r = b.d.w / 2 * 1.04;
+  tubeWalls(b, {0, 0, b.d.h / 2}, r, b.d.len ? b.d.len : 4, 12, kCon);
+  for (int s = -1; s <= 1; s += 2) b.box({0, s * r * .95, .1}, {1.6, .5, .8}, kDarkWood);
+}
+void pipeStack(Build& b) {
+  double r = .82, d = 2 * r + .36, h = d * .866, L = 5;
+  for (int i = -1; i <= 1; i++) tubeWalls(b, {0, i * d, r + .16}, r, L, 8, kCon);
+  for (int s = -1; s <= 1; s += 2) tubeWalls(b, {b.rnd(-.3, .3), s * d / 2, r + .16 + h}, r, L, 8, kCon2);
+}
+void excavator(Build& b) {
+  C y = kYellow;
+  for (int s = -1; s <= 1; s += 2) b.box({0, s * 1.05, .45}, {3.6, .55, .9}, kIron);
+  Quat r = yawQ(b.rnd(-.8, .8));
+  b.box({0, 0, 1.05}, {2, 1.6, .3}, kIron);
+  b.box(r.rot({-.5, 0, 1.9}), {2.8, 2.3, 1.3}, y, r);
+  b.box(r.rot({.7, .65, 2.4}), {1.3, 1, 1.7}, kGlass, r);
+  V3 a = r.rot({.9, -.3, 1.8}), e = r.rot({3.6, -.3, 4.8}), f = r.rot({5.6, -.3, 2.7}), g = r.rot({5.1, -.3, 1.2});
+  b.beam(a, e, .26, y, 4, .2);
+  b.beam(e, f, .2, y, 4, .15);
+  b.beam(f, g, .13, kIron, 4);
+  b.box(g, {.9, 1.1, .9}, kIron, r * Quat::axis({0, 1, 0}, .5), .6);
+}
+void truck(Build& b) {
+  for (double x : {-2.2, -1.1, 2.1})
+    for (int s = -1; s <= 1; s += 2) b.cone({x, s * 1.05 - .2, .5}, .5, .5, .4, 8, kIron, kIron, Quat::axis({1, 0, 0}, -kPi / 2));
+  b.box({0, 0, .95}, {6.6, 1.1, .35}, kIron);
+  b.box({2.4, 0, 2}, {1.7, 2.3, 1.9}, kOrange);
+  b.box({3.2, 0, 2.4}, {.15, 2, .8}, kGlass);
+  Quat r = Quat::axis({0, 1, 0}, b.rnd() < .4 ? .55 : 0);
+  V3 o{-3, 0, 1.2};
+  auto P = [&](V3 c, V3 s) { b.box(o + r.rot(c), s, kSteel, r); };
+  P({2, 0, .1}, {4.2, 2.4, .15});
+  for (int s = -1; s <= 1; s += 2) P({2, s * 1.2, .7}, {4.2, .12, 1.2});
+  P({4.05, 0, .8}, {.12, 2.4, 1.5});
+}
+void siteCabin(Build& b) {
+  int n = b.d.variant ? b.d.variant : 2;
+  for (int k = 0; k < n; k++) {
+    b.box({0, 0, 1.4 + k * 2.8}, {6, 2.5, 2.6}, k & 1 ? C{208, 214, 218} : C{96, 134, 164});
+    for (double x : {-1.7, 1.5}) b.box({x, -1.26, 1.7 + k * 2.8}, {1.4, .06, 1}, kGlass);
+    b.box({0, 0, 2.75 + k * 2.8}, {6.2, 2.7, .12}, kIron);
+  }
+  if (n > 1) b.box({-3.9, -.4, 1.4}, {4, .9, .14}, kSteel, Quat::axis({0, 1, 0}, -.8));
+}
+void pallet(Build& b) {
+  double t = b.rnd();
+  b.box({0, 0, .1}, {1.2, 1, .16}, kPlank);
+  if (t < .5)
+    b.box({0, 0, .7}, {1.1, .95, 1.05}, b.vary(kBrick, .1));
+  else if (t < .8)
+    b.box({0, 0, .45}, {1.1, .9, .55}, b.vary(kCon, .1));
+  else
+    for (int i = 0; i < 3; i++) b.cone({-.4 + .4 * i, 0, .2}, .19, .19, .75, 7, kOrange, kIron);
+}
+void beamStack(Build& b) {
+  for (int k = 0; k < 3; k++)
+    for (int i = 0; i < 4 - k; i++)
+      b.box({b.rnd(-.3, .3), (i - (3 - k) / 2.) * .45, .2 + k * .36}, {6.5, .3, .32}, b.vary(b.d.variant ? kPlank : kRust, .08));
+}
+void spoil(Build& b) {
+  C c{146, 112, 78};
+  b.lump({0, 0, .2}, {4.2, 3.4, 2.6}, c, 18, .2);
+  b.lump({3, 1.2, 0}, {2.4, 2.2, 1.5}, b.vary(c), 14, .2);
+}
+void hoarding(Build& b) {
+  double L = b.d.len ? b.d.len : 12;
+  int n = std::max(1, (int)std::lround(L / 2.4));
+  for (int i = 0; i < n; i++) {
+    double x = -L / 2 + (i + .5) * L / n, g = b.groundAt(x, 0);
+    if (b.rnd() < .07) continue;
+    b.box({x, 0, g + 1}, {L / n - .04, .07, 2.3}, i % 4 == 1 ? kWhite : b.vary({64, 112, 150}, .05),
+          Quat::axis({1, 0, 0}, b.rnd(-.03, .03)));
+  }
+}
+void barrier(Build& b) {
+  for (int i = -1; i <= 1; i++) b.box({i * 2.05, 0, .4}, {2, .55, .9}, i ? C{214, 74, 52} : kWhite, {}, .55);
+}
+void steelHall(Build& b) {  // portal frames, partly clad, open at both ends
+  double L = b.d.len ? b.d.len : 26, W = b.d.w ? b.d.w : 13, H = 6.5, R = 1.9;
+  int n = (int)std::lround(L / 5.2);
+  double st = L / n;
+  for (int i = 0; i <= n; i++) {
+    double x = -L / 2 + i * st;
+    for (int s = -1; s <= 1; s += 2) {
+      double g = b.groundAt(x, s * W / 2) - .3;
+      b.box({x, s * W / 2, (H + g) / 2}, {.32, .3, H - g}, kRust);
+      b.beam({x, s * W / 2, H}, {x, 0, H + R}, .17, kRust, 4);
+      if (i < n)
+        for (int k = 0; k < 4; k++)
+          b.beam({x, s * W / 2 * (1 - k / 3.), H + R * k / 3.}, {x + st, s * W / 2 * (1 - k / 3.), H + R * k / 3.}, .06, kSteel,
+                 4);
+      if (i < n && b.rnd() < .45)
+        b.box({x + st / 2, s * (W / 2 + .2), 2.2 + (b.rnd() < .5) * 2}, {st, .08, 3.6}, C{150, 172, 184});
+      if (i < n && b.rnd() < .4)
+        b.box({x + st / 2, s * W / 4, H + R / 2 + .2}, {st, std::hypot(W / 2, R), .07}, C{140, 160, 172},
+              Quat::axis({1, 0, 0}, -s * std::atan2(R, W / 2)));
+    }
+    if (i && i < n && b.rnd() < .5) b.beam({x, -W / 2, 3.4}, {x, W / 2, 3.4}, .13, kRust, 4);  // crane beam to dodge
+  }
+}
+void formwork(Build& b) {  // cast wall with an opening, propped from one side; opening w x h
+  double w = b.d.w ? b.d.w : 2.4, h = b.d.h ? b.d.h : 2.4, L = w + 6;
+  wall(b, {0, -L / 2, 0}, {0, L / 2, 0}, h + 1.6, .3, kCon, {{L / 2, w, 0, h}}, 0, b.low(2, L));
+  for (int s = -1; s <= 1; s += 2)
+    for (int k = 0; k < 2; k++) {
+      double y = s * (w / 2 + .9 + k * 1.7);
+      b.beam({-1.8, y, b.groundAt(-1.8, y)}, {-.15, y, h + .9}, .05, kOrange, 5);
+    }
+  for (int i = 0; i < 9; i++)
+    b.beam({0, -L / 2 + .4 + i * (L - .8) / 8, h + 1.6}, {0, -L / 2 + .4 + i * (L - .8) / 8, h + 2.4}, .02, kRust, 4);
+}
+void scaffoldGate(Build& b) {
+  double w = b.d.w, h = b.d.h;
+  for (int s = -1; s <= 1; s += 2)
+    for (int e = -1; e <= 1; e += 2)
+      for (double y : {w / 2 + .15, w / 2 + 1.5}) b.beam({e * .7, s * y, -.4}, {e * .7, s * y, h + 1.4}, .045, kSteel, 5);
+  for (int e = -1; e <= 1; e += 2)
+    for (double z : {h + .15, h + 1.2}) b.beam({e * .7, -w / 2 - 1.6, z}, {e * .7, w / 2 + 1.6, z}, .04, kSteel, 4);
+  b.box({0, 0, h + .24}, {1.4, w + 3, .08}, kPlank);
+  b.box({-.8, 0, h + .75}, {.05, w, .7}, kYellow);
+}
+void rebarCage(Build& b) {
+  for (int i = 0; i < 5; i++)
+    for (int k = 0; k < 6; k++)
+      b.beam({-1.6 + i * .8, 1.1 * std::cos(k * kPi / 3), 1.2 + 1.1 * std::sin(k * kPi / 3)},
+             {-1.6 + i * .8, 1.1 * std::cos((k + 1) * kPi / 3), 1.2 + 1.1 * std::sin((k + 1) * kPi / 3)}, .035, kRust, 4);
+  for (int k = 0; k < 6; k++)
+    b.beam({-1.9, 1.1 * std::cos(k * kPi / 3), 1.2 + 1.1 * std::sin(k * kPi / 3)},
+           {1.9, 1.1 * std::cos(k * kPi / 3), 1.2 + 1.1 * std::sin(k * kPi / 3)}, .035, kRust, 4);
+}
+void lightMast(Build& b) {
+  b.beam({0, 0, 0}, {0, 0, 7}, .08, kSteel, 5);
+  b.box({0, 0, .4}, {1.2, .9, .8}, kYellow);
+  for (int s = -1; s <= 1; s += 2) b.box({.15, s * .45, 7}, {.2, .7, .5}, {250, 240, 190});
+}
+void struts(Build& b) {  // beams across an excavation, along y
+  double W = b.d.w ? b.d.w : 16;
+  for (int i = -1; i <= 1; i++)
+    b.beam({i * 5., -W / 2, b.rnd(-.3, .3)}, {i * 5. + b.rnd(-1, 1), W / 2, b.rnd(-.3, .3)}, .28, kRust, 6);
+}
+// ---- old town ----
+void townhouse(Build& b) {  // variant 0 solid, 1 passage through the ground floor, 2 gutted shell
+  double L = b.d.len ? b.d.len : 8, W = b.d.w ? b.d.w : 7, H = b.d.h ? b.d.h : 6.5, z = b.low(L, W);
+  static const C pl[] = {{226, 206, 172}, {214, 170, 128}, {196, 186, 172}, {218, 192, 150}, {186, 150, 124}, {204, 196, 158}};
+  static const C rf[] = {{168, 84, 60}, {146, 70, 54}, {110, 92, 84}, {92, 100, 112}};
+  C c = pl[std::min(5, int(b.rnd() * 6))], r = rf[std::min(3, int(b.rnd() * 4))];
+  int v = b.d.variant;
+  double g = 3.1;
+  if (v == 2) {
+    auto win = [&](double S) {
+      std::vector<Hole> h;
+      int n = std::max(1, int(S / 3));
+      for (int i = 0; i < n; i++) {
+        double x = S * (i + .5) / n;
+        h.push_back({x, 1.5, i == n / 2 ? z : .9, 2.6});
+        if (H > 5.5) h.push_back({x, 1.4, 4, 5.6});
+      }
+      return h;
+    };
+    for (int s = -1; s <= 1; s += 2) {
+      wall(b, {-L / 2, s * W / 2, 0}, {L / 2, s * W / 2, 0}, H, .4, c, win(L), s > 0 ? .1 : .4, z);
+      wall(b, {s * L / 2, -W / 2, 0}, {s * L / 2, W / 2, 0}, H, .4, c, win(W), s > 0 ? .3 : .1, z);
+    }
+    slab(b, -L / 2, -W / 2, b.rnd() < .5 ? L / 2 : L * .1, W / 2, 3.4, .25, kDarkWood, -L * .1, 0, 2.2);
+    for (int i = 0; i < 3; i++)
+      b.beam({-L / 2 + 1 + i * (L - 2) / 2, -W / 2, H * .9}, {-L / 2 + 1 + i * (L - 2) / 2, W / 2, H * .95}, .12, kDarkWood, 5);
+    return;
+  }
+  if (v == 1) {
+    double w = 2.6, side = (W - w) / 2;
+    for (int s = -1; s <= 1; s += 2) b.box({0, s * (w / 2 + side / 2), (g + z) / 2}, {L, side, g - z}, kStone);
+    b.box({0, 0, g + .1}, {L + .2, W + .2, .25}, kDarkWood);
+  } else
+    b.box({0, 0, (g + z) / 2}, {L, W, g - z}, b.rnd() < .5 ? kStone : c);
+  double o = b.rnd(.1, .45);  // upper floors lean out over the street
+  b.box({0, 0, (g + H) / 2 + .1}, {L + o, W + o, H - g}, c);
+  for (double h : {g + .1, H}) b.box({0, 0, h}, {L + o + .1, W + o + .1, .2}, kDarkWood);
+  double pitch = b.rnd(.5, .75), lx = L + o, ly = W + o, h = ly * pitch, sl = std::atan2(h, ly / 2),
+         rl = std::hypot(h, ly / 2) + .5;
+  b.gable({0, 0, H}, lx, ly, h, c);
+  for (int s = -1; s <= 1; s += 2)
+    b.box({0, s * (ly / 4 + .14), H + h / 2 - .02}, {lx + .7, rl, .16}, r, Quat::axis({1, 0, 0}, -s * sl));
+  b.box({lx * b.rnd(-.35, .35), ly * .2, H + h * .85}, {.7, .7, 1.7}, kBrick);
+  int nw = std::max(1, int(L / 2.6));
+  for (int s = -1; s <= 1; s += 2)
+    for (int i = 0; i < nw; i++) {
+      double x = L * ((i + .5) / nw - .5);
+      if (H > g + 1.8) b.box({x, s * (ly / 2 + .02), g + 1.6}, {.9, .1, 1.2}, kGlass);
+      if (v == 0 && b.rnd() < .7) b.box({x, s * (W / 2 + .02), 1.6}, {.8, .1, 1.1}, i == nw / 2 ? kDarkWood : kGlass);
+    }
+  for (int s = -1; s <= 1; s += 2) b.box({s * (lx / 2 + .02), 0, g + 1.7}, {.1, 1, 1.3}, kGlass);
+}
+void streetArch(Build& b) {  // room bridging a street; opening w x h
+  double w = b.d.w, h = b.d.h, D = b.d.len ? b.d.len : 3;
+  C c{206, 186, 150};
+  for (int s = -1; s <= 1; s += 2) {
+    b.box({0, s * (w / 2 + .5), h / 2 - .3}, {D, 1, h + .6}, kStone);
+    b.box({0, s * (w / 2 - .2), h - .1}, {D * .9, .5, .4}, kStone2, Quat::axis({1, 0, 0}, s * .75));
+  }
+  b.box({0, 0, h + 1.4}, {D, w + 2, 2.5}, c);
+  b.box({0, 0, h + .2}, {D + .2, w + 2.2, .22}, kDarkWood);
+  for (int s = -1; s <= 1; s += 2) b.box({s * D / 2, 0, h + 1.6}, {.12, 1.2, 1.1}, kGlass);
+  b.gable({0, 0, h + 2.65}, D + .5, w + 2.5, 1.5, kRoof, false);
+}
+void stall(Build& b) {
+  static const C k[] = {{196, 62, 54}, {64, 122, 168}, {226, 178, 70}, {92, 146, 94}};
+  C c = k[std::min(3, int(b.rnd() * 4))];
+  for (int i = 0; i < 4; i++)
+    b.beam({i & 1 ? 1.2 : -1.2, i & 2 ? .8 : -.8, 0}, {i & 1 ? 1.2 : -1.2, i & 2 ? .8 : -.8, 2.1}, .05, kWood, 5);
+  b.box({0, 0, .8}, {2.5, 1.3, .12}, kPlank);
+  for (int i = 0; i < 5; i++) b.box({-1.12 + i * .56, 0, 2.25}, {.56, 2.1, .08}, i & 1 ? kWhite : c, Quat::axis({1, 0, 0}, .18));
+  for (int i = 0; i < 3; i++) b.box({-.8 + i * .8, 0, 1.02}, {.55, .8, .3}, b.vary({200, 120, 60}, .3));
+}
+void crates(Build& b) {
+  for (int i = 0; i < 4; i++) {
+    double a = b.rnd(.5, .95);
+    b.box({b.rnd(-1, 1), b.rnd(-.8, .8), a / 2}, {a, a, a}, b.vary(kWood, .12), yawQ(b.rnd(-.7, .7)));
+  }
+  b.cone({1.2, .5, 0}, .36, .36, 1, 8, kDarkWood, kWood);
+}
+void laundry(Build& b) {  // line across a street along y
+  double W = b.d.w ? b.d.w : 6;
+  b.beam({0, -W / 2, 0}, {0, W / 2, 0}, .025, kIron, 4);
+  for (double y = -W / 2 + .8; y < W / 2 - .5; y += b.rnd(.8, 1.3)) {
+    double h = b.rnd(.6, 1.1);
+    b.box({0, y, -h / 2}, {.05, b.rnd(.5, .75), h}, b.vary({212, 206, 210}, .2));
+  }
+}
+void fountain(Build& b) {
+  b.cone({0, 0, -.3}, 3.2, 3.1, .9, 10, kStone, kStone2);
+  b.cone({0, 0, .6}, 2.8, 2.8, .06, 10, {92, 156, 176}, {92, 156, 176});
+  b.cone({0, 0, .5}, .5, .35, 2, 7, kStone, kStone);
+  b.cone({0, 0, 2.4}, .5, 1.4, .4, 9, kStone, {92, 156, 176});
+}
+void marketHall(Build& b) {  // open timber hall on posts, opening through all sides
+  double L = b.d.len ? b.d.len : 14, W = 8, H = 3.8;
+  int n = (int)std::lround(L / 3.5);
+  for (int i = 0; i <= n; i++)
+    for (double y : {-W / 2, W / 2}) {
+      double x = -L / 2 + i * L / n;
+      b.box({x, y, (H + b.groundAt(x, y) - .3) / 2}, {.3, .3, H - b.groundAt(x, y) + .3}, kDarkWood);
+      b.beam({x, y, H - .1}, {x, 0, H - .1}, .13, kDarkWood, 4);
+    }
+  double sl = std::atan2(3.2, W / 2), rl = std::hypot(3.2, W / 2) + .8;
+  for (int s = -1; s <= 1; s += 2)
+    b.box({0, s * (W / 4 + .2), H + 1.6}, {L + 1.2, rl, .18}, kRoof, Quat::axis({1, 0, 0}, -s * sl));
+}
+void clockTower(Build& b) {  // passage below, open belfry above
+  double S = 4.6, z = b.low(5, 5), H = 15;
+  C c{190, 178, 152};
+  for (int s = 0; s < 4; s++)
+    b.box({(s & 1 ? 1 : -1) * 1.75, (s & 2 ? 1 : -1) * 1.75, (3.6 + z) / 2}, {1.1, 1.1, 3.6 - z}, kStone);
+  b.box({0, 0, (3.6 + H) / 2}, {S, S, H - 3.6}, c);
+  for (int i = 0; i < 4; i++) {
+    Quat r = yawQ(i * kPi / 2);
+    b.box(r.rot({S / 2 + .05, 0, H - 2}), {.15, 2.2, 2.2}, kWhite, r);
+    b.box(r.rot({S / 2 + .15, .2, H - 1.8}), {.06, .9, .14}, kIron, r);
+    b.box(r.rot({S / 2 + .15, 0, H - 1.6}), {.06, .12, .9}, kIron, r);
+    b.box(r.rot({S / 2 - .3, S / 2 - .3, H + 1.7}), {.6, .6, 3.2}, c, r);
+  }
+  b.box({0, 0, H}, {S + .5, S + .5, .3}, kStone);
+  b.box({0, 0, H + 3.4}, {S + .5, S + .5, .3}, kStone);
+  b.cone({0, 0, H + 3.5}, 3.6, .1, 5.5, 4, kSlate, kSlate);
+}
+void stairs(Build& b) {
+  for (int i = 0; i < 8; i++) b.box({-1.6 + i * .42, 0, .1 + i * .13}, {.44, 2.2, .3 + i * .26}, b.vary(kStone));
+}
+}  // namespace
+void addBuildings(std::map<std::string, PropFn>& m) {
+  std::map<std::string, PropFn> n{{"great_ruin", greatRuin},
+                                  {"concrete_frame", concreteFrame},
+                                  {"scaffold", scaffold},
+                                  {"crane", crane},
+                                  {"container", container},
+                                  {"container_stack", containerStack},
+                                  {"pipe_gate", pipeGate},
+                                  {"pipe_stack", pipeStack},
+                                  {"excavator", excavator},
+                                  {"truck", truck},
+                                  {"site_cabin", siteCabin},
+                                  {"pallet", pallet},
+                                  {"beam_stack", beamStack},
+                                  {"spoil", spoil},
+                                  {"hoarding", hoarding},
+                                  {"barrier", barrier},
+                                  {"steel_hall", steelHall},
+                                  {"formwork", formwork},
+                                  {"scaffold_gate", scaffoldGate},
+                                  {"rebar_cage", rebarCage},
+                                  {"light_mast", lightMast},
+                                  {"struts", struts},
+                                  {"townhouse", townhouse},
+                                  {"street_arch", streetArch},
+                                  {"stall", stall},
+                                  {"crates", crates},
+                                  {"laundry", laundry},
+                                  {"fountain", fountain},
+                                  {"market_hall", marketHall},
+                                  {"clock_tower", clockTower},
+                                  {"stairs", stairs}};
+  m.insert(n.begin(), n.end());
+}
+}  // namespace fpv

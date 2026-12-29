@@ -350,8 +350,11 @@ struct App {
   void menu() {
     float s = u(), y = s * 8, d = s * 2.6f;
     title("FPV SIMULATOR");
-    static const std::map<std::string, std::string> maps{
-        {"open", "Lighthouse Island"}, {"park", "Castle Ruins"}, {"race", "Alpine Valley race"}},
+    static const std::map<std::string, std::string> maps{{"open", "Lighthouse Island"},
+                                                         {"park", "Castle Ruins"},
+                                                         {"race", "Alpine Valley race"},
+                                                         {"site", "Construction Site"},
+                                                         {"town", "Old Town"}},
         modes{{"auto", "Automatic"}, {"client", "Render on this PC"}, {"host", "Render on the server"}};
     int r;
     if (row(0, y, "Fly offline", "", false) == 2) return startLocal();

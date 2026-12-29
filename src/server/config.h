@@ -149,7 +149,8 @@ class TokenStore {
 };
 inline std::string dataHash(const std::string& dir) {
   std::string all;
-  for (const char* n : {"/components.json", "/quads.json", "/maps/race.json", "/maps/park.json", "/maps/open.json"}) {
+  for (const char* n : {"/components.json", "/quads.json", "/maps/race.json", "/maps/park.json", "/maps/open.json",
+                        "/maps/site.json", "/maps/town.json"}) {
     std::ifstream f(dir + n, std::ios::binary);
     std::string s{std::istreambuf_iterator<char>(f), {}};
     for (char c : s)
