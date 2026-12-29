@@ -152,6 +152,10 @@ Source: Betaflight 4.5.2 code. All five types were checked against the running f
 | Construction Site | 340 m | 8 ms |
 | Old Town | 447 m | 15 ms |
 
+### Laps and freestyle on one map
+
+There is no mode to choose. Free flight is the normal state, the start gate begins the laps, and flying away ends them: 2 s when far from the planned line, 4 s when a bit beside it, or when the next checkpoint takes much longer than usual. The distances (15 m, half for whoops) and times are ESTIMATES. Without this, a freestyle flight would drag a running timer along. The track key (T) removes gates, arrows and timer completely, for pilots who fly their own lines through the same objects.
+
 ## 8. Controllers
 
 Layouts were read from firmware source, not from tests with a radio.
@@ -210,4 +214,6 @@ The specification arrived incomplete: sections 10 to 12 and milestones 1 to 7 we
 - HOST_RENDER viewers get no simulated radio delay, no guide arrows and no live lap difference.
 - Windmill blades do not turn.
 - The Windows programs were compiled but not started on Windows.
+- The Windows program and installer were tested with Wine only, not on a real Windows PC. They are not signed.
+- The server installer was tested with emulated ARM programs and a stand-in for systemd. Betaflight restarts itself once at the start, which that emulation cannot do, so this step was only checked in the ARM core tests.
 - Not tested: a real radio, a real GPU, sound output, the Orange Pi, the open internet.
