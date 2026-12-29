@@ -3,7 +3,7 @@
 #include "net.h"
 #include "physics.h"
 namespace fpv {
-constexpr int kProto = 1, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
+constexpr int kProto = 2, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
 enum : uint8_t { kInput = 1, kState = 2 };
 struct InputSample {
   int16_t roll = 0, pitch = 0, yaw = 0;
@@ -79,7 +79,8 @@ struct OtherState {
   V3 pos, vel;
   Quat q;
   uint8_t rpm[4] = {};
-  uint8_t flags = 0;
+  uint8_t flags = 0;   // 1 crashed, 2 armed, 4 exploded, 8 in water, 16-128 arm 0-3 missing
+  uint8_t blades = 0;  // blades lost, two bits per prop
 };  // rpm in units of 25 rad/s
 struct StatePacket {
   uint32_t tick = 0, echoUs = 0, lastBlock = 0;
@@ -117,6 +118,13 @@ inline Bytes encode(const StatePacket& p) {
   for (float i : o.iterm) w.put(i);
   for (float a : o.attErr) w.put((int16_t)std::lround(clampv(a, -180.f, 180.f) * 100));
   w.put((uint8_t)((o.armed ? 1 : 0) | (s.crashed ? 2 : 0) | (s.onGround ? 4 : 0)));
+  for (int i = 0; i < 4; i++) {
+    w.put((uint16_t)std::lround(s.prop[i] * 65535));
+    w.put((uint16_t)std::lround(s.arm[i] * 65535));
+    w.put((uint8_t)std::lround(s.phase[i] / (2 * kPi) * 255));
+  }
+  w.put((uint16_t)std::lround(std::max(s.hull, 0.0) * 65535));
+  w.put(s.fate);
   w.put(o.epoch);
   w.put((uint8_t)o.lap.next);
   w.put((uint16_t)o.lap.laps);
@@ -131,6 +139,7 @@ inline Bytes encode(const StatePacket& p) {
     for (int i = 0; i < 3; i++) w.put((int16_t)clampv(t.vel[i] * 100, -32767.0, 32767.0));
     w.raw(t.rpm, 4);
     w.put(t.flags);
+    w.put(t.blades);
   }
   return w.b;
 }
@@ -163,6 +172,13 @@ inline bool decode(const Bytes& b, StatePacket& p) {
   o.armed = f & 1;
   s.crashed = f & 2;
   s.onGround = f & 4;
+  for (int i = 0; i < 4; i++) {
+    s.prop[i] = r.get<uint16_t>() / 65535.0;
+    s.arm[i] = r.get<uint16_t>() / 65535.0;
+    s.phase[i] = r.get<uint8_t>() / 255.0 * 2 * kPi;
+  }
+  s.hull = r.get<uint16_t>() / 65535.0;
+  s.fate = r.get<uint8_t>();
   o.epoch = r.get<uint8_t>();
   o.lap.next = r.get<uint8_t>();
   o.lap.laps = r.get<uint16_t>();
@@ -182,6 +198,7 @@ inline bool decode(const Bytes& b, StatePacket& p) {
     for (int k = 0; k < 3; k++) t.vel[k] = r.get<int16_t>() / 100.0;
     for (auto& m : t.rpm) m = r.get<uint8_t>();
     t.flags = r.get<uint8_t>();
+    t.blades = r.get<uint8_t>();
     p.others.push_back(t);
   }
   return r.ok;

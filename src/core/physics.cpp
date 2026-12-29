@@ -11,9 +11,10 @@ double escDuty(double u) {
   return table(t, 6, u);
 }
 double openCircuitCell(double soc, double vMax) {
-  static const double t[][2] = {{0, 3.27},  {.05, 3.61}, {.1, 3.69}, {.2, 3.75},  {.3, 3.79}, {.4, 3.81},  {.5, 3.84},
-                                {.6, 3.87}, {.75, 3.99}, {.8, 4.02}, {.85, 4.08}, {.9, 4.11}, {.95, 4.15}, {1, 4.20}};
-  return table(t, 14, soc) + (vMax - 4.2) * clampv(soc, 0.0, 1.0);
+  static const double t[][2] = {{-.05, .5},  {-.02, 2.7}, {0, 3.27},   {.05, 3.61}, {.1, 3.69},  {.2, 3.75},
+                                {.3, 3.79},  {.4, 3.81},  {.5, 3.84},  {.6, 3.87},  {.75, 3.99}, {.8, 4.02},
+                                {.85, 4.08}, {.9, 4.11},  {.95, 4.15}, {1, 4.20}};
+  return table(t, 16, soc) + (vMax - 4.2) * clampv(soc, 0.0, 1.0);
 }
 static double ctScale(double x) {
   x = clampv(x, -0.6, 1.4);
@@ -29,13 +30,34 @@ static double smoothNoise(uint32_t seed, uint64_t tick, uint32_t ch, int period)
   f = f * f * (3 - 2 * f);
   return tickNoise(seed, b, ch) * (1 - f) + tickNoise(seed, b + 1, ch) * f;
 }
+int bladesLost(double h, int B) { return std::min(B, (int)std::floor((1 - h) * B + 1e-6)); }
+double propGrip(double h, int B) {
+  int k = bladesLost(h, B);
+  return k >= B ? 0 : (B - k - 0.5 * ((1 - h) * B - k)) / B;
+}
+double propImbalance(double h, int B) {
+  int k = bladesLost(h, B);
+  double part = (1 - h) * B - k, x = 0, y = 0;
+  for (int b = k; b < B; b++) {
+    double m = b == k ? 1 - 0.25 * part : 1;
+    x += m * std::cos(2 * kPi * b / B);
+    y += m * std::sin(2 * kPi * b / B);
+  }
+  return k >= B ? 0 : std::hypot(x, y);
+}
+bool canFly(const QuadState& s, const QuadParams& p) {
+  if (s.fate) return false;
+  for (int i = 0; i < 4; i++)
+    if (s.arm[i] <= 0 || propGrip(s.prop[i], p.blades) < 0.3) return false;
+  return true;
+}
 void resetQuad(QuadState& s, const QuadParams& p, const World& w, int slot) {
   s = QuadState{};
   double a = w.spawnYaw;
   int row = slot / 4, colm = slot % 4;
   s.pos = w.spawn + V3{-std::sin(a), std::cos(a), 0} * (1.2 * (colm - 1.5) * (slot ? 1 : 0)) -
           V3{std::cos(a), std::sin(a), 0} * (1.5 * row);
-  s.pos.z += 0.03 + p.com.z;
+  s.pos.z = w.ground(s.pos.x, s.pos.y) + 0.03 + p.com.z;
   s.q = Quat::axis({0, 0, 1}, a);
   s.vbat = openCircuitCell(1, p.vCellMax) * p.cells;
 }
@@ -60,10 +82,12 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
                  uint64_t tick, double dt) {
   const double D = p.propD, D4 = D * D * D * D, A = kPi * D * D / 4;
   // Battery: open-circuit voltage, 70% ohmic and 30% polarisation (1.5 s) resistance, solved with the motors.
-  double soc = 1 - s.usedAh / p.capacityAh, dod = 1 - soc, r = p.rBatt * (1 + 0.8 * dod * dod * dod), r0 = 0.7 * r;
+  const Rules& ru = o.rules;
+  double cap = p.capacityAh * (1 - 0.25 * ru.wear), soc = 1 - s.usedAh / cap, dod = 1 - soc,
+         r = p.rBatt * (1 + 0.8 * dod * dod * dod) * (1 + 1.5 * ru.wear) * (ru.cold ? 1.7 : 1) * (ru.sag ? 1 : 0.1), r0 = 0.7 * r;
   double voc = openCircuitCell(soc, p.vCellMax) * p.cells - s.vPol, num = voc, den = 1, duty[4];
   for (int i = 0; i < 4; i++) {
-    duty[i] = s.crashed ? 0 : escDuty(motor[i]);
+    duty[i] = s.crashed || s.arm[i] <= 0 ? 0 : escDuty(motor[i]);
     if (duty[i] > 0) {
       num += r0 * duty[i] * p.ke * s.motorW[i] / p.rEff;
       den += r0 * duty[i] * duty[i] / p.rEff;
@@ -71,13 +95,28 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
   }
   double v = std::max(num / den, 0.0);
   s.amps = 0;
-  V3 up = s.q.rot({0, 0, 1}), vRel = s.q.inv(s.vel - o.wind), F, M;
+  V3 wind;
+  if (ru.wind > 0) {  // gusts of about 30%, weaker near the ground
+    double a = ru.windDir * kPi / 180, k = ru.wind *
+                                           (1 + 0.3 * smoothNoise(77, tick, 40, 1700) + 0.12 * smoothNoise(77, tick, 41, 310)) *
+                                           clampv(0.45 + 0.05 * (s.pos.z - world.ground(s.pos.x, s.pos.y)), 0.45, 1.0);
+    wind = {k * std::cos(a), k * std::sin(a), 0};
+  }
+  V3 up = s.q.rot({0, 0, 1}), vRel = s.q.inv(s.vel - wind), F, M, shift;
+  double mass = p.mass;
   double spinH = 0, sumW = 0;
   for (int i = 0; i < 4; i++) {
-    double w = s.motorW[i], n = w / (2 * kPi);
+    if (s.arm[i] <= 0) {  // the arm is gone: lighter, and out of balance
+      s.motorW[i] = 0;
+      mass -= p.armLossMass;
+      shift = shift - p.motorPos[i] * p.armLossMass;
+      continue;
+    }
+    double w = s.motorW[i], n = w / (2 * kPi), grip = propGrip(s.prop[i], p.blades);
     V3 vp = vRel + cross(s.w, p.motorPos[i]);
     double J = n > 5 ? vp.z / (n * D) : 0, x = J / p.j0, ct = p.ct0 * ctScale(x), cp = p.cp0 * cpScale(x);
-    double T = ct * kRho * n * n * D4, Q = cp * kRho * n * n * D4 * D / (2 * kPi), T0 = p.ct0 * kRho * n * n * D4;
+    double T = grip * ct * kRho * n * n * D4, Q = std::max(grip, 0.01) * cp * kRho * n * n * D4 * D / (2 * kPi),
+           T0 = grip * p.ct0 * kRho * n * n * D4;
     // Descending into the wake: strongest near 0.4-1.4 times hover induced velocity, blown clear by sideways air.
     double vh = std::sqrt(std::max(T0, 1e-6) / (2 * kRho * A)), xd = -vp.z / vh, lat = std::hypot(vp.x, vp.y) / vh;
     double target =
@@ -86,7 +125,8 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
     if (o.washStrength > 0)
       T *= 1 - o.washStrength * s.wash[i] * clampv(0.14 + 0.13 * smoothNoise(seed, tick, 10 + i, 22), 0.0, 0.5);
     // Ground effect (Cheeseman-Bennett), height clamped so the measured ~20% peak gain is not exceeded.
-    double hAbove = s.pos.z + s.q.rot(p.motorPos[i]).z, R = D / 2;
+    V3 mp = s.pos + s.q.rot(p.motorPos[i]);
+    double hAbove = mp.z - std::max(world.ground(mp.x, mp.y), world.waterZ), R = D / 2;
     if (hAbove < 4 * R && up.z > 0) {
       double k = R / (4 * std::max(hAbove, 0.62 * R));
       T *= 1 + (1 / (1 - k * k) - 1) * up.z;
@@ -111,6 +151,24 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
     spinH += p.spin[i] * p.jRotor * dnew;
     sumW += dnew;
     V3 f{0, 0, T};
+    if (s.prop[i] < 1 || s.arm[i] < 0.95) {
+      // A chipped or missing blade, or a bent motor, pulls sideways once per turn.
+      double U = p.prop.mass / p.blades * 0.6 * 0.28 * D *
+                 (propImbalance(s.prop[i], p.blades) + (s.arm[i] < 0.95 ? 0.12 * (1 - s.arm[i]) : 0)),
+             k = U * dnew * dnew * clampv(2.6 - dnew * dt, 0.15, 1.0);
+      s.phase[i] = std::fmod(s.phase[i] + p.spin[i] * dnew * dt + 4 * kPi, 2 * kPi);
+      f.x += k * std::cos(s.phase[i]);
+      f.y += k * std::sin(s.phase[i]);
+    }
+    if (s.arm[i] < 0.6) {  // cracked arm: bends up under load, wears, and lets go when pulled too hard
+      double bend = (0.6 - s.arm[i]) * 0.5 * T / p.maxThrust, load = std::fabs(T) / p.maxThrust + 0.012 * len(s.w);
+      V3 in = norm(V3{-p.motorPos[i].x, -p.motorPos[i].y, 0});
+      f += in * (T * bend);
+      if (ru.damage > 0 && !ru.god) {
+        s.arm[i] -= dt * 0.25 * (0.65 - s.arm[i]) * std::max(0.0, load - 0.45);
+        if (s.arm[i] < 0.02 || load > 0.35 + 1.6 * s.arm[i]) s.arm[i] = 0;
+      }
+    }
     double kd = 0.0186 * kRho * D * D * D * w;
     f.x -= kd * vp.x;
     f.y -= kd * vp.y;  // rotor drag, linear in speed
@@ -119,8 +177,9 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
     M.z += react;
   }
   (void)sumW;
+  if (mass < p.mass) M += cross(F, shift * (1 / mass));
   s.amps += 0.4;
-  s.usedAh = clampv(s.usedAh + s.amps * dt / 3600, 0.0, p.capacityAh * 1.02);
+  s.usedAh = ru.god ? 0 : clampv(s.usedAh + ru.drain * s.amps * dt / 3600, 0.0, cap * 1.05);
   s.vPol += (s.amps * 0.3 * r - s.vPol) * dt / 1.5;
   s.vbat = v;
   for (int i = 0; i < 3; i++) F[i] -= 0.5 * kRho * p.cda[i] * std::fabs(vRel[i]) * vRel[i];
@@ -132,17 +191,22 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
   s.w += wd * dt;
   for (int i = 0; i < 3; i++) s.w[i] = clampv(s.w[i], -60.0, 60.0);
   V3 v0 = s.vel;
-  s.vel += (s.q.rot(F) * (1 / p.mass) + V3{0, 0, -kG}) * dt;
+  s.vel += (s.q.rot(F) * (1 / mass) + V3{0, 0, s.fate == kInWater ? -0.2 * kG : -kG}) * dt;
+  if (s.fate == kInWater) {
+    s.vel = s.vel * (1 - 2.5 * dt);
+    s.w = s.w * (1 - 2.5 * dt);
+  }
   // Contacts: body sphere plus one sphere per rotor.
   V3 pts[5] = {{0, 0, 0}, p.motorPos[0], p.motorPos[1], p.motorPos[2], p.motorPos[3]};
   double tipR = p.frame.ducted ? D / 2 * 0.75 : D / 2 * 0.62;
   s.onGround = false;
-  double bodyR = p.frame.ducted ? 0.012 : 0.03, crashV = p.frame.ducted ? 9.0 : 4.5;
+  double bodyR = p.frame.ducted ? 0.012 : 0.03, hardest = 0;
   // broad phase
   V3 n;
   double dep;
   if (world.contact(s.pos, p.radius + 0.05, n, dep))
     for (int i = 0; i < 5; i++) {
+      if (i && s.arm[i - 1] <= 0) continue;
       V3 arm = s.q.rot(pts[i]), c = s.pos + arm;
       double rad = i ? std::min(tipR, 0.03) : bodyR;
       // Rotor discs are flat: test the rim point nearest the obstacle as well as the hub.
@@ -161,11 +225,30 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
         s.pos += cn * (cd * 0.4);
         V3 ra = arm - cn * rad, vw = s.vel + s.q.rot(cross(s.w, s.q.inv(ra)));
         double vn = dot(vw, cn);
+        bool hurts = ru.damage > 0 && !ru.god && !s.fate, soft = c.z - rad - world.ground(c.x, c.y) < 0.05;
+        if (hurts && e && !p.frame.ducted && s.prop[i - 1] > 0) {  // blades hitting something while they turn
+          double wr = s.motorW[i - 1], tip = wr * D / 2, x = std::max(0.0, tip - 45) / 100;
+          s.prop[i - 1] =
+              std::max(0.0, s.prop[i - 1] - ru.damage * dt * wr / (2 * kPi) * p.blades * 0.06 * x * x * (soft ? 0.25 : 1));
+          s.motorW[i - 1] *= 0.985;
+        }
         if (vn >= 0) continue;
-        if (-vn > crashV) s.crashed = true;
         V3 rb = s.q.inv(ra), nb = s.q.inv(cn);
         double invM = 1 / p.mass + dot(nb, cross(p.inertiaInv * cross(rb, nb), rb));
         double j = -(1 + (vn < -0.3 ? world.restitution : 0)) * vn / invM;
+        if (hurts && vn < -1) {
+          double E = ru.damage * 0.5 / invM * vn * vn * (soft ? 0.6 : 1);
+          if (i) {
+            double x = std::max(0.0, E / p.armBreakJ - 0.04), &a = s.arm[i - 1], &b = s.prop[i - 1];
+            // Only so much energy can pass through an arm before it snaps; the rest stays in the quad.
+            a = std::max(0.0, a - x);
+            b = std::max(0.0, b - (p.frame.ducted ? 0.15 : 0.6) * x);
+            if (a < 0.02) a = 0;
+            E *= 0.5;
+          }
+          hardest = std::max(hardest, E / p.hullBreakJ);
+          s.hull -= std::max(0.0, E / p.hullBreakJ - 0.01);
+        }
         V3 J = cn * j, vt = vw - cn * vn;
         double lt = len(vt);
         if (lt > 1e-6) {
@@ -181,8 +264,34 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
   for (int i = 0; i < 3; i++) s.acc[i] = clampv(s.acc[i], -156.0, 156.0);  // 16 g sensor range
   s.pos += s.vel * dt;
   s.q = (s.q * Quat::rotvec(s.w * dt)).normalized();
+  if (s.hull <= 0 || hardest > 0.2) {
+    if (!s.fate) {  // the battery goes up
+      s.fate = kExploded;
+      for (int i = 0; i < 4; i++) {
+        s.prop[i] = 0;
+        if (tickNoise(seed, tick, 60 + i) > -0.3) s.arm[i] = 0;
+      }
+    }
+    s.hull = 0;
+  }
+  if (!ru.god) {
+    if (world.inWater(s.pos) && s.fate != kExploded) s.fate = kInWater;
+  } else if (world.waterZ > world.ground(s.pos.x, s.pos.y) && s.pos.z < world.waterZ + 0.05) {
+    s.pos.z = world.waterZ + 0.05;
+    if (s.vel.z < 0) s.vel.z *= -0.3;
+  }
   double lim = world.size;
-  if (std::fabs(s.pos.x) > lim || std::fabs(s.pos.y) > lim || s.pos.z > std::max(200.0, lim)) s.crashed = true;
+  double top = world.spawn.z + std::max(200.0, lim);
+  if (std::fabs(s.pos.x) > lim || std::fabs(s.pos.y) > lim || s.pos.z > top) {
+    if (ru.god) {
+      V3 c{clampv(s.pos.x, -lim, lim), clampv(s.pos.y, -lim, lim), std::min(s.pos.z, top)};
+      for (int i = 0; i < 3; i++)
+        if (c[i] != s.pos[i]) s.vel[i] = 0;
+      s.pos = c;
+    } else if (!s.fate)
+      s.fate = kOutOfRange;
+  }
+  s.crashed = s.fate != kFine;
 }
 BenchPoint thrustBench(const QuadParams& p, double duty, double V) {
   double D4 = std::pow(p.propD, 4), w = 100;

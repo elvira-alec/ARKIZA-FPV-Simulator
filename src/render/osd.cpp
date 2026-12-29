@@ -48,6 +48,7 @@ std::vector<OsdCell> layoutOsd(const OsdData& o) {
     c.push_back({10, 11, "LAND NOW", true});
   else if (cell < 3.5f)
     c.push_back({10, 11, "LOW BATTERY", true});
+  if (o.edge && !o.crashed) c.push_back({9, 9, "TURN BACK: EDGE", true});
   return c;
 }
 }  // namespace fpv

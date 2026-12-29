@@ -16,6 +16,7 @@ struct RemoteQuad {
   Quat q;
   double rotorW[4];
   bool crashed;
+  uint8_t flags, blades;
 };
 struct LinkStats {
   double rttMs = 0, jitterMs = 0, downLoss = 0, upLoss = 0, marginMs = 0, corrMm = 0, corrMaxMm = 0, corrDeg = 0;
@@ -54,6 +55,7 @@ class NetSession {
   const QuadConfig& config() const { return params_.config; }
   Impair impair;
   bool admin = false;
+  const Rules& rules() const { return opt_.rules; }
   uint64_t newestInputUs = 0;
 
  private:
@@ -82,9 +84,11 @@ class NetSession {
   Craft craft_;
   SimOptions opt_;
   int id_ = 0, radioMs_ = 0, stateHz_ = 200;
+  StatePacket pending_;
+  bool havePending_ = false;
   uint32_t tick_ = 0;
   double tickF_ = 0;
-  uint64_t lastUpd_ = 0;
+  uint64_t lastUpd_ = 0, clockHold_ = 0;
   bool started_ = false;
   uint8_t epoch_ = 0;
   LapState lap_;

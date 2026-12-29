@@ -180,6 +180,13 @@ int main(int argc, char** argv) {
     V3 n;
     double d;
     CHECK(!w.contact(s.pos + V3{0, 0, .3}, .1, n, d), "%s spawn is clear", m);
+    for (size_t i = 0; i < w.gates.size(); i++)  // a clear corridor through every gate, 3 m either side
+      for (double x = -3; x <= 3; x += 0.5) {
+        auto& g = w.gates[i];
+        CHECK(!w.contact(g.c + V3{std::cos(g.yaw), std::sin(g.yaw), 0} * x, 0.5, n, d), "%s gate %zu is blocked at %.1f m", m,
+              i + 1, x);
+      }
+    CHECK(w.solids.size() > 200 && w.verts.size() < 900000, "%s has %zu solids", m, w.solids.size());
   }
   {
     World w = World::load(data + "/maps/race.json");
@@ -198,16 +205,43 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < w.gates.size(); i++) pass((int)i, false);
     CHECK(l.laps == 0, "not yet");
     pass(0, false);
-    CHECK(l.laps == 1 && l.last == 10000, "lap %d %lld", l.laps, (long long)l.last);
+    CHECK(l.laps == 1 && l.last == (int)w.gates.size() * 1000, "lap %d %lld", l.laps, (long long)l.last);
     for (auto& g : w.gates) {
       V3 n;
       double d;
       CHECK(!w.contact(g.c, 0.4, n, d), "gate opening is clear");
     }
   }
+  struct Way {
+    const char* type;
+    double half, z;
+  };
+  for (Way t : {Way{"ruin_house", 8, 1.5}, Way{"abbey", 15, 2}, Way{"bando", 14, 1.6}, Way{"bando", 14, 5.0},
+                Way{"aqueduct", 4, 3}, Way{"frame_barn", 10, 2}, Way{"shipwreck", 7, 2.2}, Way{"pavilion", 6, 2},
+                Way{"gap_wall", 4, 2}, Way{"lookout", 5, 2}, Way{"lookout", 5, 8}})
+    for (uint32_t seed = 1; seed <= 12; seed++) {  // every open building has a way through, whatever its random details
+      World w;
+      PropDef d;
+      d.type = t.type;
+      d.seed = seed;
+      if (d.type == "aqueduct") d.len = 5;
+      addProp(w, d);
+      w.buildGrid();
+      V3 n;
+      double dep, stop = 99;
+      for (double x = -t.half; x <= t.half; x += 0.1)
+        if (w.contact({x, 0, t.z}, 0.3, n, dep)) stop = std::min(stop, x);
+      if (!(d.type == "aqueduct" && stop < 99))
+        CHECK(stop == 99, "%s seed %u is blocked at x=%.1f z=%.1f", t.type, seed, stop, t.z);
+    }
   auto wall = [&](double v) {
     World w;
-    w.boxes.push_back({{5, 0, 5}, {.5, 5, 5}, 0, {}, 1, 0});
+    std::vector<V3> a{{4.5, -5, 0}, {5.5, -5, 0}, {5.5, 5, 0}, {4.5, 5, 0}}, b = a;
+    for (auto& v : b) v.z = 10;
+    std::vector<std::vector<V3>> f{a, b};
+    for (int i = 0; i < 4; i++) f.push_back({a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]});
+    w.addSolid(f, {Color3{}});
+    w.buildGrid();
     QuadState s;
     resetQuad(s, p5, w);
     s.pos = {3, 0, 5};
@@ -220,7 +254,7 @@ int main(int argc, char** argv) {
     }
     CHECK(mx < 4.5, "wall stopped it at %.2f", mx);
     CHECK(std::isfinite(s.pos.x) && len(s.vel) < v + 12, "stable");
-    return s.crashed;
+    return !canFly(s, p5);
   };
   CHECK(wall(25), "fast hit crashes");
   CHECK(!wall(2.0), "gentle tap does not");

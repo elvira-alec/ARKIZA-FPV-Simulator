@@ -4,12 +4,36 @@
 #include "../../third_party/json.hpp"
 #include "fc.h"
 #include "net.h"
+#include "physics.h"
 namespace fpv {
 using nlohmann::json;
+inline json rulesToJson(const Rules& r) {
+  return {{"damage", r.damage},     {"god_mode", r.god},    {"battery_drain", r.drain}, {"battery_wear", r.wear},
+          {"battery_cold", r.cold}, {"battery_sag", r.sag}, {"wind_ms", r.wind},        {"wind_dir_deg", r.windDir}};
+}
+inline Rules rulesFromJson(const json& j) {
+  Rules r;
+  if (!j.is_object()) return r;
+  auto n = [&](const char* k, double d, double lo, double hi) {
+    double v = j.value(k, d);
+    if (!(v >= lo && v <= hi)) throw std::runtime_error(std::string("rule out of range: ") + k);
+    return v;
+  };
+  r.damage = n("damage", 1, 0, 3);
+  r.god = j.value("god_mode", false);
+  r.drain = n("battery_drain", 1, 0, 10);
+  r.wear = n("battery_wear", 0, 0, 1);
+  r.cold = j.value("battery_cold", false);
+  r.sag = j.value("battery_sag", true);
+  r.wind = n("wind_ms", 0, 0, 15);
+  r.windDir = n("wind_dir_deg", 0, -360, 360);
+  return r;
+}
 struct ServerConfig {
   std::string file = "server.json", stateDir = ".", dataDir = "data", webDir = "web", bind = "", map = "race", fc = "sitl",
               sitlPath = "betaflight_sitl", workerPath = "fpv_render_worker";
   int port = 7777, stateHz = 200, maxPlayers = 8, simCore = -1, radioLatencyMs = 0;
+  Rules rules;
   bool realtime = true, clientRender = true, hostRender = false;
   int hrWidth = 854, hrHeight = 480, hrFps = 60, hrKbps = 4000, hrMax = 1;
   std::string hrEncoder = "libx264", hrGl = "auto";
@@ -18,7 +42,9 @@ struct ServerConfig {
   static json defaults() {
     return json::parse(
         R"({"bind":"","port":7777,"state_hz":200,"max_players":8,"map":"race","data_dir":"data","web_dir":"web","state_dir":".",
-      "flight_controller":"sitl","sitl_path":"betaflight_sitl","sim_core":-1,"realtime_priority":true,"radio_latency_ms":0,
+      "flight_controller":"sitl","sitl_path":"betaflight_sitl","sim_core":-1,"realtime_priority":true,
+      "rules":{"damage":1,"god_mode":false,"battery_drain":1,"battery_wear":0,"battery_cold":false,"battery_sag":true,"wind_ms":0,"wind_dir_deg":0},
+      "radio_latency_ms":0,
       "modes":{"client_render":true,"host_render":false},
       "host_render":{"worker_path":"fpv_render_worker","width":854,"height":480,"fps":60,"kbps":4000,"encoder":"libx264","gl":"auto","max_viewers":1},
       "relay":{"host":"","port":7778,"secret_file":"relay.secret"}})");
@@ -46,6 +72,7 @@ struct ServerConfig {
     simCore = j["sim_core"];
     realtime = j["realtime_priority"];
     radioLatencyMs = j["radio_latency_ms"];
+    rules = rulesFromJson(j["rules"]);
     clientRender = j["modes"]["client_render"];
     hostRender = j["modes"]["host_render"];
     auto& h = j["host_render"];
@@ -122,7 +149,7 @@ class TokenStore {
 };
 inline std::string dataHash(const std::string& dir) {
   std::string all;
-  for (const char* n : {"/components.json", "/quads.json"}) {
+  for (const char* n : {"/components.json", "/quads.json", "/maps/race.json", "/maps/park.json", "/maps/open.json"}) {
     std::ifstream f(dir + n, std::ios::binary);
     std::string s{std::istreambuf_iterator<char>(f), {}};
     for (char c : s)

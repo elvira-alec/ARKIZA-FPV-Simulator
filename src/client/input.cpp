@@ -14,28 +14,47 @@ int glfwGetGamepadState(int, GLFWgamepadstate*);
 }
 namespace fpv {
 const char* kChannelName[kChannels] = {"Roll", "Pitch", "Throttle", "Yaw", "Arm (AUX1)", "Mode (AUX2)", "Reset", "Change view"};
-Bindings defaultBindings(bool pad) {
+static std::string lower(std::string s) {
+  for (char& c : s) c = (char)tolower((unsigned char)c);
+  return s;
+}
+PadKind kindOf(const PadState& p) {
+  if (!p.present) return PadKind::Keyboard;
+  std::string n = lower(p.name);
+  auto has = [&](const char* k) { return n.find(k) != std::string::npos; };
+  if (has("elrs") || has("expresslrs")) return PadKind::ElrsBluetooth;
+  for (const char* k : {"radiomaster", "edgetx", "opentx", "taranis", "frsky", "jumper", "flysky", "betafpv", "tbs", "tango",
+                        "iflight", "axisflying"})
+    if (has(k)) return PadKind::Radio;
+  return p.mapped ? PadKind::Gamepad : PadKind::Radio;
+}
+Bindings defaultBindings(PadKind kind) {
   Bindings b;
-  auto s = [&](int c, int axis, bool inv, int btn, int kp, int kn) { b.ch[c] = {axis, inv, btn, kp, kn}; };
-  if (pad) {
-    b.throttleFromCentre = true;
-    s(kRoll, 2, false, -1, KEY_RIGHT, KEY_LEFT);
-    s(kPitch, 3, true, -1, KEY_UP, KEY_DOWN);
-    s(kThrottle, 1, true, -1, KEY_W, KEY_S);
-    s(kYaw, 0, false, -1, KEY_D, KEY_A);
-    s(kArm, -1, false, 0, KEY_SPACE, 0);
-    s(kMode, -1, false, 1, KEY_M, 0);
-    s(kReset, -1, false, 2, KEY_R, 0);
-    s(kView, -1, false, 3, KEY_V, 0);
-  } else {
-    s(kRoll, 0, false, -1, KEY_RIGHT, KEY_LEFT);
-    s(kPitch, 1, false, -1, KEY_UP, KEY_DOWN);
-    s(kThrottle, 2, false, -1, KEY_W, KEY_S);
-    s(kYaw, 3, false, -1, KEY_D, KEY_A);
-    s(kArm, 4, false, -1, KEY_SPACE, 0);
-    s(kMode, 5, false, -1, KEY_M, 0);
-    s(kReset, -1, false, -1, KEY_R, 0);
-    s(kView, -1, false, -1, KEY_V, 0);
+  // Keys work next to every controller.
+  const int keys[kChannels][2] = {{KEY_RIGHT, KEY_LEFT}, {KEY_UP, KEY_DOWN}, {KEY_W, KEY_S}, {KEY_D, KEY_A},
+                                  {KEY_SPACE, 0},        {KEY_M, 0},         {KEY_R, 0},     {KEY_V, 0}};
+  for (int i = 0; i < kChannels; i++) b.ch[i] = {-1, false, -1, keys[i][0], keys[i][1]};
+  auto axes = [&](std::initializer_list<int> a) {  // roll, pitch, throttle, yaw, arm, mode
+    int i = 0;
+    for (int x : a) b.ch[i++].axis = x;
+  };
+  switch (kind) {
+    case PadKind::Keyboard:
+      break;
+    case PadKind::Gamepad:
+      axes({2, 3, 1, 0});
+      b.ch[kPitch].invert = b.ch[kThrottle].invert = true;
+      for (int i = 0; i < 4; i++) b.ch[kArm + i].button = i;
+      b.throttleFromCentre = true;
+      break;
+    case PadKind::Radio:  // EdgeTX and OpenTX over USB: CH1-CH8 are axes 0-7 (usbd_hid_joystick.c)
+      axes({0, 1, 2, 3, 4, 5});
+      b.deadband = 0;
+      break;
+    case PadKind::ElrsBluetooth:  // ExpressLRS sends CH1 CH2 CH5 CH6 CH3 CH4 (devBLE.cpp, ESP32-BLE-Gamepad 0.7.5)
+      axes({0, 1, 4, 5, 2, 3});
+      b.deadband = 0;
+      break;
   }
   return b;
 }
@@ -65,30 +84,32 @@ Bindings bindingsFromJson(const json& j, Bindings b) {
   return b;
 }
 PadState readPad() {
-  PadState p;
-  for (int i = 0; i < 16; i++)
-    if (glfwJoystickPresent(i)) {
-      p.present = true;
-      p.id = i;
-      const char* n = glfwGetJoystickName(i);
-      p.name = n ? n : "controller";
-      if (glfwJoystickIsGamepad(i)) {
-        GLFWgamepadstate s;
-        if (glfwGetGamepadState(i, &s)) {
-          p.mapped = true;
-          p.axes.assign(s.axes, s.axes + 6);
-          p.buttons.assign(s.buttons, s.buttons + 15);
-          return p;
-        }
+  PadState best;
+  for (int i = 0; i < 16; i++) {
+    if (!glfwJoystickPresent(i)) continue;
+    PadState p;
+    p.present = true;
+    p.id = i;
+    const char* n = glfwGetJoystickName(i);
+    p.name = n ? n : "controller";
+    p.mapped = glfwJoystickIsGamepad(i);
+    if (kindOf(p) == PadKind::Gamepad) {
+      GLFWgamepadstate s;
+      if (glfwGetGamepadState(i, &s)) {
+        p.axes.assign(s.axes, s.axes + 6);
+        p.buttons.assign(s.buttons, s.buttons + 15);
       }
-      int k = 0;
-      const float* a = glfwGetJoystickAxes(i, &k);
-      p.axes.assign(a, a + (a ? k : 0));
-      const unsigned char* b = glfwGetJoystickButtons(i, &k);
-      p.buttons.assign(b, b + (b ? k : 0));
-      return p;
+      if (!best.present) best = p;
+      continue;
     }
-  return p;
+    int k = 0;
+    const float* a = glfwGetJoystickAxes(i, &k);
+    p.axes.assign(a, a + (a ? k : 0));
+    const unsigned char* b = glfwGetJoystickButtons(i, &k);
+    p.buttons.assign(b, b + (b ? k : 0));
+    if (p.axes.size() >= 4) return p;  // a radio wins over a gamepad
+  }
+  return best;
 }
 RcInput Pilot::read(const Bindings& b, const PadState& p, double dt) {
   auto axis = [&](int c, float& v) {

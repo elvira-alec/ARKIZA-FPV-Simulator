@@ -77,6 +77,8 @@ struct QuadParams {
   double capacityAh, rBatt, vCellMax;
   V3 cda;
   double radius;
+  // Strength for the damage model (estimates, see docs/decisions.md): impact energy in joules that breaks a new part.
+  double armBreakJ = 1, hullBreakJ = 1, armLossMass = 0, maxThrust = 1;
   Frame frame;
   Battery battery;
   Motor motor;

@@ -70,6 +70,7 @@ void NetSession::join(const std::string& name, const json& setup) {
   tick_ = j["tick"];
   tickF_ = tick_;
   radioMs_ = j["radio_latency_ms"];
+  opt_.rules = rulesFromJson(j["rules"]);
   stateHz_ = j["state_hz"];
   admin = j["admin"];
   fcName = j["fc"];
@@ -252,11 +253,12 @@ void NetSession::onState(const StatePacket& p, uint64_t at) {
   }
   if (p.tick <= lastState_ && started_) return;
   lastState_ = p.tick;
-  if (p.lastBlock) {
+  if (p.lastBlock && at >= clockHold_) {
     margin_ = p.margin;
     stats.marginMs += (margin_ - stats.marginMs) * 0.05;
   }
-  reconcile(p);
+  pending_ = p;
+  havePending_ = true;
 }
 void NetSession::update(const RcInput& rc, bool reset) {
   uint64_t now = nowUs();
@@ -288,6 +290,8 @@ void NetSession::update(const RcInput& rc, bool reset) {
     stats.bytes += x.second.size() + 28;
     onState(s, x.first);
   }
+  if (havePending_) reconcile(pending_);  // only the newest state is replayed, so a slow computer cannot fall behind
+  havePending_ = false;
   if (now - lossT_ > 1000000) {
     uint64_t ex = rx_.top - lossTop_, got = rxN_ - lossRx_;
     if (lossT_ && ex) stats.downLoss = 100.0 * (got >= ex ? 0 : ex - got) / ex;
@@ -298,11 +302,13 @@ void NetSession::update(const RcInput& rc, bool reset) {
   double dt = (now - lastUpd_) / 1000.0;
   lastUpd_ = now;
   // Run far enough ahead that inputs arrive just before the server needs them.
-  double want = 6 + 3 * std::min(jit_, 20.0) + radioMs_ * 0, err = want - margin_;
+  double want = 6 + 3 * std::min(jit_, 20.0), err = want - margin_;
   if (started_ && stats.states > 20) {
     if (std::fabs(err) > 150) {
       tickF_ += err;
       margin_ = want;
+      // Reports still on their way describe the old clock. Acting on them would correct again and again.
+      clockHold_ = now + uint64_t((stats.rttMs * 1.5 + 100) * 1000);
     } else
       dt *= 1 + clampv(err * 0.002, -0.03, 0.03);
   }
@@ -363,6 +369,8 @@ std::vector<RemoteQuad> NetSession::remotes() {
               .normalized();
     for (int i = 0; i < 4; i++) r.rotorW[i] = b.s.rpm[i] * 25.0;
     r.crashed = b.s.flags & 1;
+    r.flags = b.s.flags;
+    r.blades = b.s.blades;
     v.push_back(r);
   }
   return v;

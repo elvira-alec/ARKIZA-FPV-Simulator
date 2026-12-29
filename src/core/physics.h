@@ -11,16 +11,33 @@ struct QuadState {  // plain data: copied, rewound and sent over the network
   double usedAh = 0, vPol = 0, vbat = 0, amps = 0;
   V3 gyroLp, acc{0, 0, kG};
   bool crashed = false, onGround = true;
+  // Damage, 1 = new, 0 = gone. A prop loses whole blades as its value falls.
+  double prop[4] = {1, 1, 1, 1}, arm[4] = {1, 1, 1, 1}, hull = 1, phase[4] = {};
+  uint8_t fate = 0;  // Fate; anything but kFine also sets crashed
+};
+enum Fate : uint8_t { kFine, kExploded, kInWater, kOutOfRange };
+struct Rules {                   // chosen by the player offline, by server.json online
+  double damage = 1;             // 0 = hits break nothing, 1 = realistic
+  bool god = false;              // nothing breaks, water and the map edge hold the quad, battery stays full
+  double drain = 1;              // battery drain multiplier, 0 = never empties
+  double wear = 0;               // 0 = new pack, 1 = worn out: more resistance, less capacity
+  bool cold = false;             // winter: more resistance
+  bool sag = true;               // voltage drops under load
+  double wind = 0, windDir = 0;  // m/s and degrees it blows towards
 };
 struct SimOptions {
   double gyroNoise = 0.006, accNoise = 0.3, gyroLpfHz = 258, washStrength = 1.0;
   bool sensors = true;
-  V3 wind;
+  Rules rules;
 };
 void resetQuad(QuadState&, const QuadParams&, const World&, int slot = 0);
 FcIn sensorRead(QuadState&, const V3& prevW, const SimOptions&, uint32_t seed, uint64_t tick, double dt);
 void physicsStep(QuadState&, const QuadParams&, const World&, const float motor[4], const SimOptions&, uint32_t seed,
                  uint64_t tick, double dt);
+int bladesLost(double prop, int blades);
+double propGrip(double prop, int blades);       // share of thrust and drag left
+double propImbalance(double prop, int blades);  // unbalanced blade weights, 0 = balanced
+bool canFly(const QuadState&, const QuadParams&);
 double escDuty(double throttle);  // nonlinear ESC throttle map fitted to a published thrust table
 double openCircuitCell(double soc, double vMax);
 // Static bench test: hold a throttle at fixed supply voltage. Used by tests and docs.

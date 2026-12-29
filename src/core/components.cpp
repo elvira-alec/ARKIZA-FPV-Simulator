@@ -1,4 +1,5 @@
 #include "components.h"
+#include "physics.h"
 #include <cstdarg>
 #include <cstdio>
 #include <fstream>
@@ -248,6 +249,10 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   o.vCellMax = b.vMax;
   o.cda = {f.cdaX, f.cdaY, f.cdaZ};
   o.radius = L + p.diameter / 2;
+  o.armBreakJ = 2.6e6 * L * f.armWidth * f.armThick * (f.ducted ? 4 : 1);  // 5-inch arm: about 25 J
+  o.hullBreakJ = 8 * o.armBreakJ;
+  o.armLossMass = armMass / 4 + m.mass + p.mass;
+  o.maxThrust = thrustBench(o, 1, o.vCellMax * o.cells * 0.92).thrustG * kG / 1000;
   return o;
 }
 }  // namespace fpv

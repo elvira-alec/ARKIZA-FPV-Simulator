@@ -1,4 +1,7 @@
+// The world: a height-map terrain plus scenery made of convex low-poly solids. Rendering and
+// collision use the same shapes, so a quad hits exactly what the pilot sees.
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 #include "math3.h"
@@ -6,34 +9,66 @@ namespace fpv {
 struct Color3 {
   uint8_t r = 150, g = 150, b = 150;
 };
-struct Box {
-  V3 c, h;
-  double yaw = 0;
-  Color3 col;
-  double cs = 1, sn = 0;
-};  // centre, half extents
-struct Pole {
-  V3 base;
-  double r = 0.1, height = 3;
-  Color3 col;
+struct Terrain {
+  int n = 0;  // samples per side; 0 = flat ground at z = 0
+  double cell = 4, half = 0;
+  std::vector<float> h;
+  std::vector<Color3> col;  // two triangles per cell
+  float at(int i, int j) const { return h[size_t(j) * n + i]; }
+  double height(double x, double y, V3* normal = nullptr) const;
+};
+struct Face {
+  V3 n;
+  double d;
+  uint32_t v0;
+  uint16_t nv;
+  Color3 c;
+};
+struct Solid {
+  V3 lo, hi;
+  uint32_t f0;
+  uint16_t nf;
+  bool hard;  // false: grass and flowers, drawn but not hit
 };
 struct Gate {
   V3 c;
-  double yaw = 0, w = 2, h = 2, t = 0.15;
+  double yaw = 0, w = 2, h = 2;
   bool lap = false;
 };  // yaw: direction of travel
+struct Path {
+  std::vector<V3> p;  // left and right edge points, alternating
+  Color3 col;
+};  // dirt track laid on the terrain
+struct Theme {
+  Color3 skyTop{70, 130, 200}, skyLow{190, 215, 230}, fog{190, 210, 222}, water{50, 120, 150}, peak{120, 140, 165};
+  V3 sun{0.5, 0.35, 0.6};
+  double fogDist = 700, peaks = 1;
+};
 struct World {
   std::string id, name;
-  std::vector<Box> boxes;
-  std::vector<Pole> poles;
+  uint32_t uid = 0;  // changes with every load, so renderers know when to rebuild
+  Terrain terrain;
+  std::vector<V3> verts;
+  std::vector<Face> faces;
+  std::vector<Solid> solids;
   std::vector<Gate> gates;
+  std::vector<Path> paths;
+  Theme theme;
   V3 spawn{0, 0, 0};
-  double spawnYaw = 0, size = 100;
-  Color3 ground{90, 120, 80};
+  double spawnYaw = 0, size = 100, waterZ = -1e9;
   double restitution = 0.35, friction = 0.5;
   static World load(const std::string& path);
+  double ground(double x, double y) const { return terrain.height(x, y); }
+  bool inWater(V3 p) const { return p.z < waterZ; }
   // Deepest contact of a sphere with the world. Returns false when clear.
   bool contact(V3 p, double r, V3& n, double& depth) const;
+  void addSolid(const std::vector<std::vector<V3>>& polygons, const std::vector<Color3>& colors, bool hard = true);
+  void buildGrid();  // call after adding solids
+
+ private:
+  double gridHalf_ = 0, gridCell_ = 4;
+  int gridN_ = 0;
+  std::vector<uint32_t> cellStart_, cellItems_;
 };
 // Sequential gate progress: gates must be taken in order and in the marked direction.
 struct LapState {
@@ -42,4 +77,15 @@ struct LapState {
   int64_t start = -1, last = 0, best = 0;
 };
 void updateLap(const World&, LapState&, V3 from, V3 to, int64_t tick);
+
+// Scenery catalogue, see scenery.cpp.
+struct PropDef {
+  std::string type;
+  V3 pos;
+  double yaw = 0, scale = 1, w = 0, h = 0, len = 0;
+  uint32_t seed = 1;
+  int variant = 0;
+};
+void addProp(World&, const PropDef&);  // throws on an unknown type
+double hash01(uint32_t a, uint32_t b, uint32_t c);
 }  // namespace fpv

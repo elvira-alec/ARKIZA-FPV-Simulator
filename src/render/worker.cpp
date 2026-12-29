@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
       auto& s = f.quads[i];
       s.pos[0] = float(20 * std::cos(a));
       s.pos[1] = float(20 * std::sin(a));
-      s.pos[2] = 3;
+      s.pos[2] = 14;
       s.q[0] = float(h.w);
       s.q[3] = float(h.z);
       for (float& w : s.w) w = 1500;
@@ -154,8 +154,8 @@ int main(int argc, char** argv) {
     };
     rlEnableFramebuffer(fb);
     Camera cam = fpvCamera(pos, q, P(q0.preset));
-    beginScene(cam, W, H);
-    drawWorld(world, cam.pos, f.osd.gates ? f.osd.gate : -1);
+    beginScene(cam, W, H, world);
+    drawWorld(f.osd.gates ? f.osd.gate : -1);
     for (int i = 1; i < f.count; i++) {
       auto& s = f.quads[i];
       DrawQuad d;
@@ -167,6 +167,7 @@ int main(int argc, char** argv) {
         d.rotorW[k] = s.w[k];
       }
       d.p = &P(s.preset);
+      drawGroundShadow(d.pos, d.p->radius * 0.8);
       drawQuadModel(d);
     }
     endScene();

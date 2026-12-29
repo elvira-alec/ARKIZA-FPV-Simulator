@@ -1,107 +1,154 @@
 #include "world.h"
+#include <atomic>
 #include <fstream>
 #include <stdexcept>
 #include "../../third_party/json.hpp"
 namespace fpv {
 using nlohmann::json;
-static V3 v3(const json& a) { return {a[0], a[1], a[2]}; }
-static Color3 col(const json& e, Color3 d) {
-  if (!e.contains("color")) return d;
-  auto& c = e["color"];
-  return {c[0], c[1], c[2]};
+double hash01(uint32_t a, uint32_t b, uint32_t c) {
+  uint32_t h = a * 0x8da6b343u ^ b * 0xd8163841u ^ c * 0xcb1ab31fu;
+  h ^= h >> 15;
+  h *= 0x2c1b3c6du;
+  h ^= h >> 12;
+  h *= 0x297a2d39u;
+  h ^= h >> 15;
+  return h / 4294967296.0;
 }
-static void addBox(World& w, V3 c, V3 size, double yaw, Color3 k) {
-  w.boxes.push_back({c, size * 0.5, yaw, k, std::cos(yaw), std::sin(yaw)});
+static double smooth(double t) {
+  t = clampv(t, 0.0, 1.0);
+  return t * t * (3 - 2 * t);
 }
-World World::load(const std::string& path) {
-  std::ifstream f(path);
-  if (!f) throw std::runtime_error("cannot open map " + path);
-  World w;
-  try {
-    json j = json::parse(f);
-    w.id = j["id"];
-    w.name = j["name"];
-    w.size = j["size"];
-    w.spawn = v3(j["spawn"]);
-    w.spawnYaw = j["spawn_yaw_deg"].get<double>() * kPi / 180;
-    if (j.contains("ground")) w.ground = {j["ground"][0], j["ground"][1], j["ground"][2]};
-    for (auto& e : j.value("boxes", json::array()))
-      addBox(w, v3(e["center"]), v3(e["size"]), e.value("yaw_deg", 0.0) * kPi / 180, col(e, {}));
-    for (auto& e : j.value("poles", json::array()))
-      w.poles.push_back({v3(e["base"]), e["radius"], e["height"], col(e, {200, 80, 60})});
-    for (auto& e : j.value("gates", json::array())) {
-      Gate g;
-      g.c = v3(e["center"]);
-      g.yaw = e["yaw_deg"].get<double>() * kPi / 180;
-      g.w = e["width"];
-      g.h = e["height"];
-      g.t = e.value("thickness", 0.15);
-      g.lap = e.value("lap", false);
-      Color3 k = col(e, {230, 120, 30});
-      V3 side{-std::sin(g.yaw), std::cos(g.yaw), 0};
-      double o = g.w / 2 + g.t / 2;
-      addBox(w, g.c + side * o, {g.t, g.t, g.h + 2 * g.t}, g.yaw, k);
-      addBox(w, g.c - side * o, {g.t, g.t, g.h + 2 * g.t}, g.yaw, k);
-      addBox(w, g.c + V3{0, 0, g.h / 2 + g.t / 2}, {g.t, g.w, g.t}, g.yaw, k);
-      addBox(w, g.c - V3{0, 0, g.h / 2 + g.t / 2}, {g.t, g.w, g.t}, g.yaw, k);
-      double leg = g.c.z - g.h / 2 - g.t;  // legs down to the ground
-      if (leg > 0.05)
-        for (int s = -1; s <= 1; s += 2) {
-          V3 p = g.c + side * (o * s);
-          p.z = leg / 2;
-          addBox(w, p, {g.t, g.t, leg}, g.yaw, k);
-        }
-      w.gates.push_back(g);
+static double valueNoise(double x, double y, uint32_t seed) {
+  double fx = std::floor(x), fy = std::floor(y), u = smooth(x - fx), v = smooth(y - fy);
+  auto g = [&](int i, int j) { return hash01(uint32_t(int(fx) + i), uint32_t(int(fy) + j), seed) * 2 - 1; };
+  return (g(0, 0) * (1 - u) + g(1, 0) * u) * (1 - v) + (g(0, 1) * (1 - u) + g(1, 1) * u) * v;
+}
+static double fbm(double x, double y, uint32_t seed) {
+  double s = 0, a = 1;
+  for (int i = 0; i < 4; i++, x *= 2.03, y *= 2.03, a *= 0.45) s += a * valueNoise(x, y, seed + i);
+  return s;
+}
+double Terrain::height(double x, double y, V3* nrm) const {
+  if (!n) {
+    if (nrm) *nrm = {0, 0, 1};
+    return 0;
+  }
+  double gx = clampv((x + half) / cell, 0.0, n - 1.0001), gy = clampv((y + half) / cell, 0.0, n - 1.0001);
+  int i = (int)gx, j = (int)gy;
+  double u = gx - i, v = gy - j, a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1), dx, dy;
+  if (u >= v)
+    dx = b - a, dy = d - b;
+  else
+    dx = d - c, dy = c - a;
+  if (nrm) *nrm = norm(V3{-dx / cell, -dy / cell, 1});
+  return a + dx * u + dy * v;
+}
+
+void World::addSolid(const std::vector<std::vector<V3>>& polys, const std::vector<Color3>& cols, bool hard) {
+  Solid s;
+  s.f0 = (uint32_t)faces.size();
+  s.hard = hard;
+  s.lo = {1e9, 1e9, 1e9};
+  s.hi = -s.lo;
+  V3 mid;
+  int cnt = 0;
+  for (auto& p : polys)
+    for (auto& v : p) {
+      mid += v;
+      cnt++;
+      for (int k = 0; k < 3; k++) s.lo[k] = std::min(s.lo[k], v[k]), s.hi[k] = std::max(s.hi[k], v[k]);
     }
-  } catch (json::exception& e) { throw std::runtime_error(path + ": " + e.what()); }
-  return w;
+  if (!cnt) return;
+  mid = mid * (1.0 / cnt);
+  for (size_t i = 0; i < polys.size(); i++) {
+    auto p = polys[i];
+    V3 n, c;
+    for (size_t k = 0; k < p.size(); k++) {
+      n += cross(p[k] - p[0], p[(k + 1) % p.size()] - p[0]);
+      c += p[k] * (1.0 / p.size());
+    }
+    if (len(n) < 1e-7) continue;
+    n = norm(n);
+    if (dot(n, c - mid) < 0) {
+      n = -n;
+      std::reverse(p.begin(), p.end());
+    }
+    faces.push_back({n, dot(n, c), (uint32_t)verts.size(), (uint16_t)p.size(), cols[i % cols.size()]});
+    verts.insert(verts.end(), p.begin(), p.end());
+  }
+  s.nf = uint16_t(faces.size() - s.f0);
+  if (s.nf >= 4) solids.push_back(s);
+}
+void World::buildGrid() {
+  gridHalf_ = std::max(terrain.half, size) + 8;
+  gridN_ = (int)std::ceil(2 * gridHalf_ / gridCell_);
+  cellStart_.assign(size_t(gridN_) * gridN_ + 1, 0);
+  auto each = [&](auto f) {
+    for (uint32_t s = 0; s < solids.size(); s++) {
+      if (!solids[s].hard) continue;
+      auto c = [&](double v) { return clampv((int)std::floor((v + gridHalf_) / gridCell_), 0, gridN_ - 1); };
+      for (int j = c(solids[s].lo.y - 0.5); j <= c(solids[s].hi.y + 0.5); j++)  // 0.5 m: largest query radius
+        for (int i = c(solids[s].lo.x - 0.5); i <= c(solids[s].hi.x + 0.5); i++) f(size_t(j) * gridN_ + i, s);
+    }
+  };
+  each([&](size_t c, uint32_t) { cellStart_[c + 1]++; });
+  for (size_t i = 1; i < cellStart_.size(); i++) cellStart_[i] += cellStart_[i - 1];
+  cellItems_.resize(cellStart_.back());
+  auto pos = cellStart_;
+  each([&](size_t c, uint32_t s) { cellItems_[pos[c]++] = s; });
 }
 bool World::contact(V3 p, double r, V3& n, double& depth) const {
   depth = 0;
-  if (p.z < r) {
-    depth = r - p.z;
-    n = {0, 0, 1};
+  V3 tn;
+  double sd = (p.z - terrain.height(p.x, p.y, &tn));
+  sd *= tn.z;
+  if (sd < r) {
+    depth = r - sd;
+    n = tn;
   }
-  for (auto& b : boxes) {
-    double dz = p.z - b.c.z;
-    if (std::fabs(dz) > b.h.z + r) continue;
-    double dx = p.x - b.c.x, dy = p.y - b.c.y, lx = dx * b.cs + dy * b.sn;
-    if (std::fabs(lx) > b.h.x + r) continue;
-    double ly = -dx * b.sn + dy * b.cs;
-    if (std::fabs(ly) > b.h.y + r) continue;
-    V3 l{lx, ly, dz}, q{clampv(lx, -b.h.x, b.h.x), clampv(ly, -b.h.y, b.h.y), clampv(dz, -b.h.z, b.h.z)}, d = l - q;
-    double dist = len(d), dep;
+  if (!gridN_) return depth > 0;
+  int i = (int)std::floor((p.x + gridHalf_) / gridCell_), j = (int)std::floor((p.y + gridHalf_) / gridCell_);
+  if (i < 0 || j < 0 || i >= gridN_ || j >= gridN_) return depth > 0;
+  size_t c = size_t(j) * gridN_ + i;
+  for (uint32_t k = cellStart_[c]; k < cellStart_[c + 1]; k++) {
+    const Solid& s = solids[cellItems_[k]];
+    if (p.x < s.lo.x - r || p.x > s.hi.x + r || p.y < s.lo.y - r || p.y > s.hi.y + r || p.z < s.lo.z - r || p.z > s.hi.z + r)
+      continue;
+    double top = -1e9;
     V3 ln;
-    if (dist > 1e-9) {
-      if (dist >= r) continue;
+    const Face* f = &faces[s.f0];
+    for (int q = 0; q < s.nf; q++) {
+      double e = dot(f[q].n, p) - f[q].d;
+      if (e > top) top = e, ln = f[q].n;
+      if (top >= r) break;
+    }
+    if (top >= r) continue;
+    double dep = r - top;
+    if (top > 0) {  // outside: distance to the closest point on the faces that can see p
+      double best = 1e18;
+      V3 bp;
+      for (int q = 0; q < s.nf; q++) {
+        double e = dot(f[q].n, p) - f[q].d;
+        if (e <= 0) continue;
+        V3 pr = p - f[q].n * e, cp = pr;
+        const V3* v = &verts[f[q].v0];
+        bool in = true;
+        double eb = 1e18;
+        for (int a = 0; a < f[q].nv; a++) {
+          V3 A = v[a], ab = v[(a + 1) % f[q].nv] - A;
+          if (dot(cross(ab, pr - A), f[q].n) >= 0) continue;
+          in = false;
+          V3 t = A + ab * clampv(dot(p - A, ab) / std::max(dot(ab, ab), 1e-12), 0.0, 1.0);
+          double d2 = dot(p - t, p - t);
+          if (d2 < eb) eb = d2, cp = t;
+        }
+        double d2 = in ? e * e : eb;
+        if (d2 < best) best = d2, bp = cp;
+      }
+      double dist = std::sqrt(best);
+      if (dist >= r || dist < 1e-9) continue;
       dep = r - dist;
-      ln = d * (1 / dist);
-    } else {
-      double m[3] = {b.h.x - std::fabs(lx), b.h.y - std::fabs(ly), b.h.z - std::fabs(dz)};
-      int k = m[0] < m[1] ? (m[0] < m[2] ? 0 : 2) : (m[1] < m[2] ? 1 : 2);
-      ln[k] = l[k] < 0 ? -1 : 1;
-      dep = m[k] + r;
-    }
-    if (dep > depth) {
-      depth = dep;
-      n = {ln.x * b.cs - ln.y * b.sn, ln.x * b.sn + ln.y * b.cs, ln.z};
-    }
-  }
-  for (auto& c : poles) {
-    double dx = p.x - c.base.x, dy = p.y - c.base.y, d = std::hypot(dx, dy), top = c.base.z + c.height;
-    if (d > c.r + r || p.z > top + r || p.z < c.base.z - r) continue;
-    double dep;
-    V3 ln;
-    if (p.z <= top) {
-      dep = c.r + r - d;
-      ln = d > 1e-9 ? V3{dx / d, dy / d, 0} : V3{1, 0, 0};
-    } else {
-      double k = d > c.r ? c.r / d : 1;
-      V3 v{dx - dx * k, dy - dy * k, p.z - top};
-      double L = len(v);
-      if (L >= r || L < 1e-9) continue;
-      dep = r - L;
-      ln = v * (1 / L);
+      ln = (p - bp) * (1 / dist);
     }
     if (dep > depth) {
       depth = dep;
@@ -109,6 +156,227 @@ bool World::contact(V3 p, double r, V3& n, double& depth) const {
     }
   }
   return depth > 0;
+}
+
+// ---- map files ----
+static Color3 rgb(const json& c) { return {c[0], c[1], c[2]}; }
+static Color3 mix(Color3 a, Color3 b, double t) {
+  auto f = [&](double x, double y) { return (uint8_t)clampv(x + (y - x) * t, 0.0, 255.0); };
+  return {f(a.r, b.r), f(a.g, b.g), f(a.b, b.b)};
+}
+static double lineDist(const std::vector<V3>& l, double x, double y) {
+  double best = 1e18;
+  for (size_t i = 0; i + 1 < l.size(); i++) {
+    double ax = l[i].x, ay = l[i].y, bx = l[i + 1].x - ax, by = l[i + 1].y - ay;
+    double t = clampv(((x - ax) * bx + (y - ay) * by) / std::max(bx * bx + by * by, 1e-9), 0.0, 1.0);
+    best = std::min(best, std::hypot(x - ax - bx * t, y - ay - by * t));
+  }
+  return best;
+}
+static std::vector<V3> curve(const std::vector<V3>& p, bool closed) {  // Catmull-Rom through the points
+  std::vector<V3> o;
+  int n = (int)p.size(), seg = closed ? n : n - 1;
+  auto at = [&](int i) { return closed ? p[(i + n) % n] : p[clampv(i, 0, n - 1)]; };
+  for (int i = 0; i < seg; i++)
+    for (int k = 0; k < 8; k++) {
+      double t = k / 8.0, t2 = t * t, t3 = t2 * t;
+      o.push_back((at(i - 1) * (-t3 + 2 * t2 - t) + at(i) * (3 * t3 - 5 * t2 + 2) + at(i + 1) * (-3 * t3 + 4 * t2 + t) +
+                   at(i + 2) * (t3 - t2)) *
+                  0.5);
+    }
+  o.push_back(closed ? p[0] : p.back());
+  return o;
+}
+struct Line {
+  std::vector<V3> p;
+  double width, depth;
+  bool river;
+};
+static std::vector<V3> points(const json& e) {
+  std::vector<V3> v;
+  for (auto& q : e["points"]) v.push_back({q[0], q[1], 0});
+  return curve(v, e.value("closed", false));
+}
+static void buildTerrain(World& w, const json& j, const std::vector<Line>& lines) {
+  Terrain& t = w.terrain;
+  uint32_t seed = j.value("seed", 1u);
+  t.cell = j.value("cell", 4.0);
+  t.half = std::ceil(j.value("extent", w.size * 1.6) / t.cell) * t.cell;
+  t.n = (int)std::lround(2 * t.half / t.cell) + 1;
+  t.h.resize(size_t(t.n) * t.n);
+  double amp = j.value("amplitude", 3.0), scale = j.value("scale", 60.0), edge = j.value("edge_height", 30.0),
+         base = j.value("base", 0.0);
+  const json feats = j.value("features", json::array());
+  for (int b = 0; b < t.n; b++)
+    for (int a = 0; a < t.n; a++) {
+      double x = a * t.cell - t.half, y = b * t.cell - t.half, h = base + amp * fbm(x / scale, y / scale, seed);
+      for (auto& f : feats) {
+        double r = f["r"], d = std::hypot(x - f["x"].get<double>(), (y - f["y"].get<double>()) * f.value("stretch", 1.0));
+        std::string ty = f["type"];
+        if (ty == "hill" && d < r) {
+          double k = 1 - d * d / (r * r);
+          h += f["h"].get<double>() * k * k;
+        } else if (ty == "flat")
+          h += (f["z"].get<double>() - h) * (1 - smooth((d - r) / f.value("blend", 15.0)));
+        else if (ty == "mesa")
+          h = std::max(h, h + (f["h"].get<double>()) *
+                                  (1 - smooth((d + 3 * valueNoise(x / 9, y / 9, seed + 9) - r) / f.value("blend", 5.0))));
+      }
+      for (auto& l : lines) {
+        double d = lineDist(l.p, x, y);
+        if (l.river) h += (l.depth - h) * (1 - smooth((d - l.width / 2) / (l.width * 0.9)));
+      }
+      double e = (std::max(std::fabs(x), std::fabs(y)) * 0.6 + std::hypot(x, y) * 0.4 - w.size * 0.92) / (t.half - w.size * 0.92);
+      if (e > 0)
+        h += edge * std::pow(std::min(e, 1.3), 1.25) * (edge > 0 ? 0.75 + 0.6 * valueNoise(x / 45, y / 45, seed + 5) : 1);
+      t.h[size_t(b) * t.n + a] = (float)(std::round(h * 256) / 256);  // rounded so every platform gets the same ground
+    }
+  const json pal = j.value("palette", json::object());
+  auto pc = [&](const char* k, Color3 d) { return pal.contains(k) ? rgb(pal[k]) : d; };
+  Color3 g1 = pc("grass", {104, 148, 72}), g2 = pc("grass2", {132, 166, 84}), rock = pc("rock", {128, 122, 114}),
+         sand = pc("sand", {214, 196, 148}), dirt = pc("dirt", {158, 128, 92}), snow = pc("snow", {240, 244, 250});
+  for (auto& l : lines) {
+    if (l.river) continue;
+    Path p;
+    p.col = dirt;
+    size_t m = l.p.size();
+    bool closed = len(l.p[0] - l.p[m - 1]) < 1e-6;
+    for (size_t i = 0; i < m; i++) {
+      V3 a = l.p[i        ? i - 1
+                 : closed ? m - 2
+                          : 0],
+         b = l.p[i + 1 < m ? i + 1
+                 : closed  ? 1
+                           : m - 1],
+         d = norm(b - a), s{-d.y, d.x, 0};
+      uint32_t q = closed && i == m - 1 ? 0 : (uint32_t)i;
+      p.p.push_back(l.p[i] + s * (l.width / 2 * (0.82 + 0.36 * hash01(q, 1, seed))));
+      p.p.push_back(l.p[i] - s * (l.width / 2 * (0.82 + 0.36 * hash01(q, 2, seed))));
+    }
+    w.paths.push_back(p);
+  }
+  double snowZ = j.value("snow_z", 1e9), sandTop = w.waterZ + j.value("sand_above", 0.8);
+  t.col.resize(size_t(t.n - 1) * (t.n - 1) * 2);
+  for (int b = 0; b < t.n - 1; b++)
+    for (int a = 0; a < t.n - 1; a++)
+      for (int k = 0; k < 2; k++) {
+        double x = (a + (k ? 0.33 : 0.67)) * t.cell - t.half, y = (b + (k ? 0.67 : 0.33)) * t.cell - t.half;
+        V3 n;
+        double h = t.height(x, y, &n), rnd = hash01(a * 2 + k, b, seed + 77);
+        Color3 c = mix(g1, g2, clampv(0.5 + 0.8 * valueNoise(x / 22, y / 22, seed + 3) + 0.25 * (rnd - 0.5), 0.0, 1.0));
+        if (n.z < 0.86) c = mix(c, rock, smooth((0.86 - n.z) / 0.08));
+        if (h > snowZ + 5 * valueNoise(x / 12, y / 12, seed + 4) && n.z > 0.62) c = snow;
+        if (h < sandTop + 0.4 * rnd) c = sand;
+        t.col[(size_t(b) * (t.n - 1) + a) * 2 + k] =
+            mix(c, rnd > 0.5 ? Color3{255, 255, 255} : Color3{0, 0, 0}, 0.05 * std::fabs(rnd - 0.5) * 2);
+      }
+}
+World World::load(const std::string& path) {
+  static std::atomic<uint32_t> counter{1};
+  std::ifstream f(path);
+  if (!f) throw std::runtime_error("cannot open map " + path);
+  World w;
+  w.uid = counter++;
+  try {
+    json j = json::parse(f);
+    w.id = j["id"];
+    w.name = j["name"];
+    w.size = j["size"];
+    w.spawnYaw = j["spawn_yaw_deg"].get<double>() * kPi / 180;
+    w.waterZ = j.value("water_z", -1e9);
+    if (j.contains("theme")) {
+      auto& t = j["theme"];
+      auto c = [&](const char* k, Color3& o) {
+        if (t.contains(k)) o = rgb(t[k]);
+      };
+      c("sky_top", w.theme.skyTop);
+      c("sky_low", w.theme.skyLow);
+      c("fog", w.theme.fog);
+      c("water", w.theme.water);
+      c("peak", w.theme.peak);
+      if (t.contains("sun")) w.theme.sun = {t["sun"][0], t["sun"][1], t["sun"][2]};
+      w.theme.fogDist = t.value("fog_dist", 700.0);
+      w.theme.peaks = t.value("peaks", 1.0);
+    }
+    w.theme.sun = norm(w.theme.sun);
+    std::vector<Line> lines;
+    for (auto& e : j.value("lines", json::array()))
+      lines.push_back({points(e), e["width"], e.value("depth", 0.0), e["type"] == "river"});
+    buildTerrain(w, j["terrain"], lines);
+    w.spawn = {j["spawn"][0], j["spawn"][1], 0};
+    w.spawn.z = w.ground(w.spawn.x, w.spawn.y);
+
+    struct Keep {
+      double x, y, r;
+    };
+    std::vector<Keep> keep{{w.spawn.x, w.spawn.y, 7}};
+    uint32_t seed = 1000;
+    auto place = [&](const json& e) {
+      PropDef p;
+      p.type = e["type"];
+      p.yaw = e.value("yaw_deg", 0.0) * kPi / 180;
+      p.scale = e.value("scale", 1.0);
+      p.w = e.value("width", 0.0);
+      p.h = e.value("height", 0.0);
+      p.len = e.value("length", 0.0);
+      p.variant = e.value("variant", 0);
+      p.seed = e.value("seed", ++seed);
+      double x = e["at"][0], y = e["at"][1];
+      p.pos = {x, y, e.contains("z") ? e["z"].get<double>() : w.ground(x, y) + e.value("lift", 0.0)};
+      keep.push_back({x, y, e.value("clear", 5.0 * p.scale)});
+      addProp(w, p);
+      return p;
+    };
+    for (auto& e : j.value("props", json::array())) place(e);
+    for (auto& e : j.value("gates", json::array())) {  // a gate is a prop with an opening
+      PropDef p = place(e);
+      Gate g;
+      g.w = p.w;
+      g.h = p.h;
+      g.yaw = p.yaw;
+      g.lap = w.gates.empty();
+      g.c = p.pos + V3{0, 0, e.value("sill", 0.0) + p.h / 2};
+      w.gates.push_back(g);
+    }
+    uint32_t rs = 5000;
+    for (auto& e : j.value("scatter", json::array())) {
+      rs++;
+      int want = e["count"], done = 0;
+      double R = e.value("radius", w.size * 1.2), cx = e.value("x", 0.0), cy = e.value("y", 0.0), gap = e.value("gap", 3.0),
+             off = e.value("path_gap", 2.0);
+      double cluster = e.value("cluster", 0.0), slope = e.value("min_up", 0.8), hiz = e.value("max_z", 1e9);
+      const json types = e["types"];
+      bool small = e.value("small", false);
+      for (int i = 0; i < want * 12 && done < want; i++) {
+        double x = cx + (hash01(i, 1, rs) * 2 - 1) * R, y = cy + (hash01(i, 2, rs) * 2 - 1) * R;
+        if (std::fabs(x) > w.terrain.half - 4 || std::fabs(y) > w.terrain.half - 4) continue;
+        if (cluster && valueNoise(x / 28, y / 28, rs) < cluster - 0.5) continue;
+        V3 n;
+        double z = w.terrain.height(x, y, &n);
+        if (z < w.waterZ + 0.5 || z > hiz || n.z < slope) continue;
+        bool ok = true;
+        for (auto& l : lines) ok = ok && lineDist(l.p, x, y) > l.width / 2 + off;
+        double tilt = e.value("footprint", 0.0);  // buildings need fairly level ground
+        for (int q = 0; q < 8 && tilt > 0 && ok; q++) {
+          double g = w.ground(x + tilt * std::cos(q * kPi / 4), y + tilt * std::sin(q * kPi / 4));
+          ok = std::fabs(g - z) < tilt * 0.22 && g > w.waterZ + 0.4;
+        }
+        for (auto& k : keep) ok = ok && std::hypot(x - k.x, y - k.y) > (small ? k.r * 0.5 : k.r + gap * 0.5);
+        if (!ok) continue;
+        PropDef p;
+        p.type = types[size_t(hash01(i, 3, rs) * types.size()) % types.size()];
+        p.pos = {x, y, z};
+        p.yaw = hash01(i, 4, rs) * 2 * kPi;
+        p.scale = e.value("scale", 1.0) * (e.contains("footprint") ? 1 : 0.75 + 0.5 * hash01(i, 5, rs));
+        p.seed = rs * 1000 + i;
+        addProp(w, p);
+        if (!small) keep.push_back({x, y, gap * 0.5});
+        done++;
+      }
+    }
+  } catch (json::exception& e) { throw std::runtime_error(path + ": " + e.what()); }
+  w.buildGrid();
+  return w;
 }
 void updateLap(const World& w, LapState& s, V3 a, V3 b, int64_t tick) {
   if (w.gates.empty()) return;

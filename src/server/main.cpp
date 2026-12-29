@@ -134,7 +134,7 @@ struct Server {
     if (m.empty() || m.find_first_of("/.\\") != std::string::npos) throw std::runtime_error("bad map name");
     World w = World::load(cfg.dataDir + "/maps/" + m + ".json");
     std::lock_guard<std::mutex> l(mu);
-    world = w;
+    std::swap(world, w);
     mapId = m;
     for (auto& [s, p] : players) respawn(*p);
   }
@@ -174,6 +174,7 @@ struct Server {
     uint64_t late = 0;
     Hist h;
     int div = 0;
+    size_t active = 0;
     const int every = std::max(1, 1000 / cfg.stateHz);
     while (!g_stop) {
       uint64_t now = nowUs();
@@ -189,10 +190,11 @@ struct Server {
       {
         std::lock_guard<std::mutex> l(mu);
         stepAll();
+        active = players.size();
       }
       uint32_t dt = uint32_t(nowUs() - t0);
       next += 1000;
-      if (!players.empty()) h.add(dt);
+      if (active) h.add(dt);
       if (++div >= every) {
         div = 0;
         {
@@ -206,8 +208,7 @@ struct Server {
         if (!h.v.empty()) {
           size_t n = h.v.size();
           std::string s = h.text();
-          logf("perf step_time %s, samples %zu, dropped_ms %llu, players %zu", s.c_str(), n, (unsigned long long)late,
-               players.size());
+          logf("perf step_time %s, samples %zu, dropped_ms %llu, players %zu", s.c_str(), n, (unsigned long long)late, active);
         }
         late = 0;
       }
@@ -348,7 +349,12 @@ struct Server {
     o.vel = p.craft.s.vel;
     o.q = p.craft.s.q;
     for (int i = 0; i < 4; i++) o.rpm[i] = (uint8_t)clampv(p.craft.s.motorW[i] / 25, 0.0, 255.0);
-    o.flags = (p.craft.s.crashed ? 1 : 0) | (p.craft.out.armed ? 2 : 0);
+    auto& s = p.craft.s;
+    o.flags = (s.crashed ? 1 : 0) | (p.craft.out.armed ? 2 : 0) | (s.fate == kExploded ? 4 : 0) | (s.fate == kInWater ? 8 : 0);
+    for (int i = 0; i < 4; i++) {
+      if (s.arm[i] <= 0) o.flags |= 16 << i;
+      o.blades |= std::min(3, bladesLost(s.prop[i], p.params.blades)) << (2 * i);
+    }
     return o;
   }
   void txLoop() {
@@ -468,6 +474,10 @@ struct Server {
     p.sitlFailed = false;
     respawn(p);
   }
+  uint64_t idleUs(Player& p) {
+    std::lock_guard<std::mutex> l(mu);
+    return nowUs() - p.lastRxUs;
+  }
   json roster() {
     json a = json::array();
     for (auto& [s, p] : players)
@@ -580,7 +590,7 @@ struct Server {
     while (!g_stop) {  // one loop handles probing, joining and later changes
       if (!t->recvMsg(m, 500, 16384)) {
         if (!t->alive()) break;
-        if (p && nowUs() - p->lastRxUs > 15000000) {
+        if (p && idleUs(*p) > 15000000) {
           logf("timeout id=%d", p->id);
           break;
         }
@@ -600,6 +610,7 @@ struct Server {
           if (q.value("data_hash", "") != dhash)
             throw std::runtime_error("Your data files differ from the server's. Install the same version.");
           p = join(ip, name, admin, q, t, false);
+          std::unique_lock<std::mutex> l(mu);
           json o = {{"type", "joined"},
                     {"id", p->id},
                     {"session", p->session},
@@ -609,13 +620,18 @@ struct Server {
                     {"tick", tick},
                     {"state_hz", cfg.stateHz},
                     {"radio_latency_ms", cfg.radioLatencyMs},
+                    {"rules", rulesToJson(cfg.rules)},
                     {"map", mapId},
                     {"fc", p->sitl ? "betaflight" : "builtin"},
                     {"admin", admin}};
+          l.unlock();
           t->sendMsg(o.dump());
           broadcastRoster();
         } else if (ty == "setup" && p) {
-          if (p->craft.out.armed) throw std::runtime_error("Disarm before changing the quad or rates.");
+          {
+            std::lock_guard<std::mutex> l(mu);
+            if (p->craft.out.armed) throw std::runtime_error("Disarm before changing the quad or rates.");
+          }
           applySetup(*p, q);
           broadcastRoster();
         } else if (ty == "map" && p) {
@@ -876,7 +892,8 @@ struct Server {
     toEuler(s.q, r, pi, y);
     o.roll = (float)r;
     o.pitch = (float)pi;
-    o.alt = (float)s.pos.z;
+    o.alt = float(s.pos.z - world.spawn.z);
+    o.edge = std::max(std::fabs(s.pos.x), std::fabs(s.pos.y)) > world.size * 0.92;
     o.speed = (float)len(s.vel);
     o.rtt = -1;
     o.loss = 0;

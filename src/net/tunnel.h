@@ -11,7 +11,7 @@ inline Bytes tunSeal(const Bytes& key, uint8_t kind, uint32_t flow, uint64_t ctr
   o[1] = kind;
   memcpy(&o[2], &flow, 4);
   memcpy(&o[6], &ctr, 8);
-  memcpy(o.data() + kTunHead, p, n);
+  if (n) memcpy(o.data() + kTunHead, p, n);
   Bytes m(o.begin(), o.begin() + 14);
   m.insert(m.end(), p, p + n);
   Bytes t = hmac256(key, m.data(), m.size());

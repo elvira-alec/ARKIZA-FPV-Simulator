@@ -18,7 +18,7 @@ struct Bindings {
   double deadband = 0.02, keyRate = 0.6;
   Binding ch[kChannels];
 };
-Bindings defaultBindings(bool gamepad);
+
 json bindingsToJson(const Bindings&);
 Bindings bindingsFromJson(const json&, Bindings base);
 struct PadState {
@@ -29,6 +29,9 @@ struct PadState {
   std::vector<unsigned char> buttons;
 };
 PadState readPad();  // first connected controller; RC transmitters in USB joystick mode included
+enum class PadKind { Keyboard, Gamepad, Radio, ElrsBluetooth };
+PadKind kindOf(const PadState&);
+Bindings defaultBindings(PadKind);
 class Pilot {
  public:
   RcInput read(const Bindings&, const PadState&, double dt);

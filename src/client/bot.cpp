@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
       r.mode = 1;
       auto& c = s.own().s;
       if (t > 1.3) {
-        double z = 6;
+        double z = 14 + s.world.spawn.z;
         r.throttle = (float)clampv(0.13 + 0.05 * (z - c.pos.z) - 0.06 * c.vel.z, 0.0, 0.6);
         if (quad == "air75") r.throttle += 0.09f;
         r.roll = 0.5f * (float)std::sin(t * 2.1);
@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
       if (t < 3) s.stats.corrMaxMm = 0;
       maxZ = std::max(maxZ, c.pos.z);
       hoverZ = c.pos.z;
-      flew |= c.pos.z > 2;
+      flew |= c.pos.z > s.world.spawn.z + 2;
       seen = std::max(seen, (int)s.remotes().size());
       if (!s.alive()) throw std::runtime_error("Connection lost. " + s.lastError);
       sleepUs(1000);

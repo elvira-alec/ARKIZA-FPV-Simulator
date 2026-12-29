@@ -17,8 +17,13 @@ struct DrawQuad {
   bool own = false;
 };
 Camera fpvCamera(const V3& pos, Quat q, const QuadParams&);
-void beginScene(const Camera&, int w, int h, float fovScale = 1);
-void drawWorld(const World&, const V3& eye, int nextGate);
+struct WorldStats {
+  int ground, props, shadow, drawn;
+};  // triangles; drawn = in the last frame
+WorldStats worldStats();
+void beginScene(const Camera&, int w, int h, const World&);
+void drawWorld(int nextGate);
+void drawGroundShadow(const V3& pos, double radius);
 void drawQuadModel(const DrawQuad&);
 void endScene();
 void beginOverlay(int w, int h);

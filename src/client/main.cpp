@@ -39,7 +39,7 @@ static std::string findData() {
 struct Settings {
   std::string path, host, token, name = "pilot", mode = "auto", quad = "freestyle5", map = "race", profile = "default",
                                  fc = "auto";
-  int port = 7777;
+  int port = 7777, radioMs = 0;
   std::string motor, prop, battery;
   std::map<std::string, fpv::Rates> profiles{{"default", {}}};
   std::map<std::string, std::string> pins;
@@ -53,6 +53,7 @@ struct Settings {
       json j = json::parse(f);
       host = j.value("host", "");
       port = j.value("port", 7777);
+      radioMs = fpv::clampv(j.value("radio_latency_ms", 0), 0, 200);
       token = j.value("token", "");
       name = j.value("name", name);
       mode = j.value("mode", mode);
@@ -75,10 +76,21 @@ struct Settings {
     } catch (std::exception& e) { fprintf(stderr, "ignoring damaged settings file: %s\n", e.what()); }
   }
   void save() {
-    json j = {{"host", host},   {"port", port},     {"token", token},     {"name", name},
-              {"mode", mode},   {"quad", quad},     {"map", map},         {"controller", fc},
-              {"motor", motor}, {"prop", prop},     {"battery", battery}, {"rate_profile", profile},
-              {"pins", pins},   {"bindings", binds}};
+    json j = {{"host", host},
+              {"port", port},
+              {"radio_latency_ms", radioMs},
+              {"token", token},
+              {"name", name},
+              {"mode", mode},
+              {"quad", quad},
+              {"map", map},
+              {"controller", fc},
+              {"motor", motor},
+              {"prop", prop},
+              {"battery", battery},
+              {"rate_profile", profile},
+              {"pins", pins},
+              {"bindings", binds}};
     for (auto& [k, v] : profiles) j["rate_profiles"][k] = fpv::ratesToJson(v);
     if (!fpv::writePrivateFile(path, j.dump(1) + "\n")) fprintf(stderr, "cannot save %s\n", path.c_str());
   }
@@ -89,7 +101,7 @@ struct App {
   std::string data;
   Settings st;
   Screen scr = Screen::Menu;
-  int sel = 0, bindCh = -1, editField = -1;
+  int sel = 0, bindCh = -1, wizard = -1, editField = -1;
   double bindT = 0;
   std::string edit, msg;
   bool good = false;
@@ -107,7 +119,7 @@ struct App {
   fpv::LapState lap;
   double acc = 0;
   uint32_t tick = 1000;
-  fpv::RcInput rc;
+  fpv::RcInput rc, rcLine[256];  // delay line for the simulated radio link
   bool resetHeld = false, chase = false;
   double rot[4] = {};
   std::map<int, std::array<double, 4>> rrot;
@@ -149,7 +161,7 @@ struct App {
     std::string k = pad.present ? pad.name : "keyboard";
     if (k == bindKey) return;
     bindKey = k;
-    binds = fpv::defaultBindings(!pad.present || pad.mapped);
+    binds = fpv::defaultBindings(fpv::kindOf(pad));
     if (st.binds.contains(k)) binds = fpv::bindingsFromJson(st.binds[k], binds);
   }
   void saveBinds() {
@@ -261,7 +273,7 @@ struct App {
     if (!v.empty())
       fpv::drawText(x + s * 24, y, s, choice && cur ? "< " + v + " >" : v,
                     cur ? fpv::Color3{255, 190, 120} : fpv::Color3{160, 205, 225}, false);
-    if (!cur || !on || editField >= 0 || bindCh >= 0) return 0;
+    if (!cur || !on || editField >= 0 || bindCh >= 0 || wizard >= 0) return 0;
     if (choice && (IsKeyPressed(KEY_LEFT) || IsKeyPressedRepeat(KEY_LEFT))) return -1;
     if (choice && (IsKeyPressed(KEY_RIGHT) || IsKeyPressedRepeat(KEY_RIGHT))) return 1;
     if (IsKeyPressed(KEY_ENTER)) return choice ? 1 : 2;
@@ -270,7 +282,7 @@ struct App {
     return 0;
   }
   void nav(int n) {
-    if (editField >= 0 || bindCh >= 0) return;
+    if (editField >= 0 || bindCh >= 0 || wizard >= 0) return;
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressedRepeat(KEY_DOWN)) sel = (sel + 1) % n;
     if (IsKeyPressed(KEY_UP) || IsKeyPressedRepeat(KEY_UP)) sel = (sel + n - 1) % n;
     sel = std::min(sel, n - 1);
@@ -339,7 +351,7 @@ struct App {
     float s = u(), y = s * 8, d = s * 2.6f;
     title("FPV SIMULATOR");
     static const std::map<std::string, std::string> maps{
-        {"open", "Open field"}, {"park", "Freestyle park"}, {"race", "Racing course"}},
+        {"open", "Lighthouse Island"}, {"park", "Castle Ruins"}, {"race", "Alpine Valley race"}},
         modes{{"auto", "Automatic"}, {"client", "Render on this PC"}, {"host", "Render on the server"}};
     int r;
     if (row(0, y, "Fly offline", "", false) == 2) return startLocal();
@@ -458,17 +470,20 @@ struct App {
     if (bindCh >= 0) {
       auto& b = binds.ch[bindCh];
       bool stick = bindCh < 4, done = false;
-      if (IsKeyPressed(KEY_ESCAPE))
-        bindCh = -1;
-      else {
+      if (IsKeyPressed(KEY_ESCAPE)) {
+        bindCh = wizard = -1;
+      } else {
+        size_t m = 0;
+        float best = 0.6f;  // the axis that moved most
         for (size_t i = 0; i < pad.axes.size() && i < padBase.axes.size(); i++)
-          if (std::fabs(pad.axes[i] - padBase.axes[i]) > 0.6f) {
-            b.axis = (int)i;
-            b.invert = pad.axes[i] < padBase.axes[i];
-            b.button = -1;
-            done = true;
-            break;
-          }
+          if (std::fabs(pad.axes[i] - padBase.axes[i]) > best)
+            best = std::fabs(pad.axes[i] - padBase.axes[i]), m = i, done = true;
+        if (done) {
+          b.axis = (int)m;
+          b.invert = pad.axes[m] < padBase.axes[m];
+          b.button = -1;
+          if (wizard >= 0 && bindCh == fpv::kThrottle) binds.throttleFromCentre = std::fabs(padBase.axes[m]) < 0.4f;
+        }
         if (!done)
           for (size_t i = 0; i < pad.buttons.size() && i < padBase.buttons.size(); i++)
             if (pad.buttons[i] && !padBase.buttons[i] && !stick) {
@@ -477,24 +492,39 @@ struct App {
               done = true;
               break;
             }
-        if (!done && GetTime() - bindT > 0.2)
+        if (!done && wizard < 0 && GetTime() - bindT > 0.2)
           if (int k = GetKeyPressed()) {
             b.keyPos = k;
             if (stick && b.keyNeg == k) b.keyNeg = 0;
             done = true;
           }
         if (done) {
-          bindCh = -1;
           saveBinds();
+          bindCh = -1;
+          padBase = pad;
+          bindT = GetTime();
+          if (wizard >= 0 && ++wizard > fpv::kMode) {
+            wizard = -1;
+            say("Controller set up. Check the bars, then go back and fly.", true);
+          }
         }
       }
+    } else if (wizard >= 0) {  // wait until the sticks are at rest before asking for the next channel
+      if (IsKeyPressed(KEY_ESCAPE)) wizard = -1;
+      for (size_t i = 0; i < pad.axes.size() && i < padBase.axes.size(); i++)
+        if (std::fabs(pad.axes[i] - padBase.axes[i]) > 0.05f) {
+          padBase = pad;
+          bindT = GetTime();
+        }
+      if (wizard >= 0 && GetTime() - bindT > 0.5) bindCh = wizard;
     }
+    static const char* kAsk[] = {"push ROLL fully right",           "push PITCH fully forward",
+                                 "push THROTTLE fully up",          "push YAW fully right",
+                                 "switch ARM off, then on",         "flip the MODE switch",
+                                 "move a switch or press a button", "move a switch or press a button"};
     for (int c = 0; c < fpv::kChannels; c++) {
       bool wait = bindCh == c;
-      int r = row(c, y, fpv::kChannelName[c],
-                  wait ? (c < 4 ? "push the stick right/up, or press a key" : "move a switch, or press a button or key")
-                       : fpv::describe(binds.ch[c], c < 4, pad.present),
-                  false);
+      int r = row(c, y, fpv::kChannelName[c], wait ? kAsk[c] : fpv::describe(binds.ch[c], c < 4, pad.present), false);
       if (r == 2) {
         bindCh = c;
         padBase = pad;
@@ -510,21 +540,32 @@ struct App {
       }
       y += d;
     }
-    if (row(8, y, "Throttle", binds.throttleFromCentre ? "zero at stick centre" : "zero at stick bottom", true)) {
+    if (row(8, y, "Set up radio or gamepad", pad.present ? "step by step" : "connect one first", false, pad.present) == 2) {
+      wizard = 0;
+      padBase = pad;
+      bindT = GetTime();
+      say("Throttle down, switches off, let go of the sticks. Then follow the text next to each channel.", true);
+    }
+    if (row(9, y += d, "Throttle", binds.throttleFromCentre ? "zero at stick centre" : "zero at stick bottom", true)) {
       binds.throttleFromCentre = !binds.throttleFromCentre;
       saveBinds();
     }
-    if (int r = row(9, y += d, "Deadband", TextFormat("%.0f%%", binds.deadband * 100), true)) {
+    if (int r = row(10, y += d, "Deadband", TextFormat("%.0f%%", binds.deadband * 100), true)) {
       binds.deadband = fpv::clampv(binds.deadband + r * 0.01, 0.0, 0.2);
       saveBinds();
     }
-    if (row(10, y += d, "Restore defaults", "", false) == 2) {
-      binds = fpv::defaultBindings(!pad.present || pad.mapped);
+    if (int r = row(11, y += d, "Radio latency (offline)", TextFormat("%d ms", st.radioMs), true)) {
+      st.radioMs = fpv::clampv(st.radioMs + r, 0, 200);
+      st.save();
+    }
+    if (row(12, y += d, "Restore defaults", "", false) == 2) {
+      binds = fpv::defaultBindings(fpv::kindOf(pad));
       saveBinds();
     }
-    if (row(11, y += d, "Back", "", false) == 2) return go(Screen::Menu);
-    nav(12);
-    footer("Enter rebinds a channel. Order follows Betaflight AETR + AUX.");
+    if (row(13, y += d, "Back", "", false) == 2) return go(Screen::Menu);
+    nav(14);
+    footer(bindCh >= 0 || wizard >= 0 ? "Esc cancels"
+                                      : "Enter rebinds one channel. EdgeTX radios: choose USB Joystick on the radio.");
   }
   void server() {
     float s = u(), y = s * 8, d = s * 2.6f;
@@ -571,7 +612,8 @@ struct App {
       const auto& pp = net ? net->params() : prm;
       if (demoT > 1.3) {
         double hov = pp.frame.ducted ? 0.22 : 0.135;
-        rc.throttle = (float)fpv::clampv(hov + 0.05 * (2.2 - c.pos.z) - 0.06 * c.vel.z, 0.0, 0.6);
+        rc.throttle = (float)fpv::clampv(hov + 0.05 * (4 + (net ? net->world.spawn.z : world.spawn.z) - c.pos.z) - 0.06 * c.vel.z,
+                                         0.0, 0.6);
         rc.pitch = demoT > 3 ? 0.18f : 0;
       }
       chase = demoChase;
@@ -613,7 +655,8 @@ struct App {
           acc -= 1;
           tick++;
           fpv::V3 a = craft.s.pos;
-          craft.step(prm, world, rc, tick / fpv::kBlock, fpv::SimOptions{}, tick, sitl.get());
+          rcLine[tick & 255] = rc;
+          craft.step(prm, world, rcLine[(tick - st.radioMs) & 255], tick / fpv::kBlock, fpv::SimOptions{}, tick, sitl.get());
           if (!craft.s.crashed) fpv::updateLap(world, lap, a, craft.s.pos, tick);
         }
       } catch (std::exception& e) {
@@ -639,12 +682,13 @@ struct App {
       fpv::toEuler(q, r, pi, y);
       double a = fpv::kPi / 2 - y * fpv::kPi / 180, L = p->radius * 4.2;
       cam.pos = pos + fpv::V3{-std::cos(a) * L, -std::sin(a) * L, L * 0.45};
-      cam.pos.z = std::max(cam.pos.z, 0.05);
+      cam.pos.z = std::max(cam.pos.z, std::max(w->ground(cam.pos.x, cam.pos.y), w->waterZ) + 0.12);
       cam.q = fpv::Quat::axis({0, 0, 1}, a) * fpv::Quat::axis({0, 1, 0}, 0.33);
       cam.fovY = 60;
     }
-    fpv::beginScene(cam, W, H);
-    fpv::drawWorld(*w, cam.pos, w->gates.empty() ? -1 : lp->next);
+    fpv::beginScene(cam, W, H, *w);
+    fpv::drawWorld(w->gates.empty() ? -1 : lp->next);
+    fpv::drawGroundShadow(pos, p->radius * 0.8);
     if (chase) {
       fpv::DrawQuad d;
       d.pos = pos;
@@ -681,7 +725,8 @@ struct App {
     fpv::toEuler(q, r, pi, y);
     o.roll = (float)r;
     o.pitch = (float)pi;
-    o.alt = (float)pos.z;
+    o.alt = float(pos.z - w->spawn.z);
+    o.edge = std::max(std::fabs(pos.x), std::fabs(pos.y)) > w->size * 0.92;
     o.speed = (float)fpv::len(s->vel);
     o.armed = armed;
     o.armSwitch = rc.arm;
