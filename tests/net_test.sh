@@ -24,6 +24,13 @@ i=0; while read -r c; do i=$((i+1)); bot --seconds 14 --frame 16 $c >l$i.txt 2>&
 L
 for k in 1 2 3 4; do wait ${l[$k]}; r=$?; o=$(grep controller= l$k.txt); echo "     $o"
   echo "$o" | awk '{for(i=1;i<=NF;i++){split($i,a,"=");v[a[1]]=a[2]+0}} END{exit !(v["input_margin"]>-30&&v["input_margin"]<150&&v["update_max"]>0&&v["update_max"]<100000&&v["jumps"]<10)}'; ck $((r+$?)) "recovers from trouble $k on the way"; done
+# Throttle up at once, as pilots do, with fast and slow pictures and over a bad link. Every reset has to arrive as well.
+i=0; while read -r c; do i=$((i+1)); bot --takeoffs 6 $c >s$i.txt 2>&1 & t[$i]=$!; done <<L
+--frame 2
+--frame 7
+--frame 7 --delay 60 --burst 200
+L
+for k in 1 2 3; do wait ${t[$k]}; r=$?; echo "     $(tail -1 s$k.txt)"; ck $r "takes off after every reset $k"; done
 bot --seconds 2 --pin 00ff >p.txt 2>&1; grep -q "identity changed" p.txt; ck $? "wrong certificate is refused before the token is sent"
 echo bad > bad.token; "$B/fpv_bot" --data "$R/data" --token-file bad.token --port $P --seconds 1 >d.txt 2>&1; grep -q "does not know this token" d.txt; ck $? "wrong token is denied"
 grep -q "result=denied" srv.log; ck $? "denied login is logged"

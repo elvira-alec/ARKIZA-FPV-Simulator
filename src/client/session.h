@@ -1,5 +1,6 @@
 // Network client without any graphics: login, prediction, reconciliation, interpolation.
 #pragma once
+#include <array>
 #include <deque>
 #include <random>
 #include <thread>
@@ -76,6 +77,7 @@ class NetSession {
   Quat viewQuat() const;
   const LapState& lap() const { return lap_; }
   uint32_t tick() const { return tick_; }
+  int epoch() const { return epoch_; }  // changes with every respawn
   std::vector<RemoteQuad> remotes();
   LinkStats stats;
   World world;
@@ -121,13 +123,18 @@ class NetSession {
   uint32_t tick_ = 0;
   double tickF_ = 0;
   static constexpr double kMaxAhead = 1600;  // ms of flight ahead of the newest state, less than hist_ holds
-  uint64_t lastUpd_ = 0, clockHold_ = 0;
+  uint64_t lastUpd_ = 0, clockHold_ = 0, resetUntil_ = 0;
+  int resetTrack_ = -1, resetEpoch_ = 0;
   bool started_ = false;
   uint8_t epoch_ = 0;
   LapState lap_;
   V3 errPos_;
   Quat errQ_;
-  double interpDelay_ = 15;
+  // Playing back the other pilots: far enough behind that nearly every state is here in time.
+  double interpDelay_ = 15, playT_ = 0;
+  uint64_t playUs_ = 0;
+  std::array<float, 1024> late_{};  // ms that the last states came later than the fastest ones
+  size_t lateN_ = 0;
   struct Hist {
     uint32_t tick = 0;
     Craft c;
@@ -166,5 +173,13 @@ class NetSession {
     OtherState s;
   };
   std::map<int, std::deque<Snap>> snaps_;
+  struct Shown {  // what the pilot saw of another quad
+    Snap base;
+    bool guessed = false;  // nothing newer was here, so it was flown on from base
+    double t = 0;
+    V3 off;
+    Quat offQ;
+  };
+  std::map<int, Shown> shown_;
 };
 }  // namespace fpv

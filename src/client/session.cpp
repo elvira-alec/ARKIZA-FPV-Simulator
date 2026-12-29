@@ -227,7 +227,9 @@ RcInput NetSession::inputAt(uint32_t t) {
 void NetSession::simTo(uint32_t target) {
   while (tick_ < target) {
     tick_++;
-    craft_.step(params_, world, inputAt(tick_), tick_ / kBlock, opt_, tick_);
+    RcInput rc = inputAt(tick_);
+    if (rc.arm && !craft_.fc.armed) rc.throttle = 0;  // as ArmHelp on the server
+    craft_.step(params_, world, rc, tick_ / kBlock, opt_, tick_);
     auto& h = hist_[tick_ & 2047];
     h.tick = tick_;
     h.c = craft_;
@@ -321,13 +323,20 @@ void NetSession::onState(const StatePacket& p, uint64_t at) {
   srvOffset_ += d * (d > 0 ? 0.1 : 0.01);
   jit_ += (std::fabs(d) - jit_) * 0.05;
   stats.jitterMs = jit_;
+  late_[lateN_++ % late_.size()] = (float)std::max(0.0, -d);
+  if (lateN_ % 25 == 0) {  // an average would be right most of the time, but bursts are what makes others stutter
+    std::array<float, 1024> x = late_;
+    const size_t n = std::min(lateN_, x.size()), k = n * 98 / 100;
+    std::nth_element(x.begin(), x.begin() + k, x.begin() + n);
+    interpDelay_ = 2000.0 / stateHz_ + 2 + std::min(x[k] * 1.1, 300.0);
+  }
   stats.upLoss = p.upLoss;
   stats.states++;
   for (auto& o : p.others) {
     auto& q = snaps_[o.id];
     if (!q.empty() && q.back().tick >= p.tick) continue;
     q.push_back({(double)p.tick, o});
-    while (q.size() > 100) q.pop_front();
+    while (q.size() > 200) q.pop_front();
   }
   if (p.tick <= lastState_ && started_) return;
   lastState_ = p.tick;
@@ -407,9 +416,12 @@ void NetSession::update(const RcInput& rc, bool reset, int track) {
       newestBlock_ = std::min(newestBlock_, tick_ / kBlock);
     }
   }
+  // A press lasts one picture, which may be too short to be sent at all, or gets lost. So it is told until it has happened.
+  if (reset) resetUntil_ = now + 700000, resetTrack_ = track, resetEpoch_ = epoch_;
+  if (resetUntil_ && (now > resetUntil_ || epoch_ != resetEpoch_)) resetUntil_ = 0;
   uint32_t target = (uint32_t)tickF_, blk = target / kBlock;
   if (blk > newestBlock_) {
-    InputSample s = packRc(rc, reset, track);
+    InputSample s = packRc(rc, resetUntil_ != 0, resetUntil_ ? resetTrack_ : track);
     for (uint32_t b = std::max(newestBlock_ + 1, blk > 60 ? blk - 60 : 1); b <= blk; b++) inputs_[b & 1023] = {b, s};
     newestBlock_ = blk;
     newestInputUs = now;
@@ -438,11 +450,25 @@ void NetSession::update(const RcInput& rc, bool reset, int track) {
 }
 V3 NetSession::viewPos() const { return craft_.s.pos + errPos_ + craft_.s.vel * ((tickF_ - tick_) * 1e-3); }
 Quat NetSession::viewQuat() const { return errQ_ * craft_.s.q * Quat::rotvec(craft_.s.w * ((tickF_ - tick_) * 1e-3)); }
+static Quat mix(const Quat& x, const Quat& y, double f) {
+  const double s = x.w * y.w + x.x * y.x + x.y * y.y + x.z * y.z < 0 ? -1 : 1;
+  return Quat{x.w * (1 - f) + y.w * f * s, x.x * (1 - f) + y.x * f * s, x.y * (1 - f) + y.y * f * s, x.z * (1 - f) + y.z * f * s}
+      .normalized();
+}
 std::vector<RemoteQuad> NetSession::remotes() {
   std::vector<RemoteQuad> v;
-  double want = 2000.0 / stateHz_ + std::min(3 * jit_, 250.0) + 2;
-  interpDelay_ += (want - interpDelay_) * 0.02;
-  double t = nowUs() / 1000.0 + srvOffset_ - interpDelay_;
+  const uint64_t now = nowUs();
+  const double dt = playUs_ ? (now - playUs_) / 1000.0 : 0, aim = now / 1000.0 + srvOffset_ - interpDelay_;
+  playUs_ = now;
+  // The delay may change, but nobody should see time run visibly slower or faster for it.
+  playT_ += dt;
+  const double err = aim - playT_;
+  if (std::fabs(err) > 500)
+    playT_ = aim;
+  else
+    playT_ += clampv(err * 0.004, -0.12, 0.2) * dt;
+  const double t = playT_, fade = std::exp(-dt / 90);
+  for (auto it = shown_.begin(); it != shown_.end();) it = snaps_.count(it->first) ? std::next(it) : shown_.erase(it);
   for (auto& [id, q] : snaps_) {
     if (q.empty() || !meta_.count(id)) continue;
     while (q.size() > 2 && q[1].tick <= t) q.pop_front();
@@ -452,14 +478,30 @@ std::vector<RemoteQuad> NetSession::remotes() {
     const Meta& m = meta_[id];
     r.name = m.name, r.colour = m.colour, r.p = &m.p;
     double f = b.tick > a.tick ? clampv((t - a.tick) / (b.tick - a.tick), 0.0, 1.0) : 0, h = (b.tick - a.tick) * 1e-3;
+    const bool moved = len(b.s.pos - a.s.pos) > 3 + 60 * h;  // put back on a platform
+    if (moved) f = f < 1 ? 0 : 1, h = 0;
     double f2 = f * f, f3 = f2 * f;
     r.pos = a.s.pos * (2 * f3 - 3 * f2 + 1) + a.s.vel * (h * (f3 - 2 * f2 + f)) + b.s.pos * (3 * f2 - 2 * f3) +
             b.s.vel * (h * (f3 - f2));
-    if (&a == &b || f >= 1) r.pos = b.s.pos + b.s.vel * (clampv(t - b.tick, 0.0, 60.0) * 1e-3);
-    Quat x = a.s.q, y = b.s.q;
-    double s = x.w * y.w + x.x * y.x + x.y * y.y + x.z * y.z < 0 ? -1 : 1;
-    r.q = Quat{x.w * (1 - f) + y.w * f * s, x.x * (1 - f) + y.x * f * s, x.y * (1 - f) + y.y * f * s, x.z * (1 - f) + y.z * f * s}
-              .normalized();
+    r.q = mix(a.s.q, b.s.q, f);
+    const bool guess = &a == &b || f >= 1;
+    auto on = [&](const Snap& s) {
+      V3 p = s.s.pos + s.s.vel * (0.12 * (1 - std::exp(-std::max(t - s.tick, 0.0) / 120)));
+      p.z = std::max(p.z, std::min(s.s.pos.z, world.ground(p.x, p.y) + 0.02));
+      return p;
+    };
+    if (guess) r.pos = on(b), r.q = b.s.q;
+    Shown& w = shown_[id];
+    if (w.guessed && w.base.tick != b.tick) {  // news after a gap: from where it was seen, not in one jump
+      w.off = on(w.base) + w.off - r.pos;
+      w.offQ = (w.offQ * w.base.s.q * r.q.conj()).normalized();
+      if (len(w.off) > 8) w.off = {}, w.offQ = {};
+    }
+    w.off = w.off * fade;
+    w.offQ = mix({}, w.offQ, fade);
+    w.guessed = guess, w.base = b;
+    r.pos = r.pos + w.off;
+    r.q = (w.offQ * r.q).normalized();
     for (int i = 0; i < 4; i++) r.rotorW[i] = b.s.rpm[i] * 25.0;
     r.crashed = b.s.flags & 1;
     r.flags = b.s.flags;

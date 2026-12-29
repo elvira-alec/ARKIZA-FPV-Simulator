@@ -12,14 +12,15 @@ struct TrialLap {
 // There is no arm switch, so somebody has to stop the motors: once the quad has flown and now lies or hangs somewhere
 // with the throttle all the way down, step() says so.
 struct RestWatch {
-  V3 from, at;
+  V3 from, at, last;
   bool flew = false;
   double still = 0;
   // The motors, still trying to level the quad, can push it along the ground, so touching something counts as well as
   // not moving.
   bool step(const World& w, V3 p, const Quat& q, float throttle, bool on, double dt) {
     const bool tipped = q.rot({0, 0, 1}).z < 0.8;
-    if (!on) flew = false, from = p, still = 0;
+    if (!on || len(p - last) > 3) flew = false, from = p, still = 0;  // put back on a platform is not flown there
+    last = p;
     flew |= tipped || len(p - from) > 0.6;
     V3 n;
     double d;
@@ -28,6 +29,19 @@ struct RestWatch {
     if (!on || !flew || (still += dt) <= (tipped ? 0.8 : 1.5)) return false;
     still = 0;
     return true;
+  }
+};
+// The own quad as an online session reports it: true when there is a new piece of flight, from a to b. The clock of the
+// session may step back a little. Far back means another server, or the same one started again.
+struct FlownPath {
+  int64_t tick = 0;
+  V3 at;
+  bool step(int64_t t, V3 p, V3& a) {
+    if (t + 5000 < tick) tick = 0;
+    if (t <= tick) return false;
+    const bool piece = tick && len(p - at) < 5;
+    a = at, at = p, tick = t;
+    return piece;
   }
 };
 // Nobody has to choose between racing and freestyle: the start gate begins the laps, and flying

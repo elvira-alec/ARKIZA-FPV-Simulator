@@ -87,7 +87,9 @@ struct Player {
   Craft craft;
   std::unique_ptr<SitlFc> sitl;
   uint8_t epoch = 0;
-  bool resetHeld = false;
+  bool resetHeld = false, linkLost = false;
+  ArmHelp armHelp;
+  uint64_t refusedUs = 0;
   int slot = 0;
   struct In {
     uint32_t block = 0;
@@ -299,16 +301,20 @@ struct Server {
     broadcastRoster(b);
   }
   void respawn(Player& p, int track = -1) {
-    double used = 0;
-    (void)used;
     uint32_t sd = p.craft.seed;
     Rates r = p.rates;
-    bool saw = p.craft.fc.sawDisarm;
-    (void)saw;
+    if (p.craft.out.armed) logf("disarm id=%d name=\"%s\" why=reset", p.id, p.name.c_str());
     p.craft = Craft{};
     p.craft.seed = sd;
     p.craft.fc.rates = r;
-    resetQuad(p.craft.s, p.params, *p.lobby->world, p.slot, track);
+    // The best place of the platform where nobody stands now, whoever came first.
+    for (int k = 0; k < kLobbySize; k++) {
+      resetQuad(p.craft.s, p.params, *p.lobby->world, k, track);
+      bool free = true;
+      for (auto& [s, o] : players)
+        if (o.get() != &p && o->lobby == p.lobby) free &= len(o->craft.s.pos - p.craft.s.pos) > 0.35;
+      if (free) break;
+    }
     p.epoch++;
     p.ghost = true;
     p.flightTicks = 0;
@@ -385,6 +391,15 @@ struct Server {
     while (nowUs() < us) std::this_thread::yield();
 #endif
   }
+  static std::string stateOf(const Player& p) {
+    const auto& s = p.craft.s;
+    char b[160];
+    snprintf(b, sizeof b, "height=%.1f speed=%.1f tilt=%.0f throttle=%.2f broken=%d fate=%d battery=%.1f",
+             s.pos.z - p.lobby->world->ground(s.pos.x, s.pos.y), len(s.vel),
+             std::acos(clampv(s.q.rot({0, 0, 1}).z, -1.0, 1.0)) * 180 / kPi, p.held.throttle / 65535.0, !canFly(s, p.params),
+             (int)s.fate, s.vbat);
+    return b;
+  }
   RcInput inputFor(Player& p) {
     if (p.host) {
       p.appliedInputId = p.hostInputId;
@@ -398,7 +413,13 @@ struct Server {
     if (rst && !p.resetHeld) respawn(p, resetTrack(p.held));
     p.resetHeld = rst;
     RcInput r = unpackRc(p.held);
-    if (nowUs() - p.lastRxUs > 1000000) { r = RcInput{}; }  // link lost: failsafe disarm
+    p.linkLost = nowUs() - p.lastRxUs > 1000000;
+    if (p.linkLost) { r = RcInput{}; }  // failsafe disarm
+    p.armHelp.apply(r, p.craft.out.armed);
+    if (p.armHelp.wait == 250 && nowUs() - p.refusedUs > 5000000) {
+      p.refusedUs = nowUs();
+      logf("arm refused id=%d name=\"%s\" flags=0x%x %s", p.id, p.name.c_str(), p.craft.out.disableFlags, stateOf(p).c_str());
+    }
     return r;
   }
   void stepAll() {
@@ -436,7 +457,14 @@ struct Server {
       Player& p = *ps[i];
       V3 a = p.craft.s.pos;
       const World& w = *p.lobby->world;
+      const bool was = p.craft.out.armed;
       p.craft.apply(p.params, w, out[i], opt, tick);
+      if (was && !p.craft.out.armed)  // pilot: the game stops the motors after a landing, a crash or for a reset
+        logf("disarm id=%d name=\"%s\" why=%s flags=0x%x %s", p.id, p.name.c_str(),
+             p.linkLost      ? "link lost for 1 s"
+             : !in[i].rc.arm ? "pilot"
+                             : "flight controller",
+             p.craft.out.disableFlags, stateOf(p).c_str());
       if (p.craft.out.armed) p.flightTicks++;
       if (p.craft.s.crashed) continue;
       const int k = p.courses.move(w.tracks, a, p.craft.s.pos, tick);

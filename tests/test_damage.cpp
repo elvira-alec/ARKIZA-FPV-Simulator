@@ -220,6 +220,56 @@ int main(int argc, char** argv) {
     CHECK(wrong == 0, "motors never stop in the air, %d times", wrong);
     CHECK(never == 0 && slowest < 5, "motors stop when stuck, %d kept running", never);
   }
+  {  // put back on the platform while the motors run, as happens over a slow link: that is no flight and no landing
+    const World town = World::load(data + "/maps/town.json");
+    RestWatch watch;
+    bool off = false;
+    for (int i = 0; i < 60; i++) off |= watch.step(town, {30, 30, 40}, {}, 0.4f, true, 0.016);
+    const V3 pad = town.spawn + V3{0, 0, 0.05};
+    for (int i = 0; i < 600; i++) off |= watch.step(town, pad, {}, 0, true, 0.016);
+    CHECK(!off, "a quad that waits on its platform keeps its motors");
+  }
+  {  // laps go on after the server was started again, its clock begins anew
+    FlownPath f;
+    V3 a;
+    CHECK(!f.step(900000, {0, 0, 1}, a), "nothing flown yet");
+    CHECK(f.step(900010, {1, 0, 1}, a) && a.x == 0, "a piece of flight");
+    CHECK(!f.step(899990, {0, 0, 1}, a), "a little back in time is not flown twice");
+    CHECK(!f.step(1200, {0, 0, 1}, a), "another server");
+    CHECK(f.step(1210, {1, 0, 1}, a) && a.x == 0, "and it counts there");
+    CHECK(!f.step(1220, {40, 0, 1}, a), "a respawn is not flown");
+  }
+  {  // a whole lobby has room on every platform
+    const World town = World::load(data + "/maps/town.json");
+    const QuadParams p = buildQuad(db, db.quads.at("freestyle5"));
+    for (int t = -1; t < (int)town.tracks.size(); t++) {
+      std::vector<V3> at;
+      const V3 mid = t < 0 ? town.spawn : town.tracks[t].start;
+      for (int k = 0; k < 10; k++) {
+        QuadState s;
+        resetQuad(s, p, town, k, t);
+        CHECK(std::fabs(s.pos.x - mid.x) < 1.3 && std::fabs(s.pos.y - mid.y) < 1.3 && s.pos.z > mid.z,
+              "place %d is on platform %d", k, t);
+        for (auto& o : at) CHECK(len(o - s.pos) > 0.4, "place %d of platform %d is free", k, t);
+        at.push_back(s.pos);
+      }
+    }
+  }
+  {  // arming does not depend on the moment in which the throttle is still down
+    ArmHelp h;
+    RcInput r;
+    int off = 0;
+    for (int i = 0; i < 600; i++) {
+      r = {}, r.arm = true, r.throttle = 0.7f;
+      h.apply(r, false);
+      CHECK(r.throttle == 0, "throttle down until armed");
+      off += !r.arm;
+    }
+    CHECK(off > 50 && off < 100, "the switch goes off after a refusal, %d", off);
+    r = {}, r.arm = true, r.throttle = 0.7f;
+    h.apply(r, true);
+    CHECK(r.arm && r.throttle > 0.6f, "armed: the pilot has the throttle");
+  }
   {  // drones against drones
     World air;
     air.size = 1e6;

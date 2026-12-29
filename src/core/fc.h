@@ -37,6 +37,17 @@ struct FcIn {
   RcInput rc;
   uint32_t rcSeq = 0;
 };
+// Betaflight arms only with the throttle down, and once it has refused it wants to see the switch off again. The moment
+// in which both are right can get lost on the way to the server, so nobody relies on it: until the motors are armed the
+// throttle counts as down, and after a refusal the switch goes off for a moment.
+struct ArmHelp {
+  int wait = 0;  // ms
+  void apply(RcInput& r, bool armed) {
+    if (!r.arm || armed) return void(wait = 0);
+    r.throttle = 0;
+    if (++wait % 300 > 260) r.arm = false;
+  }
+};
 struct FcOut {
   float motor[4] = {};
   bool armed = false;

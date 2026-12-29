@@ -362,8 +362,7 @@ struct App {
   bool wantMenu = false;
   double passT = -10, toastT = 0;
   std::string toast, trialKey;
-  int64_t onlineTick = 0;
-  fpv::V3 trialPos;
+  fpv::FlownPath flownPath;
   std::string shot;
   fpv::Updater upd;
   bool updSeen = false, updFresh = false;  // offered in this session, just updated
@@ -753,6 +752,7 @@ struct App {
     q.update(which);
     n->join(st.name, q);
     net = std::move(n);
+    flownPath = {};
     sitl.reset();
     trails.clear();
     lobbyId = net->lobby.id;
@@ -3192,12 +3192,8 @@ struct App {
       w = &net->world;
       tk = net->tick();
       if (rst) trial.restart();
-      if ((int64_t)tk > onlineTick) {
-        const auto& o2 = net->own().s;
-        if (onlineTick && fpv::len(o2.pos - trialPos) < 5) { timeIt(trialPos, o2.pos, fpv::len(o2.vel), tk, !net->rules().god); }
-        trialPos = o2.pos;
-        onlineTick = tk;
-      }
+      const auto& o2 = net->own().s;
+      if (fpv::V3 a; flownPath.step(tk, o2.pos, a)) timeIt(a, o2.pos, fpv::len(o2.vel), tk, !net->rules().god);
       armed = net->own().out.armed;
       rem = net->remotes();
       if (!paused) remember(pos, rem);
@@ -3329,6 +3325,17 @@ struct App {
       std::vector<fpv::V3> dots;  // free flight: the ways in, with a dot on each that shows through walls
       for (auto& t : tracks) fpv::drawCheckpoint(t.gates[0], 0.45f), dots.push_back(t.gates[0].c);
       if (!paused) fpv::drawBeacons(dots, 2 * std::tan(cam.fovY * fpv::kPi / 360) / rh);
+      const double gap = p->frame.ducted ? 1.6 : 3;
+      for (auto& t : tracks) {  // a few arrows show from which side to fly in
+        const fpv::Gate& g = t.gates[0];
+        if (!st.arrows || fpv::len(g.c - pos) > 70) continue;
+        double back = 0;
+        fpv::V3 n;
+        double d;
+        while (back < 4 * gap && !w->contact(g.c - g.dir() * (back + 0.5), 0.3, n, d)) back += 0.5;
+        const std::vector<fpv::V3> in{g.c - g.dir() * back, g.c};
+        if (back > gap) fpv::drawArrows(in, in[0], gap, back, back, 1.1 + .4 * st.arrows);
+      }
     } else if (!trial.gates.empty()) {
       const int n = (int)trial.gates.size(), nx = lp->next;
       if (n > 1) fpv::drawCheckpoint(trial.gates[(nx + 1) % n], 0.25f);

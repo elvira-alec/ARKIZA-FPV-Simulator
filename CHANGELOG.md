@@ -2,6 +2,14 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.17
+- Fixed: online the drone sometimes twitched at the start and did not take off, most often on fast PCs. Reset is not missed any more either.
+- Fixed: checkpoints, lap times and arrows did not work after the server had been restarted, until the game was restarted too.
+- Other pilots move evenly over uneven connections instead of stopping and jumping.
+- Everybody in a lobby starts on the platform, and a reset takes the best free place on it.
+- A few arrows lead into the start portal of each track.
+- The server log tells why motors stopped or did not start.
+
 ## 1.0.16
 - Online now first asks where to: your saved servers, each with a Remove button, or a new one.
 - New setting under Graphics: FPS on screen. It is off at first.

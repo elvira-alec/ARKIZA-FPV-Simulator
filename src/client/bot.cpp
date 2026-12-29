@@ -26,8 +26,8 @@ static void follow(const std::vector<V3>& line, const Craft& c, size_t& at, RcIn
 }
 int main(int argc, char** argv) {
   std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*", build = "{}", lobby, name = "bot";
-  int port = 7777, secs = 10, track = -1, start = -1, lap = 0, meet = 0;
-  double frame = 1, stall = 0, stallAt = 5, step = 0;
+  int port = 7777, secs = 10, track = -1, start = -1, lap = 0, meet = 0, takeoffs = 0;
+  double frame = 1, stall = 0, stallAt = 5, step = 0, count = 0.12;
   Impair im;
   bool quiet = false, crash = false, list = false;
   for (int i = 1; i + 1 < argc; i += 2) {
@@ -80,6 +80,10 @@ int main(int argc, char** argv) {
       list = v == "1";
     else if (a == "--crash")  // dives into the ground at full throttle and reports the damage
       crash = v == "1";
+    else if (a == "--takeoffs")  // resets that often and starts like the game: throttle up in the very picture that shows armed
+      takeoffs = std::stoi(v);
+    else if (a == "--count")  // with --takeoffs: seconds from the reset to armed
+      count = std::stod(v);
     else if (a == "--quiet")
       quiet = v == "1";
     else {
@@ -132,6 +136,47 @@ int main(int argc, char** argv) {
       way.push_back(g.c + g.dir() * 2);
     }
     if (meet) way = {s.world.spawn + V3{0, 0, 6}};
+    if (takeoffs) {
+      int up = 0, resets = 0;
+      double slow = 0, total = 0;
+      auto turn = [&](const RcInput& r, bool rst) {
+        s.update(r, rst);
+        if (!s.alive()) throw std::runtime_error("Connection lost. " + s.lastError);
+        sleepUs(uint64_t(frame * 1000));
+      };
+      for (double t = 0, t0 = nowUs() * 1e-6; t < 2; t = nowUs() * 1e-6 - t0) turn({}, false);
+      for (int k = 0; k < takeoffs; k++) {
+        const double t0 = nowUs() * 1e-6;
+        const int was = s.epoch();
+        double t = 0, on = count, off = 0, last = 0, flew = 0;
+        turn({}, true);
+        while (t < count + 3 && !flew) {
+          t = nowUs() * 1e-6 - t0;
+          RcInput r;
+          r.mode = 1;
+          if (t >= on) {
+            const bool armed = s.own().out.armed;
+            r.arm = true;
+            off = armed ? 0 : off + t - last;
+            if (armed) r.throttle = 0.45f;
+            if (off > 0.5) on = t + 0.12, off = 0, r = {};
+          }
+          last = t;
+          turn(r, false);
+          if (t > on && s.epoch() != was && s.own().s.pos.z > s.world.spawn.z + 1.5) flew = t - count;
+        }
+        resets += s.epoch() != was;
+        up += flew > 0;
+        slow = std::max(slow, flew), total += flew;
+        if (!quiet) printf("takeoff %d: %.2f s\n", k + 1, flew);
+      }
+      printf("takeoffs=%d of %d resets=%d mean=%.2fs slowest=%.2fs\n", up, takeoffs, resets, total / std::max(up, 1), slow);
+      return up == takeoffs && resets == takeoffs ? 0 : 1;
+    }
+    V3 eye;
+    uint64_t eyeUs = 0;
+    int eyeId = 0, eyeN = 0, eyeStops = 0;
+    double eyeV = 0, eyeSpeed = 0, eyeJolt = 0, eyeRough = 0;
     double closest = 1e9;
     uint64_t t0 = nowUs(), sum = 0, n = 0, worst = 0, lateWorst = 0;
     bool flew = false;
@@ -172,7 +217,19 @@ int main(int argc, char** argv) {
       maxZ = std::max(maxZ, c.pos.z);
       hoverZ = c.pos.z;
       flew |= c.pos.z > s.world.spawn.z + 2;
-      seen = std::max(seen, (int)s.remotes().size());
+      const auto others = s.remotes();
+      seen = std::max(seen, (int)others.size());
+      if (!others.empty() && t > 6) {  // how the first of the others moves on the screen
+        const V3 at = others[0].pos;
+        const double sec = (nowUs() - eyeUs) * 1e-6, v = len(at - eye) / std::max(sec, 1e-4);
+        if (eyeUs && eyeId == others[0].id && len(at - eye) < 20) {
+          eyeN++, eyeSpeed += v;
+          eyeStops += v < 0.02;
+          eyeJolt = std::max(eyeJolt, std::fabs(v - eyeV) * sec);
+          eyeRough += std::fabs(v - eyeV) * sec;
+        }
+        eye = at, eyeUs = nowUs(), eyeV = v, eyeId = others[0].id;
+      }
       if (meet)
         for (auto& o : s.remotes()) {
           const double d = len(o.pos - s.own().s.pos);
@@ -203,6 +260,9 @@ int main(int argc, char** argv) {
     if (const Records* r = s.records(); lap && r)
       for (auto* l : {&r->day, &r->week, &r->all})
         for (auto& [who, ms] : *l) printf("%s %s %u\n", l == &r->day ? "day" : l == &r->week ? "week" : "all", who.c_str(), ms);
+    if (eyeN)
+      printf("others: stops=%.1f%% jolt_mean=%.1fmm jolt_max=%.0fmm speed=%.1fm/s\n", 100.0 * eyeStops / eyeN,
+             1000 * eyeRough / eyeN, 1000 * eyeJolt, eyeSpeed / eyeN);
     if (track >= 0) printf("track=%d next=%d timed=%d\n", s.boardTrack(), s.lap().next, s.lap().start >= 0);
     auto& k = s.stats;
     printf(
