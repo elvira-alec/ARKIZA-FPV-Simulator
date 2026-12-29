@@ -848,8 +848,8 @@ struct App {
     const float z = u() * 0.75f;
     const double m = fpv::len(t->gates[0].c - cam.pos);
     fpv::drawText(bx - fpv::textWidth(t->name, z) / 2, by + z * 1.1f, z, t->name, {240, 244, 246});
-    const std::string far = st.imperial ? TextFormat("%.0f ft", m * 3.28084) : TextFormat("%.0f m", m);
-    fpv::drawText(bx - fpv::textWidth(far, z * .85f) / 2, by + z * 2.4f, z * .85f, far, {190, 200, 206});
+    const std::string dist = st.imperial ? TextFormat("%.0f ft", m * 3.28084) : TextFormat("%.0f m", m);
+    fpv::drawText(bx - fpv::textWidth(dist, z * .85f) / 2, by + z * 2.4f, z * .85f, dist, {190, 200, 206});
   }
   bool freeTab() const {
     for (auto& c : binds.ch)
