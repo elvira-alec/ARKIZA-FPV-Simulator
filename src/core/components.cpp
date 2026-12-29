@@ -264,6 +264,9 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   o.cp0 = p.cp0;
   o.j0 = p.j0;
   o.propD = p.diameter;
+  // Inflow over tip speed that takes the static thrust to zero: from the zero-thrust advance ratio, at least what the
+  // lift slope of the blades allows (UIUC DA4052 5x3.75x3).
+  o.inflowSpan = std::max(p.j0 / kPi - std::sqrt(2 * p.ct0 / (kPi * kPi * kPi)), p.ct0 * 4 / (kPi * kPi * kPi) / 0.185);
   o.blades = p.blades;
   o.cells = b.cells;
   o.capacityAh = b.mah / 1000;
