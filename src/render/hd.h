@@ -12,6 +12,7 @@ struct HdOptions {
   int texSize = 512;             // pixels per material
   int trees = 1, grass = 2, water = 1, clouds = 1;  // fractal trees 0-3, grass 0-5, water 0-2, clouds 0-3
   bool textures = true, splat = true, masks = true, sss = true, wear = true, wind = true, fxaa = true;
+  bool photo = false;                                               // colours, weathering and film response as in a photograph
   int bloom = 50, exposure = 100, sharpen = 0, blur = 0, lens = 0;  // percent
   int particles = 1;                                                // 0 off to 4 very many
   double range = 1;
@@ -29,8 +30,7 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
     o.shadows = 3, o.shadowSize = 4096, o.reflections = 2, o.ao = 3, o.gi = 2, o.rays = 3, o.displacement = 2, o.texSize = 1024,
     o.trees = 2, o.grass = 4, o.water = 2, o.clouds = 2, o.particles = 3;
   if (l >= 5)
-    o.shadows = 4, o.ao = 4, o.gi = 3, o.rays = 4, o.displacement = 3, o.texSize = 2048, o.trees = 3, o.grass = 5, o.clouds = 3,
-    o.particles = 4;
+    o.photo = true, o.rays = 2, o.particles = 2, o.sharpen = 25, o.lens = 25;  // looks real without costing more than ultra
   return o;
 }
 const char* hdStart();  // null when ready, otherwise why this computer cannot run it

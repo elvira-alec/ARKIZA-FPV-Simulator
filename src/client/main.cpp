@@ -2332,7 +2332,7 @@ struct App {
   void graphics() {
     std::vector<Opt> o{
         {"Quality", kGfx[st.gfx], [&](int r) { st.next(r); },
-         "Sets everything below as well. Extreme wants the strongest graphics cards."},
+         "Sets everything below as well. Extreme looks like a photograph and needs about as much as Ultra."},
         {"Display", st.fullscreen ? "borderless, whole screen" : "window", [&](int) { st.fullscreen = !st.fullscreen; },
          "F11 or Alt+Enter also switches."},
         {"Render resolution", pct(st.scale),
@@ -2398,7 +2398,8 @@ struct App {
     auto& h = st.hd;
     std::vector<int> p{0, 25, 50, 75, 100};
     options("PICTURE",
-            {level("Clouds", h.clouds, {"off", "flat", "volumetric", "volumetric, fine"}, ""),
+            {sw("Realistic look", h.photo, "Natural colours, weathered walls and the light response of a camera."),
+             level("Clouds", h.clouds, {"off", "flat", "volumetric", "volumetric, fine"}, ""),
              num("Glow", h.bloom, {0, 25, 40, 50, 75, 100, 150, 200}, "%", ""),
              num("Exposure", h.exposure, {50, 60, 70, 80, 90, 100, 110, 120, 140, 160, 200}, "%", ""),
              num("Sharpen", h.sharpen, p, "%", ""), num("Motion blur", h.blur, p, "%", ""),

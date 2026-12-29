@@ -20,7 +20,7 @@ struct LookValues {
         g("hd_textures", hd.textures), g("hd_splat", hd.splat), g("hd_masks", hd.masks), g("hd_sss", hd.sss),
         g("hd_edge_wear", hd.wear), g("hd_wind", hd.wind), g("hd_fxaa", hd.fxaa), g("hd_bloom", hd.bloom),
         g("hd_exposure", hd.exposure), g("hd_sharpen", hd.sharpen), g("hd_motion_blur", hd.blur), g("hd_lens", hd.lens),
-        g("hd_particles", hd.particles);
+        g("hd_particles", hd.particles), g("hd_photo", hd.photo);
   }
   void clamp() {
     auto c = [](int& v, int lo, int hi) { v = clampv(v, lo, hi); };
@@ -36,7 +36,6 @@ inline LookValues lookPreset(int level) {
   LookValues v;
   v.hd = hdPreset(level);
   if (level == kLow) v.range = 80;
-  if (level == kExtreme) v.scale = 150;
   return v;
 }
 struct Look : LookValues {

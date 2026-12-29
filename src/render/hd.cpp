@@ -34,7 +34,7 @@ Mat4 mul(const Mat4& a, const Mat4& b) {
 struct FrameData {  // std140, same order as in the shaders
   Mat4 vp, ivp, pvp, sm[2];
   float eye[4], peye[4], sun[4], sunCol[4], skyTop[4], skyLow[4], fogCol[4], waterCol[4], res[4], clip[4], terr[4], o1[4], o2[4],
-      o3[4], smr[4];
+      o3[4], smr[4], o4[4];
 };
 struct Prog {
   GLuint id = 0;
@@ -913,6 +913,14 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   const float sc[3] = {3.1f, float(2.45 + .4 * low), float(1.75 + .75 * low)};
   for (int i = 0; i < 3; i++) fr.sunCol[i] = sc[i];
   put(fr.skyTop, T.skyTop, 1.0), put(fr.skyLow, T.skyLow, .95), put(fr.fogCol, T.fog, .95), put(fr.waterCol, T.water, .8);
+  if (S.o.photo) {  // a stronger sun against a paler sky, as the eye sees it at noon
+    for (int i = 0; i < 3; i++) fr.sunCol[i] *= i == 2 ? 1.12f : i ? 1.2f : 1.22f;
+    auto pale = [](float* c, float k, float s) {
+      const float l = c[0] * .2126f + c[1] * .7152f + c[2] * .0722f;
+      for (int i = 0; i < 3; i++) c[i] = (l + (c[i] - l) * k) * s;
+    };
+    pale(fr.skyTop, .82f, .80f), pale(fr.skyLow, .62f, .95f), pale(fr.fogCol, .55f, .95f), pale(fr.waterCol, .7f, .7f);
+  }
   fr.fogCol[3] = pc.r / 255.f, fr.skyLow[3] = pc.g / 255.f, fr.skyTop[3] = pc.b / 255.f, fr.waterCol[3] = (float)layer;
   V3 sun = norm(T.sun);
   for (int i = 0; i < 3; i++) fr.sun[i] = (float)sun[i], fr.eye[i] = (float)c.pos[i], fr.peye[i] = (float)S.prevEye[i];
@@ -975,6 +983,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   set(fr.o2, S.o.sss, S.o.gi ? S.giMix : 0, S.o.water, S.o.clouds);
   set(fr.o3, S.o.textures, S.o.wind ? 1 : 0, 0, S.o.clouds ? 1 : 0);
   set(fr.smr, 28, std::min(180.0, t4.half), 1.0 / std::max(1, S.o.shadowSize), S.o.shadows > 2);
+  set(fr.o4, S.o.photo, 1.95, 0, 0);
   S.active = true;
   return true;
 }
