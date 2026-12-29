@@ -362,16 +362,18 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
   auto flat = [](double z) { return [z](V3 a) { return V3{a.x, a.y, a.z + z}; }; };
   auto& b = q.body;
   const int cg = 150;
-  b.mat(kCarbon, cg, 0, kPatCarbon);
+  const Color3 frame = painted(p.config, 0, kCarbon);
+  auto trim = [&](Color3 k) { return painted(p.config, 1, k); };
+  b.mat(frame, cg, 0, kPatCarbon);
   b.plate(kPlateFront, .002, false, flat(-.005));
   b.plate(kPlateRear, .002, false, flat(.003));
   b.plate(kPlateTop, .002, false, flat(.027));
   for (int s = -1; s <= 1; s += 2) {  // camera side plates stand on edge
-    b.mat(kCarbon, cg, 0, kPatCarbon);
+    b.mat(frame, cg, 0, kPatCarbon);
     b.plate(kPlateSide, .002, false, [s](V3 a) { return V3{a.x, s * .0111 + a.z - .001, a.y}; });
   }
   auto post = [&](double x, double y, double z0, double h) {  // knurled aluminium standoff with screws
-    b.mat({196, 44, 38}, 225, 190, kPatBrushed);
+    b.mat(trim(Color3{196, 44, 38}), 225, 190, kPatBrushed);
     b.lathe({x, y, z0}, {}, {{.0025, 0}, {.0025, h * .18}, {.0021, h * .24}, {.0021, h * .76}, {.0025, h * .82}, {.0025, h}}, 12);
     screw(b, {x, y, .029});
   };
@@ -402,13 +404,13 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
   b.cable({{.050, .003, .012}, {.036, .008, .016}, {.018, .005, .018}, {.010, .010, .0175}}, .0008);
   b.mat({226, 200, 70}, 150), b.cable({{.050, .000, .012}, {.036, .005, .017}, {.018, .003, .0185}, {.010, .007, .0175}}, .0006);
   // Antennas: SMA with a pagoda-style cap in a printed mount, and the immortal T of the receiver.
-  b.mat({214, 60, 44}, 70);
+  b.mat(trim(Color3{214, 60, 44}), 70);
   b.box({-.084, 0, .020}, {.0045, .010, .0065}, .002);
   Quat up = Quat::axis({0, 1, 0}, -.62);
   V3 a{-.084, 0, .023};
   b.mat(kGold, 220, 230), b.cyl(a, .0031, .008, 8, .0004, up);
   b.mat({24, 24, 26}, 120), b.cyl(a + up.rot({0, 0, .008}), .0017, .034, 10, 0, up);
-  b.mat({222, 58, 46}, 190);
+  b.mat(trim(Color3{222, 58, 46}), 190);
   b.lathe(a + up.rot({0, 0, .040}), up, {{0, 0}, {.006, 0}, {.0076, .0015}, {.0076, .010}, {.0062, .0125}, {0, .0135}}, 20);
   b.mat({24, 24, 26}, 110);
   b.cable({{-.074, .012, .0315}, {-.083, .017, .033}, {-.090, .020, .036}}, .0009);
@@ -418,7 +420,7 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
   V3 cp{.066, 0, .0125};
   b.mat({30, 31, 35}, 130, 40);
   b.box(cp, {.0085, .0095, .0095}, .0012, c);
-  b.mat({200, 44, 38}, 190, 60);
+  b.mat(trim(Color3{200, 44, 38}), 190, 60);
   b.box(cp + c.rot({.0075, 0, 0}), {.0016, .0080, .0080}, .001, c);
   lens(b, cp + c.rot({.0085, 0, 0}), c, .0056);
   for (int s = -1; s <= 1; s += 2) {
@@ -433,7 +435,7 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
   for (int i = 0; i < 2; i++) {
     auto& m = q.arm[i];
     int s = i ? -1 : 1;
-    m.mat(kCarbon, cg, 0, kPatCarbon);
+    m.mat(frame, cg, 0, kPatCarbon);
     m.plate(kPlateArm, .006, i == 1, flat(-.003), .0004);
     motorBase(m, {D, 0, .003}, p.motor.statorD / 1000, p.motor.statorH / 1000, false);
     m.mat({22, 22, 25}, 60, 0, kPatWeave);  // sleeved motor wires
@@ -453,7 +455,7 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
 }
 inline void buildAir75(QuadModel& q, const QuadParams& p) {
   auto& b = q.body;
-  const Color3 shell{236, 238, 244}, canopy{116, 84, 214}, dark{28, 29, 34};
+  const Color3 shell = painted(p.config, 0, {236, 238, 244}), canopy = painted(p.config, 1, {116, 84, 214}), dark{28, 29, 34};
   double D = p.frame.wheelbase / 2, R = p.propD / 2, ri = R * 1.045, h = .0098;
   // Arms: one duct each with its three struts and the motor pod.
   for (int i = 0; i < 2; i++) {
@@ -546,9 +548,9 @@ inline void buildModel(QuadModel& q, const QuadParams& p) {
   double sd = p.motor.statorD / 1000, sh = p.motor.statorH / 1000;
   q.armTop = w ? .0012 : .003;
   q.bellZ = q.armTop + (w ? .0013 : .0045);
-  double bh = motorBell(q.bell, sd, sh, w, w ? Color3{190, 60, 190} : Color3{204, 44, 40});
+  double bh = motorBell(q.bell, sd, sh, w, painted(p.config, 2, w ? Color3{190, 60, 190} : Color3{204, 44, 40}));
   q.propZ = q.bellZ + bh + (w ? .0006 : .0028);
-  Color3 pc = w ? Color3{70, 150, 236} : Color3{250, 120, 34};
+  Color3 pc = painted(p.config, 3, w ? Color3{70, 150, 236} : Color3{250, 120, 34});
   double pitch = p.prop.pitch;
   propBlade(q.blade[0], p.propD / 2, pitch, 1, w, pc);
   propBlade(q.blade[1], p.propD / 2, pitch, -1, w, pc);
@@ -558,7 +560,7 @@ inline void buildModel(QuadModel& q, const QuadParams& p) {
     q.hub.mat(kSteelC, 220, 230), q.hub.cyl({0, 0, .0016}, .0005, .0012, 8);
   } else {
     q.hub.lathe({}, {}, {{.0062, -.0030}, {.0066, -.0026}, {.0066, .0026}, {.0062, .0030}, {.0026, .0030}}, 18);
-    q.hub.mat({206, 44, 38}, 225, 190);  // M5 lock nut and shaft
+    q.hub.mat(painted(p.config, 2, {206, 44, 38}), 225, 190);  // M5 lock nut and shaft
     q.hub.lathe({0, 0, .0030}, {}, {{.0060, 0}, {.0060, .0008}, {.0046, .0011}, {.0046, .0044}, {.0040, .0050}, {.0026, .0050}},
                 6);
     q.hub.mat(kSteelC, 220, 235), q.hub.cyl({0, 0, .0030}, .0025, .0066, 12, .0005);

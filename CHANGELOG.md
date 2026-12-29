@@ -2,6 +2,15 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.5
+- A controller that was plugged in before the game started is found.
+- Arming with the controller alone: flip any free switch and it becomes the arm switch, or hold the left stick down and to the right.
+- Colours for frame, details, motors and propellers: Quad, Colours.
+- The game fills the screen as a borderless window. F11, Alt+Enter or Settings, Video change to a normal window and back.
+- Choosing a line in Controls with the mouse no longer takes that click as the new key.
+- The quad can be changed on the first screen with the arrows, like the map. Enter opens its parts and details.
+- The quad screen shows a turning model that follows every part you choose.
+
 ## 1.0.4
 - Rates: every value has its own number box. Click it and type, or change it in small steps with + and -, the mouse wheel or Page Up and Page Down. The turn rate in deg/s and the graph of all three axes follow at once, with the sticks shown live.
 - New values: throttle start and end, angle limit and strength, horizon mode, motor idle. Undo, default values, and a ready profile with 857 deg/s.

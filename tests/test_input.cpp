@@ -46,6 +46,43 @@ int main() {
     four.axes[4] = 0;  // from now on it is a switch, the middle is off
     CHECK(!pl.read(b, four, .004).arm);
   }
+  {  // arming without an arm channel: by the sticks, or by the first free switch that is flipped
+    PadState four = usb;
+    four.axes = {0, 0, -1, 0, 0, 0, -1, 0};
+    Pilot pl;
+    Bindings b = defaultBindings(PadKind::Radio);
+    auto run = [&](double s) {
+      RcInput r;
+      for (double t = 0; t < s; t += .01) r = pl.read(b, four, .01);
+      return r.arm;
+    };
+    CHECK(!run(1.5) && pl.learned < 0);
+    four.axes[3] = 1;
+    CHECK(!run(.3) && run(.4));
+    four.axes[3] = 0;
+    CHECK(run(2));
+    four.axes[3] = -1, four.axes[2] = 0;
+    CHECK(run(3));  // not with throttle up
+    four.axes[2] = -1;
+    CHECK(run(.8) && !run(.4));
+    four.axes[3] = 0, run(1.5);
+    four.axes[6] = 1;
+    pl.read(b, four, .01);
+    CHECK(pl.learned == 6);
+    four.axes[6] = -1, run(.1);
+    four.buttons[3] = 1;
+    pl.read(b, four, .01);
+    CHECK(pl.learned == 103);
+    b.ch[kArm].axis = -1, b.ch[kArm].button = 3;
+    four.buttons[3] = 0, run(.1);
+    pl.disarm();
+    four.buttons[3] = 1;
+    CHECK(run(1));
+    four.buttons[3] = 0;
+    CHECK(!run(.1));  // a switch that is put back
+    four.buttons[3] = 1, run(.2), four.buttons[3] = 0;
+    CHECK(run(1));  // a sprung one
+  }
   {  // which of several devices flies
     PadState odd = usb, pad = usb, mouse = usb;
     odd.mapped = mouse.mapped = false;

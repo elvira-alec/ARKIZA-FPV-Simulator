@@ -260,9 +260,38 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   bool a = down(kArm);
   if (a && !pArm_ && !live_[0]) {
     arm_ = !arm_;
+    armT_ = 0;
     if (arm_) thr_ = 0;
   }
+  const PadKind kind = kindOf(p);
+  const bool radio = p.present && kind != PadKind::Gamepad;
+  armT_ += (float)dt;
+  // A button of a radio is a switch: put back, it disarms. A short press of a sprung switch does not.
+  if (!a && pArm_ && radio && b.ch[kArm].button >= 0 && armT_ > 0.6f) arm_ = false;
   pArm_ = a;
+  if (p.present && !live_[0]) {  // sticks alone, as in Betaflight: throttle down, yaw to the right arms, to the left disarms
+    const bool calm = r.throttle < 0.05f && std::fabs(r.roll) < 0.4f && std::fabs(r.pitch) < 0.4f;
+    stickT_ = calm && (arm_ ? r.yaw < -0.9f && byStick_ : r.yaw > 0.9f) ? stickT_ + (float)dt : 0;
+    if (stickT_ > (arm_ ? 1.0f : 0.5f)) arm_ = byStick_ = !arm_, stickT_ = 0;
+  }
+  if (!arm_) byStick_ = false;
+  learned = -1;
+  if (radio && !live_[0] && !arm_ && b.ch[kArm].button < 0) {  // the first free switch that is flipped becomes the arm switch
+    auto free = [&](int axis, int button) {
+      for (auto& c : b.ch)
+        if ((axis >= 0 && c.axis == axis) || (button >= 0 && c.button == button)) return false;
+      return true;
+    };
+    if (was_.size() != p.axes.size() || wasB_.size() != p.buttons.size()) was_ = p.axes, wasB_ = p.buttons, wait_ = 0;
+    wait_ += (float)dt;
+    for (int i = 0; i < (int)p.axes.size(); i++) {
+      if (wait_ > 1 && std::fabs(p.axes[i] - was_[i]) > 0.7f && std::fabs(p.axes[i]) > 0.8f && free(i, -1)) learned = i;
+      if (std::fabs(p.axes[i] - was_[i]) > 0.7f) was_[i] = p.axes[i];
+    }
+    for (int i = 0; i < (int)p.buttons.size(); i++)
+      if (wait_ > 1 && p.buttons[i] && !wasB_[i] && free(-1, i)) learned = 100 + i;
+    wasB_ = p.buttons;
+  }
   if (axis(kMode, v) && (live_[1] = live_[1] || std::fabs(v) > 0.5f)) mode_ = v < -0.33f ? 0 : v > 0.33f ? 1 : 2;
   bool m = down(kMode);
   if (m && !pMode_) mode_ = (mode_ + 1) % 3;

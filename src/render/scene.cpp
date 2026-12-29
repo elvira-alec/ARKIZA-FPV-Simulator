@@ -65,6 +65,21 @@ static void tube(const Frame3& f, V3 c, double r, double h, int n, Color3 k, boo
     }
   }
 }
+const Paint kPaint[kPaints] = {{"as sold", {}},
+                               {"white", {236, 238, 242}},
+                               {"silver", {168, 174, 184}},
+                               {"black", {26, 27, 31}},
+                               {"red", {214, 34, 34}},
+                               {"orange", {252, 112, 24}},
+                               {"yellow", {250, 212, 30}},
+                               {"lime", {150, 230, 40}},
+                               {"green", {28, 160, 74}},
+                               {"cyan", {40, 210, 224}},
+                               {"blue", {40, 96, 232}},
+                               {"navy", {26, 40, 104}},
+                               {"purple", {122, 60, 220}},
+                               {"pink", {250, 90, 180}},
+                               {"brown", {120, 76, 44}}};
 static RenderOptions gOpt;
 void setRenderOptions(const RenderOptions& o) { gOpt = o; }
 Camera fpvCamera(const V3& pos, Quat q, const QuadParams& p, double tilt, double fov) {
@@ -503,21 +518,7 @@ WorldStats worldStats() {
 static const World* gCur = nullptr;
 SceneHooks gHooks;
 static bool gHooked = false;
-void beginScene(const Camera& c, int w, int h, const World& world) {
-  if (gHooks.begin) rlDrawRenderBatchActive();
-  gHooked = gHooks.begin && gHooks.begin(c, w, h, world);
-  if (!gW.shader) loadShader();
-  if (gW.uid != world.uid && !gHooked) buildWorld(world);
-  gSun = world.theme.sun;
-  gCur = &world;
-  gEye = c.pos;
-  auto& T = world.theme;
-  rlViewport(0, 0, w, h);
-  rlClearColor(T.fog.r, T.fog.g, T.fog.b, 255);
-  rlClearScreenBuffers();
-  rlEnableDepthTest();
-  rlDisableBackfaceCulling();
-  rlSetTexture(rlGetTextureIdDefault());
+static void lookFrom(const Camera& c, double w, double h) {
   rlMatrixMode(RL_PROJECTION);
   rlLoadIdentity();
   const double n = 0.03, far = 1700, t = n * std::tan(c.fovY * kPi / 360), r = t * w / h;
@@ -549,6 +550,23 @@ void beginScene(const Camera& c, int w, int h, const World& world) {
       gMvp[i * 4 + j] = 0;
       for (int k = 0; k < 4; k++) gMvp[i * 4 + j] += m[i * 4 + k] * p[k * 4 + j];
     }
+}
+void beginScene(const Camera& c, int w, int h, const World& world) {
+  if (gHooks.begin) rlDrawRenderBatchActive();
+  gHooked = gHooks.begin && gHooks.begin(c, w, h, world);
+  if (!gW.shader) loadShader();
+  if (gW.uid != world.uid && !gHooked) buildWorld(world);
+  gSun = world.theme.sun;
+  gCur = &world;
+  gEye = c.pos;
+  auto& T = world.theme;
+  rlViewport(0, 0, w, h);
+  rlClearColor(T.fog.r, T.fog.g, T.fog.b, 255);
+  rlClearScreenBuffers();
+  rlEnableDepthTest();
+  rlDisableBackfaceCulling();
+  rlSetTexture(rlGetTextureIdDefault());
+  lookFrom(c, w, h);
 }
 static void setMaterial(double fogDist, double fogMax, double bias, double drift = 0) {
   rlEnableShader(gW.shader);
@@ -874,6 +892,7 @@ void drawQuadModel(const DrawQuad& d) {
   if (len(d.pos - gEye) > p.radius * 55 || (!p.frame.ducted && p.propD < 0.1)) return drawQuadSimple(d);
   static std::map<std::string, QuadModel> cache;
   std::string key = p.config.frame + "/" + p.config.motor + "/" + p.config.prop + "/" + p.config.battery;
+  for (int k : p.config.paint) key += "/" + std::to_string(k);
   if (!gQ.id) loadQuadShader();
   if (!cache.count(key)) {
     if (cache.size() > 12) {
@@ -933,8 +952,10 @@ static void drawQuadSimple(const DrawQuad& d) {
   Frame3 f{d.pos, d.q};
   V3 o = -p.com;
   const Frame& fr = p.frame;
-  const Color3 carbon{38, 40, 44}, metal{120, 124, 130}, gold{190, 120, 40},
-      bell = fr.ducted ? Color3{180, 60, 160} : Color3{200, 60, 50}, tint = fr.ducted ? Color3{235, 235, 240} : carbon;
+  auto paint = [&](int part, Color3 k) { return painted(p.config, part, k); };
+  const Color3 carbon = paint(0, {38, 40, 44}), metal{120, 124, 130}, gold{190, 120, 40},
+               bell = paint(2, fr.ducted ? Color3{180, 60, 160} : Color3{200, 60, 50}),
+               tint = fr.ducted ? paint(0, {235, 235, 240}) : carbon;
   double bz = fr.body.z, H = p.motor.statorH / 1000, R = p.motor.statorD / 2000 * 1.25, pr = p.propD / 2;
   for (int i = 0; i < 4; i++) {
     if (d.armGone >> i & 1) continue;
@@ -959,7 +980,7 @@ static void drawQuadSimple(const DrawQuad& d) {
       Frame3 bl{f.at(m.x, m.y, z), d.q * Quat::axis({0, 0, 1}, an)};
       double pitch = -p.spin[i] * 0.35, c0 = pr * 0.17, c1 = pr * 0.10;
       auto P = [&](double x, double y) { return bl.at(x, y, y * pitch * (1 - 0.6 * x / pr)); };
-      Color3 k = i & 1 ? Color3{60, 200, 220} : Color3{240, 150, 50};
+      Color3 k = paint(3, i & 1 ? Color3{60, 200, 220} : Color3{240, 150, 50});
       face(P(pr * 0.08, -c0), P(pr * 0.55, -c0), P(pr * 0.55, c0), P(pr * 0.08, c0), f.dir(0, 0, 1), k);
       face(P(pr * 0.55, -c0), P(pr, -c1), P(pr, c1 * 0.3), P(pr * 0.55, c0), f.dir(0, 0, 1), k);
       auto L = [&](double x, double y) { return P(x, y) + f.dir(0, 0, pr * 0.006); };
@@ -970,7 +991,7 @@ static void drawQuadSimple(const DrawQuad& d) {
   }
   if (fr.ducted) {  // whoop: canopy over the board, battery underneath
     box(f, {o.x, o.y, o.z + 0.004}, {0.0145, 0.0145, 0.0025}, {30, 90, 60});
-    box(f, {o.x + 0.004, o.y, o.z + 0.014}, {0.014, 0.010, 0.007}, {90, 60, 200});
+    box(f, {o.x + 0.004, o.y, o.z + 0.014}, {0.014, 0.010, 0.007}, paint(1, {90, 60, 200}));
     Frame3 cam{f.at(o.x + 0.020, o.y, o.z + 0.015), d.q * Quat::axis({0, 1, 0}, -p.config.cameraTilt * kPi / 180)};
     box(cam, {}, {0.004, 0.006, 0.006}, {20, 20, 22});
     box(cam, {0.005, 0, 0}, {0.002, 0.003, 0.003}, {70, 90, 140});
@@ -979,8 +1000,8 @@ static void drawQuadSimple(const DrawQuad& d) {
     box(f, {o.x, o.y, o.z + bz}, {fr.body.x / 2, fr.body.y * 0.42, 0.0015}, carbon);
     for (int sx = -1; sx <= 1; sx += 1)
       for (int sy = -1; sy <= 1; sy += 2)
-        tube(f, {o.x + sx * fr.body.x * 0.42, o.y + sy * fr.body.y * 0.34, o.z + 0.005}, 0.0025, bz - 0.006, 6, {210, 60, 60},
-             false);
+        tube(f, {o.x + sx * fr.body.x * 0.42, o.y + sy * fr.body.y * 0.34, o.z + 0.005}, 0.0025, bz - 0.006, 6,
+             paint(1, {210, 60, 60}), false);
     box(f, {o.x, o.y, o.z + 0.012}, {0.018, 0.018, 0.005}, {30, 90, 60});
     for (int sy = -1; sy <= 1; sy += 2)
       box(f, {o.x + fr.body.x * 0.44, o.y + sy * 0.013, o.z + bz * 0.55}, {0.011, 0.001, bz * 0.42}, carbon);
@@ -990,10 +1011,10 @@ static void drawQuadSimple(const DrawQuad& d) {
     tube(lens, {}, 0.007, 0.007, 8, {60, 80, 130});
     Frame3 ant{f.at(o.x - fr.body.x * 0.47, o.y, o.z + bz * 0.8), d.q * Quat::axis({0, 1, 0}, -0.7)};
     tube(ant, {}, 0.0018, 0.05, 6, {30, 30, 30});
-    tube(ant, {0, 0, 0.05}, 0.0075, 0.012, 8, {220, 60, 60});
+    tube(ant, {0, 0, 0.05}, 0.0075, 0.012, 8, paint(1, {220, 60, 60}));
   }
   if (!fr.ducted) {  // carbon weave on the top plate and arms
-    const Color3 w1{58, 61, 67};
+    const Color3 w1{u8(carbon.r * 1.2 + 12), u8(carbon.g * 1.2 + 12), u8(carbon.b * 1.2 + 14)};
     auto weave = [&](const Frame3& g, double x0, double x1, double hw, double z) {
       double st = std::max(0.006, hw * 0.7);
       for (double x = x0; x + st * .5 < x1; x += st)
@@ -1031,7 +1052,7 @@ static void rotorDiscs(const DrawQuad& d, double lift) {
     double al = clampv((d.rotorW[i] - 150) / 900, 0.0, 1.0) * 0.20;
     if (al <= 0.01 || d.armGone >> i & 1 || d.bladesLost[i] >= p.blades) continue;
     V3 m = p.motorPos[i];
-    Color3 k = lit(p.frame.ducted ? Color3{70, 150, 236} : Color3{250, 120, 34}, {0, 0, 1});
+    Color3 k = lit(painted(p.config, 3, p.frame.ducted ? Color3{70, 150, 236} : Color3{250, 120, 34}), {0, 0, 1});
     rlCheckRenderBatchLimit(60);
     rlBegin(RL_TRIANGLES);
     col(k, (float)al);
@@ -1053,6 +1074,26 @@ void endScene() {
   rlDrawRenderBatchActive();
   if (gHooked) gHooks.end();
   gHooked = false;
+}
+void drawQuadPreview(const DrawQuad& d, const Camera& c, const World& world, int x, int y, int w, int h, int windowH,
+                     Color3 back) {
+  rlDrawRenderBatchActive();
+  const V3 sun = gSun, eye = gEye;
+  const World* cur = gCur;
+  gSun = norm(V3{-0.5, 0.45, 0.75}), gEye = c.pos, gCur = &world;
+  rlEnableScissorTest();
+  rlScissor(x, windowH - y - h, w, h);
+  rlViewport(x, windowH - y - h, w, h);
+  rlClearColor(back.r, back.g, back.b, 255);
+  rlClearScreenBuffers();
+  rlEnableDepthTest();
+  rlDisableBackfaceCulling();
+  rlSetTexture(rlGetTextureIdDefault());
+  lookFrom(c, w, h);
+  drawQuadModel(d);
+  rlDrawRenderBatchActive();
+  rlDisableScissorTest();
+  gSun = sun, gEye = eye, gCur = cur;
 }
 void beginOverlay(int w, int h) {
   rlDrawRenderBatchActive();

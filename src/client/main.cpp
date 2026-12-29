@@ -57,8 +57,9 @@ static std::string findData() {
 struct Settings {
   std::string path, host, token, name = "pilot", mode = "auto", quad = "freestyle5", map = "race", fc = "auto";
   int port = 7777, radioMs = 0;
-  std::map<std::string, fpv::QuadConfig> builds;  // custom quads by name
-  std::map<std::string, int> tiltFor;             // camera tilt the pilot chose for each quad
+  std::map<std::string, fpv::QuadConfig> builds;       // custom quads by name
+  std::map<std::string, std::array<int, 4>> paintFor;  // colours of each quad
+  std::map<std::string, int> tiltFor;                  // camera tilt the pilot chose for each quad
   int arrows = 1, versus = 0;
   fpv::HdOptions hd = fpv::hdPreset(1);
   int gfx = kWeb ? 0 : 1;  // 0 low (the classic look), 1 medium, 2 high, 3 ultra, 4 own choice
@@ -101,7 +102,7 @@ struct Settings {
   std::map<std::string, std::string> pins;
   json binds = json::object();
   // Video
-  bool fullscreen = false, vsync = true, msaa = true, shadows = true, detail = true, textures = true, showFps = false;
+  bool fullscreen = !kWeb, vsync = true, msaa = true, shadows = true, detail = true, textures = true, showFps = false;
   int fpsLimit = 0, scale = 100, range = 100;
   // Camera and OSD
   int fov = 95, shake = 100, osdHide = fpv::kHideHorizon, noise = 0, shape = 0, osdSize = 100, osdArea = 100;
@@ -115,7 +116,7 @@ struct Settings {
   template <class F>
   void prefs(F f) {  // one list for loading and saving
     f("keyboard_flying", keys), f("ignored_controller", ignorePad), f("mouse_speed", mouseSpeed), f("mouse_soft_sink", mouseSink),
-        f("mouse_mode", mouseMode), f("updates", updates), f("fullscreen", fullscreen), f("vsync", vsync), f("msaa", msaa),
+        f("mouse_mode", mouseMode), f("updates", updates), f("borderless", fullscreen), f("vsync", vsync), f("msaa", msaa),
         f("shadows", shadows), f("grass", detail), f("textures", textures), f("show_fps", showFps);
     f("fps_limit", fpsLimit), f("render_scale", scale), f("view_distance", range), f("fov_deg", fov);
     f("camera_shake", shake), f("osd_hide", osdHide), f("video_static", noise), f("picture_shape", shape),
@@ -175,6 +176,7 @@ struct Settings {
           builds[k] = c;
         }
       tiltFor = j.value("camera_tilt_for_quad", tiltFor);
+      paintFor = j.value("colours_for_quad", paintFor);
       if (j.contains("rate_profiles")) {
         profiles.clear();
         for (auto& [k, v] : j["rate_profiles"].items()) profiles[k] = fpv::ratesFromJson(v);
@@ -224,6 +226,7 @@ struct Settings {
               {"map", map},
               {"controller", fc},
               {"camera_tilt_for_quad", tiltFor},
+              {"colours_for_quad", paintFor},
               {"profiles_version", 3},
               {"rates_for_quad", rateFor},
               {"pins", pins},
@@ -245,6 +248,7 @@ struct Settings {
 enum class Screen {
   Menu,
   Quad,
+  Paint,
   Rates,
   Controls,
   Calibrate,
@@ -329,7 +333,13 @@ struct App {
   double demoT = 0;
   bool demoChase = false;
 
-  fpv::QuadConfig cfg() {  // the chosen quad: a stock one, or one of the pilot's own
+  fpv::QuadConfig cfg() {
+    fpv::QuadConfig c = parts();
+    if (auto it = st.paintFor.find(st.quad); it != st.paintFor.end())
+      for (int i = 0; i < 4; i++) c.paint[i] = fpv::clampv(it->second[i], 0, fpv::kPaints - 1);
+    return c;
+  }
+  fpv::QuadConfig parts() {  // the chosen quad: a stock one, or one of the pilot's own
     auto b = st.builds.find(st.quad);
     if (b == st.builds.end() || !db.quads.count(b->second.preset))
       return db.quads.count(st.quad) ? db.quads.at(st.quad) : db.quads.at("freestyle5");
@@ -375,14 +385,16 @@ struct App {
     if (mouse() && flying) hover = fpv::hoverThrottle(net ? net->params() : prm), pilot.setMode(st.mouseMode);
   }
   // Looks for the controller in every frame, so plugging one in is enough.
+  bool padListed = false, padRadio = false;  // Windows has one; the one that flies is a radio
   std::string padSeen, bannerTop, bannerSub;
   double bannerT = 0;
   bool bannerGood = true;
   void banner(const std::string& a, const std::string& b, bool ok) { bannerTop = a, bannerSub = b, bannerGood = ok, bannerT = 4; }
   void findPad() {
-    fpv::lookForPads(GetTime(), scr != Screen::Fly, !padSeen.empty());
+    padListed = fpv::lookForPads(GetTime(), scr != Screen::Fly, !padSeen.empty(), padRadio);
     pad = fpv::readPad();
     const std::string raw = pad.present ? pad.name : "";
+    padRadio = pad.present && fpv::kindOf(pad) != fpv::PadKind::Gamepad;
     const bool ignored = pad.present && st.keys && raw == st.ignorePad;
     if (ignored) pad = {};
     if (raw != padSeen) {
@@ -427,7 +439,18 @@ struct App {
   }
   Screen home() { return flying ? Screen::Pause : Screen::Menu; }
   void applyVideo() {
-    if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) != st.fullscreen) ToggleBorderlessWindowed();
+    if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) != st.fullscreen) {
+      ToggleBorderlessWindowed();
+      // raylib keeps it above all other windows, so that Alt+Tab seems to do nothing
+      if (IsWindowState(FLAG_WINDOW_TOPMOST)) ClearWindowState(FLAG_WINDOW_TOPMOST);
+      if (!st.fullscreen && !kWeb) {  // a window that is whole on the screen, with its title bar
+        const int m = GetCurrentMonitor(), mw = GetMonitorWidth(m), mh = GetMonitorHeight(m);
+        const int w = std::min(1280, mw * 8 / 10), h = std::min(720, mh * 8 / 10);
+        const Vector2 at = GetMonitorPosition(m);
+        SetWindowSize(w, h);
+        SetWindowPosition((int)at.x + (mw - w) / 2, (int)at.y + (mh - h) / 2);
+      }
+    }
     if (IsWindowState(FLAG_VSYNC_HINT) != st.vsync)
       st.vsync ? SetWindowState(FLAG_VSYNC_HINT) : ClearWindowState(FLAG_VSYNC_HINT);
     SetTargetFPS(st.fpsLimit);
@@ -644,24 +667,28 @@ struct App {
     fpv::drawRect(u() * 4, u() * 5.6f, u() * 6, u() * 0.25f, {224, 123, 40});
   }
   // Returns -1/1 for left/right or 2 when activated.
-  int row(int i, float y, const std::string& l, const std::string& v, bool choice, bool on = true) {
-    float s = u(), x = s * 4, w = std::min(W - 8 * s, s * 72);
+  float rowW = 72, rowValue = 24;
+  int row(int i, float y, const std::string& l, const std::string& val, bool choice, bool on = true) {
+    float s = u(), x = s * 4, w = std::min(W - 8 * s, s * rowW);
     Vector2 m = GetMousePosition();
     bool hov = on && m.x >= x && m.x < x + w && m.y >= y - s * 0.6f && m.y < y + s * 1.7f;
     Vector2 d = GetMouseDelta();
     if (hov && frameNo > 5 && (d.x || d.y)) sel = i;  // the first frames report a jump that nobody made
     bool cur = sel == i;
     if (cur) fpv::drawRect(x - s * 0.6f, y - s * 0.6f, w, s * 2.2f, {44, 58, 68});
+    const size_t most = size_t((rowW - rowValue - 3) / 1.09f);  // letters that fit
+    const std::string v = val.size() > most ? val.substr(0, most - 2) + ".." : val;
     fpv::Color3 c = on ? (cur ? fpv::Color3{255, 255, 255} : fpv::Color3{205, 214, 220}) : fpv::Color3{120, 130, 138};
     fpv::drawText(x, y, s, l, c, false);
     if (!v.empty())
-      fpv::drawText(x + s * 24, y, s, choice && cur ? "< " + v + " >" : v,
+      fpv::drawText(x + s * rowValue, y, s, choice && cur ? "< " + v + " >" : v,
                     cur ? fpv::Color3{255, 190, 120} : fpv::Color3{160, 205, 225}, false);
     if (!cur || !on || editField >= 0 || bindCh >= 0 || wizard >= 0) return 0;
     if (choice && (IsKeyPressed(KEY_LEFT) || IsKeyPressedRepeat(KEY_LEFT))) return -1;
     if (choice && (IsKeyPressed(KEY_RIGHT) || IsKeyPressedRepeat(KEY_RIGHT))) return 1;
     if (IsKeyPressed(KEY_ENTER)) return choice ? 1 : 2;
-    if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return choice ? (m.x < x + s * 27 && m.x > x + s * 23 ? -1 : 1) : 2;
+    if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+      return choice ? (m.x < x + s * (rowValue + 3) && m.x > x + s * (rowValue - 1) ? -1 : 1) : 2;
     if (hov && choice && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) return -1;
     return 0;
   }
@@ -686,6 +713,7 @@ struct App {
                s == Screen::Updates
            ? Screen::Settings
        : s == Screen::Calibrate ? Screen::Controls
+       : s == Screen::Paint     ? Screen::Quad
                                 : home());
     if (s == Screen::Rates && flying) {  // the flight controller reads its rates when it starts
       if (net)
@@ -851,7 +879,8 @@ struct App {
     y.speed = hum * 14;
   }
   // One line of the landing menu, larger than in the other lists.
-  int item(int i, float y, const std::string& l, const std::string& v, bool choice, bool first = false) {
+  // With opens the label and Enter lead to a screen (2), the arrows and the value still choose.
+  int item(int i, float y, const std::string& l, const std::string& v, bool choice, bool first = false, bool opens = false) {
     const float s = u(), x = s * 5, h = s * (first ? 2 : 1.3f), w = s * 34;
     const Vector2 m = GetMousePosition(), d = GetMouseDelta();
     const bool hov = m.x >= x - s && m.x < x + w && m.y >= y - s * 0.8f && m.y < y + h + s * 0.8f;
@@ -872,7 +901,11 @@ struct App {
     if (!cur) return 0;
     if (choice && (IsKeyPressed(KEY_LEFT) || IsKeyPressedRepeat(KEY_LEFT))) return -1;
     if (choice && (IsKeyPressed(KEY_RIGHT) || IsKeyPressedRepeat(KEY_RIGHT))) return 1;
-    if (IsKeyPressed(KEY_ENTER) || (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) return choice ? 1 : 2;
+    if (IsKeyPressed(KEY_ENTER)) return choice && !opens ? 1 : 2;
+    if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+      if (!choice || (opens && m.x < x + s * 12)) return 2;
+      return m.x > x + s * 12 && m.x < x + s * 15 ? -1 : 1;  // on the left arrow
+    }
     return hov && choice && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) ? -1 : 0;
   }
   void padStatus() {  // bottom left: what flies the quad, with the live sticks
@@ -886,13 +919,16 @@ struct App {
                             : st.keys == 1 ? "WASD AND MOUSE"
                             : st.keys      ? "KEYBOARD"
                                            : "NO CONTROLLER YET";
-    const std::string arm =
-        "Ready. Arm: " + (pad.present && pilot.armSwitch() ? "your arm switch"
-                          : pad.present && binds.ch[fpv::kArm].axis >= 0 && binds.ch[fpv::kArm].keyPos
-                              ? fpv::describe(binds.ch[fpv::kArm], false, false) + " (or set a switch in Controls)"
-                              : fpv::describe(binds.ch[fpv::kArm], false, pad.present));
+    const std::string arm = "Ready. Arm: " + (pad.present && pilot.armSwitch() ? "your arm switch"
+                                              : pad.present && binds.ch[fpv::kArm].axis >= 0 && binds.ch[fpv::kArm].keyPos
+                                                  ? "flip a switch, or left stick down and right"
+                                                  : fpv::describe(binds.ch[fpv::kArm], false, pad.present));
     fpv::drawText(x + s * 1.8f, y, s, top, ok ? fpv::Color3{240, 246, 248} : c);
-    fpv::drawText(x + s * 1.8f, y + s * 1.7f, s * 0.8f, ok ? arm : "Plug one in, it is found by itself.", {190, 212, 222});
+    fpv::drawText(x + s * 1.8f, y + s * 1.7f, s * 0.8f,
+                  ok          ? arm
+                  : padListed ? "Windows has found one. Opening it..."
+                              : "Plug one in, it is found by itself.",
+                  {190, 212, 222});
     if (!ok) fpv::drawText(x + s * 1.8f, y + s * 2.9f, s * 0.8f, "No controller? Change \"Fly with\".", {190, 212, 222});
     if (!pad.present) return;
     const float a = s * 4.4f, sx = x + s * 1.8f + std::max(fpv::textWidth(top, s), fpv::textWidth(arm, s * 0.8f)) + s * 2;
@@ -950,13 +986,21 @@ struct App {
     if ((r = item(i++, y, "Map", maps.count(st.map) ? maps.at(st.map) : st.map, true)))
       st.map = cycle(maps, st.map, r), msg.clear();
     if ((r = item(i++, y += d, "Fly with", flyWith(), true))) switchControl(r);
-    if (item(i++, y += d, "Quad", cfg().name, false) == 2) return go(Screen::Quad);
+    if ((r = item(i++, y += d, "Quad", cfg().name, true, false, true))) {
+      if (r == 2) return go(Screen::Quad);
+      nextQuad(r);
+      landFresh = true;
+    }
+    const bool onQuad = sel == i - 1;
     if (!kWeb && item(i++, y += d, "Online", st.host, false) == 2) return go(Screen::Server);
     if (item(i++, y += d, "Settings", "", false) == 2) return go(Screen::Settings);
     if (!kWeb && item(i++, y += d, "Quit", "", false) == 2) quit = true;
     nav(i);
     padStatus();
-    footer("");
+    footer(onQuad          ? "Left and right: another quad.   Enter: its parts and details."
+           : kWeb          ? ""
+           : st.fullscreen ? "F11: window"
+                           : "F11: whole screen");
     const std::string ver = std::string("version ") + fpv::kVersion;
     fpv::drawText(W - fpv::textWidth(ver, s * 0.8f) - s * 2, H - s * 2.2f, s * 0.8f, ver, {225, 232, 236});
     autoGfx(dt);
@@ -1154,27 +1198,86 @@ struct App {
     std::string base = n;
     for (int k = 2; st.builds.count(n) || db.quads.count(n); k++) n = base + " " + std::to_string(k);
     fpv::QuadConfig c = cfg();
-    std::string rates = st.prof();
+    std::string rates = st.prof(), from = st.quad;
     int t = tilt();
     st.builds[n] = c;
     st.quad = n;
     st.rateFor[n] = rates;
     st.tiltFor[n] = t;
+    if (st.paintFor.count(from)) st.paintFor[n] = st.paintFor[from];
     st.save();
   }
-  void quadScreen() {
-    float s = u(), y = s * 7.4f, d = s * 2.05f;
-    title("QUAD AND PARTS");
-    auto c = cfg();
-    const bool custom = st.builds.count(st.quad);
-    int r, i = 0;
+  void nextQuad(int r) {
     std::vector<std::string> all;
     for (auto& [k, v] : db.quads) all.push_back(k);
     for (auto& [k, v] : st.builds)
       if (!db.quads.count(k)) all.push_back(k);
-    int at = int(std::find(all.begin(), all.end(), st.quad) - all.begin()), n = (int)all.size();
-    if ((r = row(i++, y, "Quad", c.name + (custom ? "" : "  (stock)"), true))) {
-      st.quad = all[(at + r + n) % n];
+    const int at = int(std::find(all.begin(), all.end(), st.quad) - all.begin()), n = (int)all.size();
+    st.quad = all[(at % n + r + n) % n];
+  }
+  double showA = 0.6;  // the model turns
+  void showQuad(const fpv::QuadParams& p) {
+    if (landMap.empty() && !flying) loadMap();  // the light comes from the map
+    showA += std::min(GetFrameTime(), 0.05f) * 0.7;
+    const float s = u();
+    const int x = int(s * 54), y = int(s * 7), w = int(W - s * 58), h = int(s * 19);
+    if (w < s * 8) return;
+    using Q = fpv::Quat;
+    fpv::DrawQuad d;
+    d.p = &p;
+    d.q = Q::axis({0, 0, 1}, showA);
+    for (int i = 0; i < 4; i++) d.rotorAngle[i] = 0.5 + i;
+    fpv::Camera cam;
+    const double down = 0.5, dist = p.radius * 4.3 * std::max(1.0, double(h) / w);
+    cam.pos = {-std::cos(down) * dist, 0, std::sin(down) * dist};
+    cam.q = Q::axis({0, 1, 0}, down);
+    cam.fovY = 32;
+    fpv::drawQuadPreview(d, cam, world, x, y, w, h, H, {32, 42, 50});
+    fpv::beginOverlay(W, H);
+  }
+  void paintScreen() {
+    const float s = u(), d = s * 2.4f;
+    float y = s * 7.4f;
+    title("COLOURS");
+    fpv::drawText(s * 24, s * 3.5f, s, cfg().name, {160, 205, 225}, false);
+    rowW = 49, rowValue = 18;
+    static fpv::QuadParams p;
+    static std::string key;
+    const auto q = cfg();
+    if (const std::string k = fpv::buildToJson(q).dump(); k != key && fpv::validate(db, q).empty())
+      key = k, p = fpv::buildQuad(db, q);
+    const bool whoop = db.frames.at(q.frame).ducted;
+    const char* part[4] = {whoop ? "Frame and ducts" : "Frame", whoop ? "Canopy" : "Details", "Motors", "Propellers"};
+    int i = 0;
+    for (int k = 0; k < 4; k++, y += d) {
+      const int at = q.paint[k];
+      if (int r = row(i++, y, part[k], fpv::kPaint[at].name, true)) {
+        st.paintFor[st.quad][k] = (at + r + fpv::kPaints) % fpv::kPaints;
+        st.save();
+      }
+      if (at) fpv::drawRect(s * 41, y - s * 0.2f, s * 5, s * 1.4f, fpv::kPaint[at].c);
+    }
+    const bool reset = row(i++, y, "As sold", "", false) == 2, out = row(i++, y + d, "Back", "", false) == 2;
+    if (p.radius > 0) showQuad(p);
+    nav(i);
+    rowW = 72, rowValue = 24;
+    footer("Left and right change the colour.");
+    if (reset) st.paintFor.erase(st.quad), st.save();
+    if (out) back();
+  }
+  void quadScreen() {
+    float s = u(), y = s * 7.4f, d = s * 2.0f;
+    struct Narrow {  // the model stands to the right of the list
+      App& a;
+      ~Narrow() { a.rowW = 72, a.rowValue = 24; }
+    } narrow{*this};
+    rowW = 49, rowValue = 18;
+    title("QUAD AND PARTS");
+    auto c = cfg();
+    const bool custom = st.builds.count(st.quad);
+    int r, i = 0;
+    if ((r = row(i++, y, "Quad", c.name, true))) {
+      nextQuad(r);
       return;
     }
     if ((r = row(i++, y += d, "Frame", db.frames.at(c.frame).name, true))) own().frame = cycle(db.frames, c.frame, r);
@@ -1191,7 +1294,7 @@ struct App {
       own().battery = cycle(db.batteries, c.battery, r);
     if ((r = row(i++, y += d, "ESC", db.escs.at(c.esc).name, true))) own().esc = cycle(db.escs, c.esc, r);
     const double most = db.frames.at(c.frame).maxBattery * 0.6, step = most > 0.05 ? 0.005 : 0.0005;
-    if ((r = row(i++, y += d, "Action camera or weight", c.payload > 0 ? TextFormat("%.1f g", c.payload * 1000) : "none", true)))
+    if ((r = row(i++, y += d, "Extra weight", c.payload > 0 ? TextFormat("%.1f g", c.payload * 1000) : "none", true)))
       own().payload = fpv::clampv(c.payload + r * step, 0.0, std::floor(most / step) * step);
     if ((r = row(i++, y += d, "Camera tilt", std::to_string(tilt()) + " deg", true)))
       st.tiltFor[st.quad] = fpv::clampv(tilt() + r, 0, 80);
@@ -1199,6 +1302,9 @@ struct App {
       if (r == 2) return go(Screen::Rates);
       st.prof() = cycle(st.profiles, st.prof(), r);
     }
+    const int coloured = 4 - (int)std::count(c.paint.begin(), c.paint.end(), 0);
+    if (row(i++, y += d, "Colours", coloured ? std::to_string(coloured) + " changed" : "as sold", false) == 2)
+      return go(Screen::Paint);
     if (row(i++, y += d, custom ? "Rename" : "Save as my own quad", editField == 50 ? edit + "_" : "", false) == 2) {
       editField = 50;
       edit = custom ? st.quad : "";
@@ -1217,7 +1323,7 @@ struct App {
             } else
               ++it;
           }
-          st.builds.erase(old), st.rateFor.erase(old), st.tiltFor.erase(old);
+          st.builds.erase(old), st.rateFor.erase(old), st.tiltFor.erase(old), st.paintFor.erase(old);
           st.save();
         }
       }
@@ -1226,16 +1332,16 @@ struct App {
     if (row(i++, y += d, "Delete this quad", custom ? "" : "stock quads stay", false, custom) == 2) {
       std::string old = st.quad;
       st.quad = c.preset;
-      st.builds.erase(old), st.rateFor.erase(old), st.tiltFor.erase(old);
+      st.builds.erase(old), st.rateFor.erase(old), st.tiltFor.erase(old), st.paintFor.erase(old);
       st.save();
       return;
     }
     if (row(i++, y += d, "Back", "", false) == 2) return back();
     y += d * 1.15f;
     auto errs = fpv::validate(db, cfg());
+    static fpv::QuadParams p;
     if (errs.empty()) {
       static std::string key;
-      static fpv::QuadParams p;
       static fpv::BenchPoint b;
       auto q = cfg();
       std::string k = fpv::buildToJson(q).dump();
@@ -1261,6 +1367,7 @@ struct App {
         m = k < m.size() ? m.substr(k + 1) : "";
       }
     }
+    if (errs.empty()) showQuad(p);
     nav(i);
     footer("Changing a stock quad makes a copy of your own.");
   }
@@ -1590,7 +1697,7 @@ struct App {
   std::map<std::string, fpv::Rates> ratesWas;  // for Undo
   bool bindNeg = false;
   static int anyKey() {
-    for (int m = MOUSE_BUTTON_LEFT; m <= MOUSE_BUTTON_EXTRA; m++)
+    for (int m = MOUSE_BUTTON_RIGHT; m <= MOUSE_BUTTON_EXTRA; m++)  // left only chooses things in the menus
       if (IsMouseButtonPressed(m)) return fpv::kMouseKey + m;
     return GetKeyPressed();
   }
@@ -1611,10 +1718,10 @@ struct App {
     if (bindCh >= 0) {
       auto& b = binds.ch[bindCh];
       bool stick = bindCh < 4, done = false;
-      if (IsKeyPressed(KEY_ESCAPE)) {
+      if (IsKeyPressed(KEY_ESCAPE) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && wizard < 0)) {
+        took = IsKeyPressed(KEY_ESCAPE);  // a click goes on to the line it hits
         bindCh = wizard = -1;
         bindNeg = false;
-        took = true;
       } else {
         size_t m = 0;
         float best = 0.6f;  // the axis that moved most
@@ -1683,7 +1790,7 @@ struct App {
       int r = row(c, y, fpv::kChannelName[c],
                   wait ? (sticks && !bindNeg ? kAsk[c]
                           : c < 4            ? kKeys[bindNeg][c]
-                                             : "press a key or a mouse button")
+                                             : "press a key")
                   : mouse() && c == fpv::kYaw
                       ? "MOUSE" + (binds.ch[c].keyPos ? ", " + fpv::describe(binds.ch[c], true, false) : std::string())
                       : fpv::describe(binds.ch[c], c < 4, sticks),
@@ -1746,7 +1853,7 @@ struct App {
     if (row(i++, y += d, "Back", "", false) == 2) return back();
     nav(i);
     footer(bindCh >= 0 || wizard >= 0 ? "Esc cancels"
-           : sel < fpv::kChannels     ? "Enter or click: new key or mouse button.   Delete: remove it."
+           : sel < fpv::kChannels     ? "Enter or click, then the new key or switch.   Delete: remove it."
            : sel != fpv::kChannels    ? "EdgeTX radios: choose USB Joystick on the radio."
            : pad.present              ? "Your controller flies. Left and right switch to the keyboard."
            : st.keys == 1             ? "WASD tilts, the mouse turns, SPACE is the throttle, E arms."
@@ -1817,7 +1924,8 @@ struct App {
   void video() {
     options(
         "VIDEO",
-        {{"Fullscreen", onoff(st.fullscreen), [&](int) { st.fullscreen = !st.fullscreen; }, "F11 also switches."},
+        {{"Display", st.fullscreen ? "borderless, whole screen" : "window", [&](int) { st.fullscreen = !st.fullscreen; },
+          "F11 or Alt+Enter also switches."},
          {"Vertical sync", onoff(st.vsync), [&](int) { st.vsync = !st.vsync; },
           "Off gives the lowest delay but the picture can tear."},
          {"Frame rate limit", st.fpsLimit ? std::to_string(st.fpsLimit) + " fps" : "none",
@@ -2272,6 +2380,14 @@ struct App {
         mf.rates = &st.profiles[st.prof()];
       }
       rc = pilot.read(binds, pad, dt, mf);
+      if (pilot.learned >= 0) {
+        auto& c = binds.ch[fpv::kArm];
+        c.axis = pilot.learned < 100 ? pilot.learned : -1;
+        c.button = pilot.learned < 100 ? -1 : pilot.learned - 100;
+        c.invert = c.axis >= 0 && pad.axes[c.axis] < 0;
+        saveBinds();
+        note("THIS SWITCH ARMS THE QUAD FROM NOW ON");
+      }
       if (mouse() && rc.mode != st.mouseMode) st.mouseMode = rc.mode, st.save();
       rst = pilot.reset || askReset;
       if (rst && st.rearm && !askReset && rc.arm) rearmT = 0;
@@ -2639,6 +2755,10 @@ struct App {
     if (net && !net->lastError.empty()) fpv::drawText(u() * 4, H * 0.3f, u(), net->lastError, {255, 150, 120});
     if (toastT > 0 && !paused) fpv::drawText((W - fpv::textWidth(toast, u())) / 2, H * 0.30f, u(), toast, {255, 224, 120});
     if (flight < 3 && !demo && !paused && toastT <= 0) {
+      if (!armed && pad.present && !pilot.armSwitch() && binds.ch[fpv::kArm].button < 0) {
+        const std::string a = "TO ARM: FLIP A SWITCH, OR HOLD THE LEFT STICK DOWN AND RIGHT";
+        fpv::drawText((W - fpv::textWidth(a, u())) / 2, H * 0.30f, u(), a, {255, 224, 120});
+      }
       std::string h = std::string("Flight controller: ") + (net ? net->fcName : fcName) + "   Esc: menu   " +
                       fpv::describe(binds.ch[fpv::kReset], false, pad.present) + ": reset";
       fpv::drawText((W - fpv::textWidth(h, u())) / 2, H * 0.22f, u(), h, {220, 226, 230});
@@ -2810,7 +2930,8 @@ int main(int argc, char** argv) {
         }
         last = GetTime();
       }
-      if (IsKeyPressed(KEY_F11)) a.st.fullscreen = !a.st.fullscreen, a.applyVideo();
+      if (IsKeyPressed(KEY_F11) || (IsKeyPressed(KEY_ENTER) && (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT))))
+        a.st.fullscreen = !a.st.fullscreen, a.applyVideo();
       a.fps = a.fps ? a.fps * 0.95 + 0.05 / std::max(dt, 1e-4) : 60;
       BeginDrawing();
       bool flying = a.scr == Screen::Fly || a.scr == Screen::Pause;
@@ -2844,6 +2965,9 @@ int main(int argc, char** argv) {
             break;
           case Screen::Quad:
             a.quadScreen();
+            break;
+          case Screen::Paint:
+            a.paintScreen();
             break;
           case Screen::Rates:
             a.rates();

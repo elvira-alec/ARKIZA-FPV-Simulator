@@ -50,7 +50,9 @@ struct QuadConfig {
   std::vector<Extra> extras;
   double cameraTilt;
   std::vector<std::string> cli;
-  double kv = 0;       // motor rewound to this KV; 0 = as sold
+  double kv = 0;  // motor rewound to this KV; 0 = as sold
+  // Colours the pilot chose: body, details, motors, propellers. An index into kPaint, 0 = as sold. Looks only.
+  std::array<int, 4> paint{};
   double payload = 0;  // extra weight on top at the front (action camera), kg
 };
 

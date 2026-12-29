@@ -4,6 +4,16 @@
 #include "osd.h"
 #include "physics.h"
 namespace fpv {
+struct Paint {
+  const char* name;
+  Color3 c;
+};
+constexpr int kPaints = 15;
+extern const Paint kPaint[kPaints];  // the first one stands for "as sold"
+inline Color3 painted(const QuadConfig& q, int part, Color3 sold) {
+  const int i = q.paint[part];
+  return i > 0 && i < kPaints ? kPaint[i].c : sold;
+}
 struct Camera {
   V3 pos;
   Quat q;
@@ -56,6 +66,8 @@ void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, doub
 void drawGroundShadow(const V3& pos, double radius);
 void drawQuadModel(const DrawQuad&);
 void endScene();
+// One quad in a part of the window, over what is drawn there. Call beginOverlay again afterwards.
+void drawQuadPreview(const DrawQuad&, const Camera&, const World&, int x, int y, int w, int h, int windowH, Color3 back);
 void beginOverlay(int w, int h);
 void drawRect(float x, float y, float w, float h, Color3 c, float alpha = 1);
 void drawText(float x, float y, float size, const std::string&, Color3 c, bool outline = true);  // size is glyph height
