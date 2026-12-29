@@ -13,6 +13,21 @@ ver=$(head -1 VERSION)
 jobs=$(nproc)
 note() { printf '\n== %s\n' "$*"; }
 fresh() { rm -rf "${b:?}/stage/${1:?}"; mkdir -p "$b/stage/$1"; }
+export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 # git gives up on a download that stands still
+get() { # directory, address, tag; downloaded once for all builds, a stalled download is tried again
+  local i t
+  [ -d "$1" ] && return
+  for i in 1 2 3 4; do
+    t=$(mktemp -d "$b/get.XXXXXX")
+    if timeout 240 git clone -q --depth 1 --recurse-submodules --shallow-submodules -c advice.detachedHead=false -b "$3" "$2" "$t/src"; then
+      mv "$t/src" "$1"; rmdir "$t"; return
+    fi
+    echo "download of $2 failed, attempt $i"; rm -rf "${t:?}"; sleep $((i * 5))
+  done
+  exit 1
+}
+get "$b/mbedtls" https://github.com/Mbed-TLS/mbedtls mbedtls-3.6.8
+get "$b/raylib" https://github.com/raysan5/raylib 5.5
 deps=()
 [ -f "$b/mbedtls/CMakeLists.txt" ] && deps+=("-DFETCHCONTENT_SOURCE_DIR_MBEDTLS=$b/mbedtls")
 [ -f "$b/raylib/CMakeLists.txt" ] && deps+=("-DFETCHCONTENT_SOURCE_DIR_RAYLIB=$b/raylib")
@@ -40,7 +55,7 @@ zig_build() { # dir cpu, then cmake arguments
 }
 sitl() { # output dir, compiler prefix; separate source copy, so other builds are not disturbed
   [ -x "$1/betaflight_sitl" ] && return
-  [ -d "$b/betaflight-pkg" ] || git clone -q --depth 1 -b 4.5.2 https://github.com/betaflight/betaflight "$b/betaflight-pkg"
+  get "$b/betaflight-pkg" https://github.com/betaflight/betaflight 4.5.2
   BF_SRC=$b/betaflight-pkg SITL_STATIC=1 tools/build_sitl.sh "$1" "${2:-}"
   "${2:-}strip" "$1/betaflight_sitl"
 }
@@ -70,8 +85,8 @@ linux() {
   echo "programs need $(needs "$o/fpv_client" "$o/fpv_server" "$o/fpv_relay") or newer; libraries: $(ldd "$o/fpv_client" | awk '{print $1}' | tr '\n' ' ')"
   tar -C "$b/stage" -czf "$dist/$n.tar.gz" "$n"
   local t=$b/appimagetool r=$b/appimage-runtime u=https://github.com/AppImage
-  [ -s "$t" ] || curl -fsSL -o "$t" $u/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage || true
-  [ -s "$r" ] || curl -fsSL -o "$r" $u/type2-runtime/releases/download/continuous/runtime-x86_64 || true
+  [ -s "$t" ] || curl -fsSL --retry 3 --max-time 120 -o "$t" $u/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage || true
+  [ -s "$r" ] || curl -fsSL --retry 3 --max-time 120 -o "$r" $u/type2-runtime/releases/download/continuous/runtime-x86_64 || true
   if [ -s "$t" ] && [ -s "$r" ]; then
     chmod +x "$t"; fresh AppDir; local a=$b/stage/AppDir
     cp -r "$o"/{fpv_client,betaflight_sitl,data,LICENSE,fpvsim.desktop,fpvsim.svg} "$a/"
