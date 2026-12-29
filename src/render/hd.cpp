@@ -232,8 +232,10 @@ void materials(int n) {
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     GLfloat most = 1;
+    const char* gpu = (const char*)glGetString(GL_RENDERER);  // Mesa's software driver returns stray pixels with it
+    const bool software = gpu && (strstr(gpu, "llvmpipe") || strstr(gpu, "softpipe"));
     glGetFloatv(0x84FF, &most);  // anisotropic filtering where the driver has it
-    if (glGetError() == GL_NO_ERROR && most > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(8.f, most));
+    if (glGetError() == GL_NO_ERROR && most > 1 && !software) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(8.f, most));
   }
   GLuint f;
   glGenFramebuffers(1, &f);
@@ -1088,7 +1090,7 @@ HdOptions hdPreset(int l) {
     o.trees = 2, o.grass = 4, o.water = 2, o.clouds = 2, o.particles = 3;
   return o;
 }
-void drawSprites(const std::vector<Sprite>& v, Quat cam) {
+void drawSprites(const std::vector<Sprite>& v, const Camera& eye) {
   static unsigned int soft = 0;
   if (v.empty()) return;
   if (!soft) {
@@ -1102,7 +1104,7 @@ void drawSprites(const std::vector<Sprite>& v, Quat cam) {
     rlTextureParameters(soft, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(soft, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
   }
-  const V3 X = cam.rot({0, 1, 0}), Y = cam.rot({0, 0, 1});
+  const V3 X = eye.q.rot({0, 1, 0}), Y = eye.q.rot({0, 0, 1});
   rlDrawRenderBatchActive();
   rlDisableDepthMask();
   rlDisableBackfaceCulling();
@@ -1115,11 +1117,12 @@ void drawSprites(const std::vector<Sprite>& v, Quat cam) {
         Quat q = Quat::rotvec({s.turn, s.turn * .7, s.turn * 1.3});
         x = q.rot({1, 0, 0}) * s.size, y = q.rot({0, 1, 0}) * (s.size * .55);
       }
+      const V3 o = s.p - eye.pos;  // the scene is drawn relative to the camera
       rlCheckRenderBatchLimit(4);
       rlBegin(RL_QUADS);
       rlColor4ub(s.c.r, s.c.g, s.c.b, (unsigned char)(255 * clampv(s.a, 0.0, 1.0)));
-      V3 P[4] = {s.p - x - y, s.p + x - y, s.p + x + y, s.p - x + y};
-      if (leaf) P[0] = s.p - x, P[1] = s.p - y, P[2] = s.p + x, P[3] = s.p + y;
+      V3 P[4] = {o - x - y, o + x - y, o + x + y, o - x + y};
+      if (leaf) P[0] = o - x, P[1] = o - y, P[2] = o + x, P[3] = o + y;
       for (int i = 0; i < 4; i++) rlTexCoord2f(i == 1 || i == 2, i > 1), rlVertex3f((float)P[i].x, (float)P[i].y, (float)P[i].z);
       rlEnd();
     }
@@ -1157,9 +1160,9 @@ void drawAmbient(const World& w, const Camera& c, V3 quad, double radius, double
     if (p.z < std::max(w.ground(p.x, p.y), w.waterZ) + .1) continue;
     double sun = std::pow(std::max(0.0, dot(d, w.theme.sun) / l), 3.0);
     out.push_back({p,
-                   .006 + .006 * hash01(i, 6, 4),
+                   .011 + .012 * hash01(i, 6, 4),
                    {255, 250, 226},
-                   (.16 + .6 * sun) * clampv((l - .5) / 1.5, 0.0, 1.0) * clampv((B / 2 - l) / 3, 0.0, 1.0)});
+                   (.30 + .6 * sun) * clampv((l - .5) / 1.5, 0.0, 1.0) * clampv((B / 2 - l) / 3, 0.0, 1.0)});
   }
   // Leaves let go of the trees around.
   owedLeaf += dt * 5 * lvl;
@@ -1212,7 +1215,7 @@ void drawAmbient(const World& w, const Camera& c, V3 quad, double radius, double
     b[k++] = e;
   }
   b.resize(k);
-  drawSprites(out, c.q);
+  drawSprites(out, c);
 }
 void hdSet(const HdOptions& o, bool on) {
   if (o.shadows != S.o.shadows || o.wind != S.o.wind) S.smOk[0] = S.smOk[1] = false;

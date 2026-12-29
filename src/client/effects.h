@@ -48,7 +48,7 @@ class Effects {
     }
     o = now;
   }
-  void draw(const World& w, double dt, Quat camera) {
+  void draw(const World& w, double dt, const Camera& camera) {
     std::vector<Bit> b;
     std::vector<Sprite> soft;
     size_t k = 0;

@@ -122,7 +122,30 @@ Settings are stored in `~/.config/fpvsim/client.json` (Linux) or `%APPDATA%\fpvs
 
 ## Graphics
 
-<!-- GRAPHICS -->
+Settings > Graphics has five presets. They change only the picture, never the physics.
+
+| Preset | What it is |
+|---|---|
+| Low | The simple low-poly look. Runs almost anywhere. The server-side video mode always uses it. |
+| Medium | Default. Soft shadows, bounce light, ambient occlusion, relief, fractal trees, grass, reflections. |
+| High | Adds light shafts, turbulent water, finer textures, denser grass, more particles. |
+| Ultra | Volumetric clouds, real shadow penumbra, finest settings. For a strong graphics card. |
+| Custom | Chosen automatically as soon as you change a single effect. |
+
+Every effect has its own switch, under Light and shadow, Surfaces and nature, or Picture:
+
+- **Light:** soft shadows (Poisson disk sampling), global illumination, ambient occlusion, volumetric light, subsurface scattering
+- **Surfaces:** procedural textures, displacement, texture splatting, edge wear, alpha masks
+- **Nature:** fractal trees, grass, wind, flow map water with turbulence, planar reflections, particles
+- **Picture:** clouds, glow, exposure, sharpening, motion blur, lens effects, edge smoothing, render resolution up to 200%
+
+Until you choose a preset yourself, the game goes one level down when it stays below 40 frames per second.
+If the graphics driver cannot run the enhanced renderer (OpenGL 3.3), the game uses Low and says so.
+`--graphics 0` to `3` starts with a given preset.
+
+**The graphics card that matters is the one in your own computer.** In the normal mode the Orange Pi only runs the physics.
+
+The enhanced renderer has been tested with a software OpenGL driver only. Its speed on real graphics cards is not measured.
 
 ## Server on the Orange Pi
 

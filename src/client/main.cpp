@@ -1102,7 +1102,7 @@ struct App {
                           st.gfx = (st.gfx + r + 5) % 5;
                           st.gfxAuto = false;
                         },
-                        "Low is the simple look and runs anywhere. Ultra wants a strong graphics card."},
+                        "Low runs anywhere. Ultra wants a strong graphics card."},
                        {"View distance", pct(st.range), [&](int r) { st.range = next<int>({40, 60, 80, 100}, st.range, r); }, ""},
                        {"Render resolution", pct(st.scale),
                         [&](int r) { st.scale = next<int>({40, 50, 60, 70, 80, 90, 100, 125, 150, 200}, st.scale, r); },
@@ -1516,7 +1516,7 @@ struct App {
       if (rearmT > 0.35) rearmT = -1;
     }
     if (demo && !paused) {
-      demoT += dt;
+      demoT += std::min(dt, 0.08);  // slow computers must not arm and throttle up in one frame
       rc = {};
       rc.arm = demoT > 1;
       rc.mode = 1;
@@ -1728,7 +1728,7 @@ struct App {
       d.damage(*s);
       fx.watch(-1, *p, pos, q, lastVel, d.bladesLost, d.armGone, s->fate, true);
       const double sdt = paused ? 0 : dt * (net ? 1 : st.simSpeed / 100.0);
-      fx.draw(*w, dt * (net ? 1 : st.simSpeed / 100.0), cam.q);
+      fx.draw(*w, dt * (net ? 1 : st.simSpeed / 100.0), cam);
       double rev = 0;
       for (int i = 0; i < 4; i++) rev += std::fabs(s->motorW[i]) / 4;
       fpv::drawAmbient(*w, cam, pos, p->radius, rev * p->propD / 2 / 100, sdt);

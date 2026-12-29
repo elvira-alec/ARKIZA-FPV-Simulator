@@ -27,7 +27,7 @@ struct Sprite {        // soft round particle, or a leaf when turn is not 0
   Color3 c;
   double a, turn = 0;
 };
-void drawSprites(const std::vector<Sprite>&, Quat camera);
+void drawSprites(const std::vector<Sprite>&, const Camera&);
 // Pollen, falling leaves, prop wash dust and spray around the camera. wash: blade tip speed / 100 m/s.
 void drawAmbient(const World&, const Camera&, V3 quad, double radius, double wash, double dt);
 }  // namespace fpv

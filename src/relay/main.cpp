@@ -114,8 +114,8 @@ static void tunnelConn(Sock s, std::string ip, const Bytes& secret) {
 int main(int argc, char** argv) {
   int pub = 7777, tun = 7778;
   std::string sf = "relay.secret";
-  for (int i = 1; i + 1 < argc; i += 2) {
-    std::string a = argv[i];
+  for (int i = 1; i < argc; i += 2) {
+    std::string a = i + 1 < argc ? argv[i] : "--help";  // an option without a value
     if (a == "--public-port")
       pub = atoi(argv[i + 1]);
     else if (a == "--tunnel-port")

@@ -133,6 +133,21 @@ inline std::vector<Vtx> plant(char kind, int variant, int lod, int quality) {
       b.tube({0, 0, H * i / n - (i ? 0 : .4)}, {0, 0, H * (i + 1) / n}, .20 * (1 - i / double(n)) + .01,
              .20 * (1 - (i + 1) / double(n)) + .01, lod ? 4 : 7, 0);
     }
+    if (lod == 2) {  // far away single needles would fall between the pixels, so the boughs become solid
+      for (int i = 0; i < 4; i++) {
+        double z0 = H * (.10 + .21 * i), z1 = std::min(H, z0 + H * .34), r = R * std::pow(1 - i * .235, .9);
+        for (int k = 0; k < 7; k++) {
+          double a0 = (k + i * .5) * 2 * kPi / 7, a1 = a0 + 2 * kPi / 7;
+          V3 A{r * std::cos(a0), r * std::sin(a0), z0}, B{r * std::cos(a1), r * std::sin(a1), z0}, C{0, 0, z1};
+          V3 n = norm(cross(B - A, C - A)), t = norm(B - A);
+          b.put(A, n, t, k * .5, 0, .72, 3, true, .3), b.put(B, n, t, k * .5 + .5, 0, .72, 3, true, .3),
+              b.put(C, n, t, k * .5 + .25, .8, 1.05, 3, true, .3);
+        }
+      }
+      double h, r;
+      b.fit(h, r);
+      return b.v;
+    }
     int levels = lod == 0 ? (quality > 1 ? 32 : 25) : lod == 1 ? 16 : 10;
     for (int i = 0; i < levels; i++) {
       double t = (i + b.rnd(0, .5)) / levels, z = H * (.10 + .88 * t), r = R * std::pow(1 - t, .82) + .12;

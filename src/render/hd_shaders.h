@@ -50,12 +50,12 @@ vec4 light(vec3 wp,vec3 N,vec3 G,vec3 V,vec3 alb,float rough,float f0,float thin
  if(thin>0.&&o2.x>.5){ // light that soaks through leaves and comes out on this side
   float t=pow(sat(dot(V,-normalize(sun.xyz+N*.35))),3.)*1.1+sat(-nl)*.45;
   c+=pow(alb,vec3(.75))*vec3(1.02,1.05,.55)*sunL*t*thin;}
- vec3 H=normalize(V+sun.xyz);float nh=max(dot(N,H),0.),nv=max(dot(N,V),.02),a=max(rough*rough,.02),d=nh*nh*(a*a-1.)+1.;
- float fr=f0+(1.-f0)*pow(1.-max(dot(H,V),0.),5.);
+ vec3 H=normalize(V+sun.xyz);float nh=max(dot(N,H),0.),nv=clamp(dot(N,V),.02,1.),a=max(rough*rough,.02),d=nh*nh*(a*a-1.)+1.;
+ float fr=f0+(1.-f0)*pow(sat(1.-dot(H,V)),5.);
  c+=sunL*max(nl,0.)*min(a*a/(PI*d*d)*fr/(4.*mix(nv,1.,a)*mix(max(nl,.02),1.,a)+.02),12.);
  vec3 amb=ambient(wp,N)*alb*cav;
  vec3 R=reflect(-V,N);R.z=abs(R.z);
- amb+=skyBase(R)*(f0+(1.-f0)*pow(1.-nv,5.)*(1.-rough))*(1.-rough*.85)*cav*.7;
+ amb+=skyBase(R)*(f0+(1.-f0)*pow(sat(1.-nv),5.)*(1.-rough))*(1.-rough*.85)*cav*.7;
  vec3 t=c+amb;return vec4(t,lum(amb)/max(lum(t),1e-4));}
 )";
 // ---- material painter: tileable height, tint, roughness and mask for every layer ----
@@ -176,7 +176,7 @@ uniform vec4 tile;out vec3 wp;out vec3 vn;out vec3 vt;out vec3 uv;out vec4 vc;ou
 void main(){vec2 o=tile.xy+iP.xy;vec4 s=textureLod(uSplat,(o/terr.x)*.5+.5,0.);float g=s.g*(1.-s.r);float d=distance(o,eye.xy);
  float k=sat((tile.z-d)/(tile.z*.35))*step(.45+.3*fract(iP.z*7.3),g);float z=ground(o);
  if(k<=.01||z<sun.w+.15){gl_Position=vec4(2.,2.,2.,1.);return;}
- float c=cos(iP.w),sn=sin(iP.w);vec3 p=aP*(.7+.6*iP.z)*vec3(1.,1.,k);p.xy=mat2(c,sn,-sn,c)*p.xy;
+ float c=cos(iP.w),sn=sin(iP.w);vec3 p=aP*(.7+.6*iP.z)*vec3(.8,.8,.55*k);p.xy=mat2(c,sn,-sn,c)*p.xy;
  float t=eye.w;vec2 w=vec2(sin(t*1.7+o.x*.35+o.y*.2),cos(t*1.3+o.y*.4))*.5+.35*(textureLod(uNoise,o*.02+t*.04,0.).rg*2.-1.);
  p.xy+=w*o3.y*.16*aUv.y*aUv.y;wp=vec3(o,z-.02)+p;vn=normalize(vec3(p.xy*.8,1.));vt=vec3(1,0,0);uv=vec3(aUv.xy,1.);vm=vec4(15.,1.,1.,0.);
  float v=textureLod(uNoise,o*.013,0.).r;vec2 hq=(o+terr.x)/terr.y;ivec2 hi=ivec2(hq);vec2 hf=fract(hq);
@@ -189,17 +189,17 @@ in vec3 uv;in vec4 vm;in vec4 vc;void main(){if(vm.y>.5&&texture(uA,vec3(uv.xy,v
 )";
 inline const char* kSurfaceF = R"(
 in vec3 wp;in vec3 vn;in vec3 vt;in vec3 uv;in vec4 vc;in vec4 vm;out vec4 o;
-const float DEP[20]=float[20](.03,.03,.10,.0,.045,.014,.05,.014,.006,.02,.05,.0,.02,.0,.0,.0,.0,.02,.03,.0);
+const float DEP[20]=float[20](.008,.05,.13,.0,.075,.02,.06,.022,.006,.02,.05,.0,.02,.0,.0,.0,.0,.02,.03,.0);
 const float TL[20]=float[20](3.2,3.5,6.,1.7,3.4,1.9,2.4,1.9,4.,2.6,2.6,9.,1.,1.,1.,1.,1.,4.,6.,3.);
 vec2 relief(vec2 u,float L,vec3 vts,float dep,float d,vec2 dx,vec2 dy){ // displacement: march the view ray through the height field
  float f=sat((26.-d)/10.)*o1.y;if(f<4.||vts.z<.12)return u;float n=floor(mix(f,f*.5,vts.z));vec2 st=-vts.xy/vts.z*dep/n;float h=1.,dh=1./n,k=1.,pk=1.,ph=1.;vec2 q=u;
  for(float i=0.;i<n;i++){k=textureGrad(uB,vec3(q,L),dx,dy).b;if(k>=h)break;ph=h;pk=k;q+=st;h-=dh;}
- float a=k-h,b=ph-pk;return q-st*(a/max(a+b,1e-4));}
+ float a=k-h,b=ph-pk;return a<0.?q:q-st*clamp(a/max(a+b,1e-3),0.,1.);}
 void surf(float L,vec2 u,vec3 N,vec3 T,vec3 V,float d,float bump,inout vec3 alb,out vec3 n,out float rg,out float cav,out float ht){
  vec3 B=cross(N,T);vec2 dx=dFdx(u),dy=dFdy(u);float dep=DEP[int(L)];
  if(o1.y>.5&&dep>0.)u=relief(u,L,vec3(dot(V,T),dot(V,B),dot(V,N)),dep/TL[int(L)],d,dx,dy);
  vec4 A=textureGrad(uA,vec3(u,L),dx,dy),C=textureGrad(uB,vec3(u,L),dx,dy);
- alb*=mix(vec3(1.),A.rgb*2.,o3.x);vec2 g=(C.xy*2.-1.)*bump*o3.x;n=normalize(T*g.x+B*g.y+N*sqrt(max(1.-dot(g,g),.05)));rg=C.a;ht=C.b;cav=mix(1.,.55+.45*smoothstep(.15,.6,C.b),o3.x);}
+ alb*=mix(vec3(1.),A.rgb*2.,o3.x);vec2 g=(C.xy*2.-1.)*bump*o3.x*(L==0.?.45:1.);n=normalize(T*g.x+B*g.y+N*sqrt(max(1.-dot(g,g),.05)));rg=C.a;ht=C.b;cav=mix(1.,(L==0.?.8:.55)+(L==0.?.2:.45)*smoothstep(.15,.6,C.b),o3.x);}
 void main(){
  if(o3.z>.5&&wp.z<sun.w-.02)discard;
  vec3 E=eye.xyz;if(o3.z>.5)E.z=2.*sun.w-E.z;vec3 V=E-wp;float d=length(V);V/=d;
@@ -226,7 +226,7 @@ void main(){
  float L=vm.x;
  if(vm.y>.5){ // leaf card
   vec4 A=texture(uA,vec3(uv.xy,L));vec2 fx=fwidth(uv.xy)*float(textureSize(uA,0).x);A.a*=1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*(L==14.?.75:.35);if(A.a<.45)discard;alb*=A.rgb*2.;n=N;thin=1.;rg=.62;f0=.04;cav=.55+.45*vm.z;if(!gl_FrontFacing&&L<14.5)n=normalize(N+V*.3);
-  if(L>14.5&&L<15.5){alb=pow(vc.rgb,vec3(2.2))*A.rgb*2.1;vec4 s=texture(uSplat,(wp.xy/terr.x)*.5+.5);cav=.35+.65*vc.a;n=normalize(mix(vec3(0,0,1),N,.35));}
+  if(L>14.5&&L<15.5){alb=pow(vc.rgb,vec3(2.2))*A.rgb*1.8;vec4 s=texture(uSplat,(wp.xy/terr.x)*.5+.5);cav=.35+.65*vc.a;n=normalize(mix(vec3(0,0,1),N,.35));}
  }else{
   surf(L,uv.xy,N,T,V,d,1.,alb,n,rg,cav,ht);
   if(L<3.5&&L>2.5)thin=.6;
@@ -236,7 +236,7 @@ void main(){
    if(L==9.){alb=mix(alb,k>.55?vec3(.17,.075,.035):vec3(.42,.43,.45),w*.85);rg=mix(rg,.35,w);}else{alb=mix(alb,alb*1.35+.035,w*.8);n=normalize(mix(n,normalize(n+V*.4),w*.5));}}
   float up=wp.z-ground(wp.xy);alb*=mix(.62,1.,smoothstep(-.1,1.3+big,up)); // dirt splashed up from the ground
   if(L==9.)f0=mix(.05,.35,sat(1.4-rg*1.6));
-  if(L==2.||L==4.){float moss=smoothstep(.62,.80,big+N.z*.22)*sat(N.z*1.4+.25);alb=mix(alb,vec3(.055,.085,.022)*(1.+ht),moss*.55*o3.x);}
+  if(L==2.||L==4.){float moss=smoothstep(.62,.80,big+N.z*.22)*sat(N.z*1.4+.25);alb=mix(alb,vec3(.055,.085,.022)*(1.+ht),moss*.55*o3.x*smoothstep(260.,90.,d));}
  }
 #endif
  o=light(wp,n,N,V,alb,rg,f0,thin,cav);}
