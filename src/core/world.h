@@ -40,8 +40,8 @@ struct Path {
   std::vector<V3> p;  // left and right edge points, alternating
   Color3 col;
 };  // dirt track laid on the terrain
-struct Plant {  // trees and bushes, so that a better renderer can grow its own version in the same place
-  char kind;     // o oak, b birch, p pine, m palm, u bush, g grass tuft
+struct Plant {     // trees and bushes, so that a better renderer can grow its own version in the same place
+  char kind;       // o oak, b birch, p pine, m palm, u bush, g grass tuft
   V3 pos, lo, hi;  // foot, and the box around the whole plant
   Color3 leaf;
   uint32_t s0, s1, seed;  // its solids
@@ -98,7 +98,7 @@ struct PropDef {
   uint32_t seed = 1;
   int variant = 0;
 };
-constexpr double kPadHalf = 0.9;  // half the width of the platform where the quads start
+constexpr double kPadHalf = 0.9;       // half the width of the platform where the quads start
 void addProp(World&, const PropDef&);  // throws on an unknown type
 double hash01(uint32_t a, uint32_t b, uint32_t c);
 }  // namespace fpv

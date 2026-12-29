@@ -75,7 +75,7 @@ struct QuadParams {
   std::array<V3, 4> motorPos;  // relative to the centre of mass; Betaflight order RR, FR, RL, FL
   std::array<double, 4> spin;  // +1 = counter-clockwise seen from above
   double ke, rEff, i0, iMax, jRotor, escAmp;
-  double ct0, cp0, j0, propD;
+  double ct0, cp0, j0, propD, installed = 1;  // installed: thrust on the quad compared with the test bench
   int blades;
   int cells;
   double capacityAh, rBatt, vCellMax;

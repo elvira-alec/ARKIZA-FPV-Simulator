@@ -28,13 +28,15 @@ It is closed source and its physics is its developers' own work, so it was not d
 | Motion | Six degrees of freedom, inertia from the position, mass and size of every part | Standard mechanics |
 | Motor | KV, loaded resistance, idle current, current limit | Published thrust tables below |
 | Loaded resistance | About 3.1 × the DC winding resistance where no RPM data exists | Fitted to the T-Motor F60 Pro V and EMAX tables. ESTIMATE for other motors |
-| ESC throttle to duty curve | Fitted to the F60 Pro V table | https://www.ligpower.com/product/f60prov-fpv-motor.html |
+| ESC throttle to duty | Duty equals the command | A DShot value of 0 to 2000 is about 0 to 97 % duty: https://github.com/mathiasvr/bluejay/issues/39. Up to 1.0.6 the curve came from the bench of a motor maker (30 % duty at 20 % throttle), and a 5-inch hovered at 9.5 %. A GEPRC Vapor D5 of 865 g hovers at about 19 % and reaches about 165 km/h: https://oscarliang.com/geprc-vapor-d5-o4/ |
+| Thrust on the quad compared with the test bench | 0.92, whoops with ducts 0.85 | ESTIMATE |
+| Stock 5-inch | 646 g, 1700 KV, thrust to weight 8.2 on the bench | Usual weight 625 to 670 g: https://blog.uavmodel.com/fpv-drone-weight-reduction-how-to-build-a-lightweight-5-inch/ |
 | Rotor inertia | From motor and prop mass | ESTIMATE. Published values conflict by a factor of about 15 |
 | Prop thrust and torque against airspeed | With x = J/J0: CT/CT0 = 1 − 0.35x − 0.65x², CP/CP0 = 1 − 0.78x² | Fitted to UIUC data for the DA4052 5x3.75 three-blade, read from a third-party copy (GitHub: pfreitas97, `Parser_UIUC_AeroData`) |
 | Zero-thrust advance ratio J0 | 0.95 × pitch / diameter | ESTIMATE from two UIUC props |
 | Rotor and body drag | Quadratic per axis plus rotor drag | TU Delft M16: https://github.com/tudelft/optimal_quad_control_RL. Other frames: ESTIMATE |
 | Idle speed | Below 6 % throttle the ESC duty equals the command. The no-load current fades with motor speed | Follows from motor voltage and KV. The fade is an ESTIMATE |
-| Falling flat | Body: seen area times 1.25. Blades: hit flat by the air above the range of the thrust curve, factor 1.1 | Area from the frame dimensions, factors ESTIMATE. A 5-inch settles at 17.1 m/s. For comparison only: 18.5 m/s was reported for an uncontrolled small quadcopter of another type (AIAA 2023-1741, abstract) |
+| Falling flat | Body: seen area times 1.25. Blades: hit flat by the air above the range of the thrust curve, factor 1.1 | Area from the frame dimensions, factors ESTIMATE. A 5-inch settles at 18.4 m/s. For comparison only: 18.5 m/s was reported for an uncontrolled small quadcopter of another type (AIAA 2023-1741, abstract) |
 | Battery | Open-circuit voltage curve, 70 % ohmic and 30 % slow resistance with 1.5 s time constant | Curve from UFine, Tycorun and circuits-diy articles. The split follows an idea in SimITL (GPL). All cell resistances: ESTIMATE |
 | Ground effect | Cheeseman and Bennett, limited to about 20 % | Textbook formula |
 | Prop wash | Random thrust changes when sinking into your own air | Literature reports more than 15 % variation (ScienceDirect). Strength and frequency: ESTIMATE |

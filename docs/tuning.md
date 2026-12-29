@@ -8,7 +8,7 @@ Another simulator is not the truth either. If you have a real quad with a blackb
 
 ## 1. Set up a fair comparison
 
-- Use the closest quad: 5-inch, 6S, about 600 g with battery, 5.1-inch tri-blade props, 1950 KV. Or the Air75 class whoop.
+- Use the closest quad: 5-inch, 6S, about 650 g with battery, 5-inch tri-blade props, 1700 KV. Or the Air75 class whoop.
 - Use the same rates in both (Rates screen, import from Betaflight text). Rates change how it feels, not how it flies.
 - No wind, full battery, no damage.
 - Record the screen with the other simulator's OSD showing speed, altitude and time, then step through the video. At 60 fps the timing error is about 17 ms.
@@ -24,30 +24,30 @@ build/x64/fpv_flighttest data build/betaflight_sitl
 
 | Manoeuvre | How to fly it | 5-inch 6S | Air75 II | 3-inch 3S |
 |---|---|---|---|---|
-| Hover throttle | Hold still, read throttle | 9.5 % | 16.1 % | 15.7 % |
-| Punch-out height | Hover, full throttle, height gained after 1 s | 28.8 m | 10.4 m | 12.8 m |
-| Punch-out speed | Same, climb speed after 1 s | 44.6 m/s | 16.8 m/s | 18.7 m/s |
-| Top speed | Full throttle at 78° tilt until speed is steady | 177 km/h | 77 km/h | 78 km/h |
-| Long fall | Level, zero throttle for 12 s, sink speed | 17.1 m/s | 11.4 m/s | 13.9 m/s |
-| Roll step | Full stick roll (667°/s here), time to 50 % / 90 % | 16 / 43 ms | 18 / 38 ms | 16 / 45 ms |
+| Hover throttle | Hold still, read throttle | 24.5 % | 30.2 % | 27.7 % |
+| Punch-out height | Hover, full throttle, height gained after 1 s | 20.2 m | 8.9 m | 12.1 m |
+| Punch-out speed | Same, climb speed after 1 s | 33.8 m/s | 15.0 m/s | 18.0 m/s |
+| Top speed | Full throttle at 78° tilt until speed is steady | 152 km/h | 73 km/h | 77 km/h |
+| Long fall | Level, zero throttle for 12 s, sink speed | 18.4 m/s | 11.4 m/s | 14.0 m/s |
+| Roll step | Full stick roll (667°/s here), time to 50 % / 90 % | 19 / 45 ms | 20 / 38 ms | 17 / 45 ms |
 
 Throttle cut from a level hover in angle mode, sticks centred:
 
 | Time after cut | 5-inch drop | 5-inch sink speed | Air75 drop | Air75 sink speed | No air at all |
 |---|---|---|---|---|---|
-| 0.5 s | 1.00 m | 4.1 m/s | 0.96 m | 4.0 m/s | 1.23 m |
-| 1.0 s | 4.03 m | 7.9 m/s | 3.85 m | 7.4 m/s | 4.91 m |
-| 1.5 s | 8.73 m | 10.8 m/s | 8.09 m | 9.4 m/s | 11.04 m |
-| 2.0 s | 14.72 m | 13.0 m/s | 13.08 m | 10.5 m/s | 19.62 m |
+| 0.5 s | 1.07 m | 4.4 m/s | 0.98 m | 4.1 m/s | 1.23 m |
+| 1.0 s | 4.30 m | 8.4 m/s | 3.93 m | 7.5 m/s | 4.91 m |
+| 1.5 s | 9.34 m | 11.6 m/s | 8.23 m | 9.5 m/s | 11.04 m |
+| 2.0 s | 15.77 m | 14.0 m/s | 13.27 m | 10.5 m/s | 19.62 m |
 
 Coast-down: fly level, cut the throttle, keep the quad level, read forward speed.
 
 | Time after cut | 5-inch from 79 km/h | Air75 from 29 km/h |
 |---|---|---|
-| 0.5 s | 70 km/h | 24 km/h |
-| 1.0 s | 63 km/h | 21 km/h |
-| 1.5 s | 57 km/h | 18 km/h |
-| 2.0 s | 52 km/h | 16 km/h |
+| 0.5 s | 71 km/h | 22 km/h |
+| 1.0 s | 65 km/h | 18 km/h |
+| 1.5 s | 60 km/h | 15 km/h |
+| 2.0 s | 55 km/h | 13 km/h |
 
 The quad falls more slowly than in a vacuum because the propellers keep turning at idle and the body has drag.
 

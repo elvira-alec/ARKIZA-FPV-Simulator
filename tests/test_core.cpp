@@ -57,8 +57,12 @@ int main(int argc, char** argv) {
                             {.6, 25.1, 17.6, 22540, 996.7},
                             {.8, 24.9, 30.5, 27582, 1559.5},
                             {1, 24.7, 49.3, 31401, 1990.4}};
+  QuadConfig maker = db.quads.at("freestyle5");
+  maker.motor = "f60prov_1950", maker.prop = "t5147";
+  const QuadParams pm = buildQuad(db, maker);
+  const double duty[5] = {.30, .49, .64, .835, 1};  // what the bench of the maker did with 20 to 100 % throttle
   for (auto& r : tab) {
-    auto b = thrustBench(p5, escDuty(r[0]), r[1]);
+    auto b = thrustBench(pm, duty[&r - tab], r[1]);
     printf("bench %3.0f%%: rpm %6.0f (table %6.0f)  thrust %5.0f g (%5.0f)  current %4.1f A (%4.1f)\n", r[0] * 100, b.rpm, r[3],
            b.thrustG, r[4], b.amps, r[2]);
     CHECK(std::fabs(b.rpm / r[3] - 1) < 0.06, "rpm");

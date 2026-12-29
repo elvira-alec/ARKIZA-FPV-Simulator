@@ -4,8 +4,8 @@
    "id": "freestyle5",
    "name": "5-inch Freestyle 6S",
    "frame": "source_one_v6",
-   "motor": "f60prov_1950",
-   "prop": "t5147",
+   "motor": "eco2_2207_1700",
+   "prop": "hq5x43x3",
    "battery": "cnhl_1300_6s",
    "esc": "speedybee_f405v4_55a",
    "camera_tilt_deg": 25,
@@ -54,7 +54,7 @@
     },
     {
      "name": "capacitor_wires_screws",
-     "mass_g": 28,
+     "mass_g": 42,
      "pos_mm": [
       -20,
       0,
@@ -64,6 +64,20 @@
       60,
       30,
       12
+     ]
+    },
+    {
+     "name": "straps_pad_buzzer_mounts",
+     "mass_g": 34,
+     "pos_mm": [
+      0,
+      0,
+      30
+     ],
+     "dims_mm": [
+      70,
+      35,
+      10
      ]
     }
    ],

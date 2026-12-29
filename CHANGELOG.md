@@ -2,6 +2,13 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.7
+- Much less power low on the throttle for every quad. They hover at 25 to 30 % now instead of 10 to 16 %, so small stick movements are easier to control.
+- The 5-inch has an everyday motor and the weight of a real build. It climbs about 30 % less in the first second and reaches 152 instead of 177 km/h.
+- The Air75 loses thrust in its ducts and has more drag, and the 3-inch loses some thrust to its own arms.
+- The strong 5-inch motor is still there: Quad, Motor, T-Motor F60 Pro V.
+- Quads you built yourself keep their parts.
+
 ## 1.0.6
 - No arm switch any more. Pull the throttle all the way down, wait for 3, 2, 1, and fly.
 - No more slow turning by itself: during the countdown the game learns where your sticks rest.

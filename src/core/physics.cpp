@@ -7,10 +7,9 @@ static double table(const double (*t)[2], int n, double x) {
   return t[n - 1][1];
 }
 double escDuty(double u) {
-  // The table of the maker starts far above idle. Down there the duty is what was asked for, otherwise an idling
-  // motor would turn faster than its voltage allows.
-  static const double t[][2] = {{0, 0}, {.06, .06}, {.2, .30}, {.4, .49}, {.6, .64}, {.8, .835}, {1, 1}};
-  return table(t, 7, u);
+  // DShot sets the duty of the ESC directly. Test benches of motor makers show more power at low throttle, because their
+  // signal and ESC settings differ. With such a curve a 5-inch hovered at 10 %, real ones need about 20 %.
+  return clampv(u, 0.0, 1.0);
 }
 double openCircuitCell(double soc, double vMax) {
   static const double t[][2] = {{-.05, .5},  {-.02, 2.7}, {0, 3.27},   {.05, 3.61}, {.1, 3.69},  {.2, 3.75},
@@ -121,6 +120,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
     double J = n > 5 ? vp.z / (n * D) : 0, x = J / p.j0, ct = p.ct0 * ctScale(x), cp = p.cp0 * cpScale(x);
     double T = grip * ct * kRho * n * n * D4, Q = std::max(grip, 0.01) * cp * kRho * n * n * D4 * D / (2 * kPi),
            T0 = grip * p.ct0 * kRho * n * n * D4;
+    T *= p.installed;
     // Descending into the wake: strongest near 0.4-1.4 times hover induced velocity, blown clear by sideways air.
     const double R = D / 2;
     double vh = std::sqrt(std::max(T0, 1e-6) / (2 * kRho * A)), xd = -vp.z / vh, lat = std::hypot(vp.x, vp.y) / vh;
