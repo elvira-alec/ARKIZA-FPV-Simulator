@@ -382,6 +382,15 @@ void pallet(Build& b) {
   else
     for (int i = 0; i < 3; i++) b.cone({-.4 + .4 * i, 0, .2}, .19, .19, .75, 7, kOrange, kIron);
 }
+void launchPad(Build& b) {  // the top is at height 0, the legs reach into sloping ground
+  const double h = kPadHalf;
+  b.box({0, 0, -.05}, {2 * h, 2 * h, .1}, kPlank);
+  for (double s : {-1., 1.}) {
+    b.box({0, s * (h + .03), -.07}, {2 * h + .12, .06, .16}, kOrange);
+    b.box({s * (h + .03), 0, -.07}, {.06, 2 * h, .16}, kOrange);
+    for (double t : {-1., 1.}) b.box({s * (h - .1), t * (h - .1), -.8}, {.12, .12, 1.4}, kIron);
+  }
+}
 void beamStack(Build& b) {
   for (int k = 0; k < 3; k++)
     for (int i = 0; i < 4 - k; i++)
@@ -609,6 +618,7 @@ void addBuildings(std::map<std::string, PropFn>& m) {
                                   {"truck", truck},
                                   {"site_cabin", siteCabin},
                                   {"pallet", pallet},
+                                  {"launch_pad", launchPad},
                                   {"beam_stack", beamStack},
                                   {"spoil", spoil},
                                   {"hoarding", hoarding},

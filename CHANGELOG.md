@@ -2,6 +2,13 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.2
+- New landing screen: a short intro, then your quad flies over the chosen map behind the menu
+- A controller is found by itself as soon as it is plugged in; unplugging it pauses the flight
+- Flying with the keyboard is off until you turn it on: Settings, Controls, Keyboard flying
+- Quads start on a small platform
+- Online play needs a server of version 1.0.2
+
 ## 1.0.1
 - Quads fall faster: the propellers idled too fast and body drag was too high
 - WASD and mouse: SPACE is the throttle, E arms

@@ -34,7 +34,7 @@ There is no public download of the server. `tools/package.sh pi` builds `dist/ar
 sudo bash arkiza-server-install.run
 ```
 
-It prints the address and the owner token. Enter both in the game under "Server and name", then choose "Fly online".
+It prints the address and the owner token. Enter both in the game under "Online", then choose "Connect".
 
 - **Updates** come from a private repository. Store a GitHub token that may only read it, once: `sudo arkiza-update --token`. Then `sudo arkiza-update` installs a new version, and `sudo arkiza-update --auto on` does that every night.
 - For play from outside your home, see the section about the server below.
@@ -57,14 +57,15 @@ fpvsim-linux-x86_64/fpvsim
 
 ### First flight
 
-1. Choose "Fly offline".
-2. Press SPACE to arm, then hold W to raise the throttle.
-3. Press M to change the flight mode. Angle mode levels itself and is the easiest start.
+1. Plug in your controller and choose "FLY". Without a controller, first turn on Settings, Controls, "Keyboard flying".
+2. Arm with your arm switch or button, then raise the throttle. The landing screen shows which one it is.
+3. The mode switch, or M on the keyboard, changes the flight mode. Angle mode levels itself and is the easiest start.
 4. Press R for a new quad.
 
 ## Controls
 
-Every function can be changed under "Controls", to keys, sticks, switches or buttons.
+A controller is found as soon as you plug it in. Every function can be changed under "Controls", to keys, sticks, switches or buttons.
+The flying keys below work only while "Keyboard flying" is on and no controller is plugged in.
 
 | Function | Keyboard | Gamepad |
 |---|---|---|
@@ -198,7 +199,7 @@ sudo ./install_server.sh
 
 - The benchmark comes first, because it needs the board idle. It tells you whether the board keeps up at 1 kHz.
 - The installer creates a service, puts the physics on the fastest core and prints the **owner token**.
-- In the client, open "Server and name", enter address, port 7777 and token, then choose "Fly online".
+- In the client, open "Online", enter address, port 7777 and token, then choose "Connect".
 - On the first connection the client shows the server's fingerprint. Compare it with the one in the server log.
 
 Useful commands on the board:

@@ -103,8 +103,10 @@ bool World::raycast(V3 o, V3 d, double far_, double& dist, V3& n, Color3& c) con
   if (gridN_) {  // walk through the grid columns under the ray
     double x = (o.x + gridHalf_) / gridCell_, y = (o.y + gridHalf_) / gridCell_;
     int i = (int)std::floor(x), j = (int)std::floor(y), si = d.x > 0 ? 1 : -1, sj = d.y > 0 ? 1 : -1;
-    double ax = std::fabs(d.x) > 1e-9 ? gridCell_ / std::fabs(d.x) : 1e30, ay = std::fabs(d.y) > 1e-9 ? gridCell_ / std::fabs(d.y) : 1e30;
-    double tx = ax > 1e29 ? 1e30 : (si > 0 ? i + 1 - x : x - i) * ax, ty = ay > 1e29 ? 1e30 : (sj > 0 ? j + 1 - y : y - j) * ay, t = 0;
+    double ax = std::fabs(d.x) > 1e-9 ? gridCell_ / std::fabs(d.x) : 1e30,
+           ay = std::fabs(d.y) > 1e-9 ? gridCell_ / std::fabs(d.y) : 1e30;
+    double tx = ax > 1e29 ? 1e30 : (si > 0 ? i + 1 - x : x - i) * ax, ty = ay > 1e29 ? 1e30 : (sj > 0 ? j + 1 - y : y - j) * ay,
+           t = 0;
     while (i >= 0 && j >= 0 && i < gridN_ && j < gridN_ && t < best) {
       size_t k0 = size_t(j) * gridN_ + i;
       for (uint32_t k = cellStart_[k0]; k < cellStart_[k0 + 1]; k++) {
@@ -370,7 +372,19 @@ World World::load(const std::string& path) {
       lines.push_back({points(e), e["width"], e.value("depth", 0.0), e["type"] == "river"});
     buildTerrain(w, j["terrain"], lines);
     w.spawn = {j["spawn"][0], j["spawn"][1], 0};
-    w.spawn.z = w.ground(w.spawn.x, w.spawn.y);
+    {  // a small platform to start from, above the highest ground it covers
+      const double ca = std::cos(w.spawnYaw), sa = std::sin(w.spawnYaw);
+      double top = std::max(w.ground(w.spawn.x, w.spawn.y), w.waterZ);
+      for (double a : {-kPadHalf, 0.0, kPadHalf})
+        for (double b : {-kPadHalf, 0.0, kPadHalf})
+          top = std::max(top, w.ground(w.spawn.x + a * ca - b * sa, w.spawn.y + a * sa + b * ca));
+      w.spawn.z = top + 0.35;
+      PropDef pad;
+      pad.type = "launch_pad";
+      pad.pos = w.spawn;
+      pad.yaw = w.spawnYaw;
+      addProp(w, pad);
+    }
 
     struct Keep {
       double x, y, r;

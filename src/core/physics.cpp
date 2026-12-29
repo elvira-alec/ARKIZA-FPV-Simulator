@@ -59,7 +59,9 @@ void resetQuad(QuadState& s, const QuadParams& p, const World& w, int slot) {
   int row = slot / 4, colm = slot % 4;
   s.pos = w.spawn + V3{-std::sin(a), std::cos(a), 0} * (1.2 * (colm - 1.5) * (slot ? 1 : 0)) -
           V3{std::cos(a), std::sin(a), 0} * (1.5 * row);
-  s.pos.z = w.ground(s.pos.x, s.pos.y) + 0.03 + p.com.z;
+  // The first three stand on the platform, everybody else on the ground around it.
+  const bool onPad = !w.solids.empty() && slot < 3;
+  s.pos.z = (onPad ? w.spawn.z : w.ground(s.pos.x, s.pos.y)) + 0.03 + p.com.z;
   s.q = Quat::axis({0, 0, 1}, a);
   s.vbat = openCircuitCell(1, p.vCellMax) * p.cells;
 }

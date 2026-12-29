@@ -28,8 +28,8 @@ install -m 644 "$here/fpvsim-server.service" /etc/systemd/system/
 systemctl daemon-reload; systemctl enable --now fpvsim-server
 for _ in $(seq 20); do [ -s /var/lib/fpvsim/owner.token ] && break; sleep 0.5; done
 systemctl --no-pager --lines 5 status fpvsim-server || true
-echo; echo "Owner token (enter it in the client under \"Server and name\", never share it):"
+echo; echo "Owner token (enter it in the client under \"Online\", never share it):"
 cat /var/lib/fpvsim/owner.token
-echo; echo "In the game choose \"Server and name\" and enter this address: $(hostname -I 2>/dev/null | awk '{print $1}')  port 7777"
+echo; echo "In the game choose \"Online\" and enter this address: $(hostname -I 2>/dev/null | awk '{print $1}')  port 7777"
 echo; echo "Update later with:  sudo arkiza-update      every night by itself:  sudo arkiza-update --auto on"
 echo; echo "Only port 7777 (TCP and UDP) has to be reachable. Never forward SSH."

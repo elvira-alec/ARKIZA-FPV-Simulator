@@ -98,6 +98,7 @@ struct PropDef {
   uint32_t seed = 1;
   int variant = 0;
 };
+constexpr double kPadHalf = 0.9;  // half the width of the platform where the quads start
 void addProp(World&, const PropDef&);  // throws on an unknown type
 double hash01(uint32_t a, uint32_t b, uint32_t c);
 }  // namespace fpv
