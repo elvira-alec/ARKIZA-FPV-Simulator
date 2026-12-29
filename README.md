@@ -34,7 +34,7 @@ There is no public download of the server. `tools/package.sh pi` builds `dist/ar
 sudo bash arkiza-server-install.run
 ```
 
-It prints the address and the owner token. Enter both in the game under "Online", then choose "Show lobbies".
+It prints the address and the owner token. Enter both in the game under "Online", then choose "Connect". The game keeps the server in its list; "Remove" takes it off.
 
 - **Updates** come from a private repository. Store a GitHub token that may only read it, once: `sudo arkiza-update --token`. Then `sudo arkiza-update` installs a new version, and `sudo arkiza-update --auto on` does that every night. Pilots who are online get a message a few seconds before, and their game connects again by itself.
 - For play from outside your home, see the section about the server below.
@@ -70,7 +70,7 @@ fpvsim-linux-x86_64/fpvsim
 - **Start this lobby** opens your own on the map you chose. Others see it in their list. Only you can move it to another map.
 - **Drones collide** decides whether pilots in a lobby you open can hit each other. You can change it later from the same menu. The main lobby follows `"collisions"` in `server.json`. After a reset you pass through others until you are clear of them.
 - Change the lobby in flight with Esc, Lobbies.
-- Every pilot has a colour, on the quad, on the faint trail behind it and on the leaderboard. The leaderboard is only there while you fly a track, for that track, together with the three fastest pilots of today, this week and all time (kept by the server in `records.json`, by pilot name, for all drones together; days change at midnight on the server). **Tab** makes the leaderboard small or large. Trails, names and leaderboard can be turned off under Settings, Online, More options.
+- Every pilot has a colour, on the quad, on the faint trail behind it and on the leaderboard. A small list on the right always shows everybody in your lobby. While you fly a track it also shows their best laps there, and on the left the three fastest pilots of today, this week and all time (kept by the server in `records.json`, by pilot name, for all drones together; days change at midnight on the server). Trails, names and the list can be turned off under Settings, Online, More options.
 
 ## Controls
 
@@ -214,7 +214,7 @@ sudo ./install_server.sh
 
 - The benchmark comes first, because it needs the board idle. It tells you whether the board keeps up at 1 kHz.
 - The installer creates a service, puts the physics on the fastest core and prints the **owner token**.
-- In the client, open "Online", enter address, port 7777 and token, then choose "Show lobbies".
+- In the client, open "Online", enter address and token, then choose "Connect" (for another port than 7777 write it behind the address, `host:port`).
 - On the first connection the client shows the server's fingerprint. Compare it with the one in the server log.
 
 Useful commands on the board:

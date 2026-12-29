@@ -3,6 +3,9 @@
 The newest part is shown in the game when it offers the update. One short line for each change.
 
 ## 1.0.16
+- Online now first asks where to: your saved servers, each with a Remove button, or a new one.
+- New setting under Graphics: FPS on screen. It is off at first.
+- Online: the list of pilots on the right is always there and much smaller. It shows everybody in your lobby, and their best laps while you fly a track.
 - Online: the clock settles faster after a pause of the game, without a jump of the picture.
 - A drone whose input does not reach the server in a usable form is now always switched off after a second.
 

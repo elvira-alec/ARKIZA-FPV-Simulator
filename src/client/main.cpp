@@ -58,6 +58,17 @@ static std::string findData() {
 struct Settings : fpv::Look {
   std::string path, host, token, name = "pilot", mode = "auto", quad = "freestyle5", map = "race", fc = "auto";
   int port = 7777, radioMs = 0;
+  struct Saved {
+    std::string host, token;
+    int port = 7777;
+  };
+  std::vector<Saved> servers;  // those that let the pilot in before
+  void remember() {            // the server just used
+    for (auto& v : servers)
+      if (v.host == host && v.port == port) return void(v.token = token);
+    if (servers.size() >= 5) servers.erase(servers.begin());
+    servers.push_back({host, token, port});
+  }
   std::map<std::string, fpv::QuadConfig> builds;       // custom quads by name
   std::map<std::string, std::array<int, 4>> paintFor;  // colours of each quad
   std::map<std::string, int> tiltFor;                  // camera tilt the pilot chose for each quad
@@ -113,7 +124,7 @@ struct Settings : fpv::Look {
   fpv::Rules rules;
   int simSpeed = 100, autoReset = 0;
   bool collide = true;        // in a lobby that we open
-  int board = 2, trails = 2;  // online: leaderboard off, small, open; trails off, short, long
+  int board = 2, trails = 2;  // online: list of the pilots off, on (1 or 2); trails off, short, long
   bool tags = true;
   template <class F>
   void prefs(F f) {  // one list for loading and saving
@@ -155,6 +166,11 @@ struct Settings : fpv::Look {
       port = j.value("port", 7777);
       radioMs = fpv::clampv(j.value("radio_latency_ms", 0), 0, 200);
       token = j.value("token", "");
+      if (j.contains("servers")) {
+        for (auto& v : j["servers"])
+          if (servers.size() < 5) servers.push_back({v.value("host", ""), v.value("token", ""), v.value("port", 7777)});
+      } else if (!host.empty() && !token.empty())
+        remember();  // from a version that knew only one
       name = j.value("name", name);
       mode = j.value("mode", mode);
       quad = j.value("quad", quad);
@@ -225,6 +241,8 @@ struct Settings : fpv::Look {
               {"pins", pins},
               {"offline_rules", fpv::rulesToJson(rules)},
               {"bindings", binds}};
+    j["servers"] = json::array();
+    for (auto& v : servers) j["servers"].push_back({{"host", v.host}, {"token", v.token}, {"port", v.port}});
     prefs([&](const char* k, auto& v) { j["settings"][k] = v; });
     for (auto& [k, l] : laps) {
       std::vector<int> tr;
@@ -672,7 +690,7 @@ struct App {
   }
   void startOnline(bool quick) {
     if (kWeb || st.host.empty() || st.token.empty()) {
-      if (!kWeb) go(Screen::Server), sel = 1;
+      if (!kWeb) go(Screen::Server), sel = 0;
       return say(kWeb ? "The browser version flies offline only. Install the game to fly online."
                       : "Enter the server address and your access token first.");
     }
@@ -693,7 +711,7 @@ struct App {
           trustKey = key;
           trustFp = seen;
           return say("New server. Compare its fingerprint with the output of fpv_server --fingerprint: " + seen +
-                     ". If it matches, choose Show lobbies again to trust it. Your token was not sent.");
+                     ". If it matches, connect once more to trust it. Your token was not sent.");
         }
         st.pins[key] = seen;
         st.save();
@@ -701,6 +719,8 @@ struct App {
         n->connect(st.host, st.port, st.token, seen, seen);
       }
 
+      st.remember(), st.save();
+      newHost.clear(), newToken.clear();
       bool cr = n->info["modes"]["client_render"], hr = n->info["modes"]["host_render"], host = st.mode == "host";
       if (st.mode == "auto") {
         auto p = n->probe();
@@ -722,6 +742,8 @@ struct App {
       loungeT = 0;
     } catch (std::exception& e) {
       if (scr == Screen::Menu) go(Screen::Server);
+      if (strstr(e.what(), "does not know this token") && newHost.empty())  // only the new token is missing
+        newHost = st.host + (st.port == 7777 ? "" : ":" + std::to_string(st.port));
       say(e.what());
     }
   }
@@ -984,7 +1006,12 @@ struct App {
   void drawRecords() {  // the three fastest pilots of today, this week and all time on this track
     const fpv::Records* r = net->records();
     if (!r || r->all.empty()) return;
-    const float s = u() * 0.7f, w = s * 21, x = s * 1.5f, line = s * 1.5f;
+    const float s = std::max(8.f, u() * 0.66f), x = u() * 0.6f, line = s * 1.45f;
+    float w = 0;
+    for (auto* l : {&r->day, &r->week, &r->all})
+      for (auto& [name, ms] : *l)
+        w = std::max(w, fpv::textWidth("1 " + name.substr(0, 9), s) + fpv::textWidth(lapText(ms), s) + s * 2.2f);
+    w = std::max(w, fpv::textWidth("THIS WEEK", s) + s * 1.2f);
     float y = H * 0.20f;
     const std::pair<const char*, const std::vector<std::pair<std::string, uint32_t>>*> lists[] = {
         {"TODAY", &r->day}, {"THIS WEEK", &r->week}, {"ALL TIME", &r->all}};
@@ -1005,48 +1032,36 @@ struct App {
       }
     }
   }
+  // Everybody in the lobby, always there and only as wide as the names. On a track the best laps on it stand beside them.
   void drawBoard() {
     if (!st.board) return;
-    if (freeTab() && scr == Screen::Fly && IsKeyPressed(KEY_TAB)) st.board = 3 - st.board, st.save();
-    if (!trial.racing()) return;  // only for the track being flown, gone once the pilot leaves it
-    const auto v = net->scores();
+    auto v = net->scores();
     if (v.empty()) return;
-    drawRecords();
-    const float s = u() * 0.8f, w = s * 25, x = W - w - s * 1.5f;
-    float y = H * 0.20f;
-    const bool open = st.board == 2;
-    size_t me = 0;
-    for (size_t i = 0; i < v.size(); i++)
-      if (v[i].me) me = i;
-    const auto& all = net->world.tracks;
-    const int on = net->boardTrack();
-    const std::string track = open && on >= 0 && on < (int)all.size() ? all[on].name : "";
-    const float h = s * (open ? (track.empty() ? 2.6f : 4.2f) + 1.6f * v.size() : 2.2f);
-    fpv::drawRect(x, y, w, h, {10, 16, 22}, 0.55f);
-    auto right = [&](float x1, float yy, const std::string& t, fpv::Color3 c) {
-      fpv::drawText(x1 - fpv::textWidth(t, s), yy, s, t, c, false);
-    };
-    y += s * 0.6f;
-    const std::string key = freeTab() ? (open ? "TAB -" : "TAB +") : "";
-    if (!open) {
-      fpv::drawRect(x + s * 0.6f, y, s * 0.5f, s, pilotColour(v[me].colour));
-      fpv::drawText(x + s * 1.7f, y, s,
-                    v[me].best ? TextFormat("%d of %d  ", (int)me + 1, (int)v.size()) + lapText(v[me].best)
-                               : TextFormat("%d here, no lap", (int)v.size()),
-                    {240, 244, 246}, false);
-      right(x + w - s * 0.6f, y, key, {120, 136, 146});
-      return;
+    const bool race = trial.racing();
+    if (race)
+      drawRecords();
+    else
+      std::sort(v.begin(), v.end(), [](const fpv::Score& a, const fpv::Score& b) { return a.id < b.id; });
+    const float s = std::max(8.f, u() * 0.66f), line = s * 1.45f, pad = s * 0.5f, bar = s * 0.9f;
+    float names = 0, times = 0;
+    for (auto& p : v) {
+      names = std::max(names, fpv::textWidth(p.name.substr(0, 14), s));
+      if (race) times = std::max(times, fpv::textWidth(p.best ? lapText(p.best) : "-", s));
     }
-    fpv::drawText(x + s * 0.6f, y, s, net->lobby.name.substr(0, 16), {160, 205, 225}, false);
-    right(x + w - s * 0.6f, y, key, {120, 136, 146});
-    if (!track.empty()) fpv::drawText(x + s * 0.6f, y += s * 1.6f, s, track.substr(0, 22), {150, 166, 176}, false);
-    y += s * 1.8f;
-    for (size_t i = 0; i < v.size(); i++, y += s * 1.6f) {
-      const fpv::Color3 c = v[i].me ? fpv::Color3{255, 255, 255} : fpv::Color3{205, 214, 220};
-      if (v[i].me) fpv::drawRect(x, y - s * 0.3f, w, s * 1.6f, {255, 255, 255}, 0.10f);
-      fpv::drawRect(x + s * 0.6f, y, s * 0.5f, s, pilotColour(v[i].colour));
-      fpv::drawText(x + s * 1.7f, y, s, v[i].name.substr(0, 12), c, false);
-      right(x + w - s * 0.6f, y, v[i].best ? lapText(v[i].best) : "-", c);
+    const float w = pad * 2 + bar + names + (race ? s + times : 0), x = W - w - u() * 0.6f;
+    float y = H * 0.20f;
+    fpv::drawRect(x, y, w, pad * 2 + line * v.size() - (line - s), {10, 16, 22}, 0.5f);
+    y += pad;
+    for (auto& p : v) {
+      const fpv::Color3 c = p.me ? fpv::Color3{255, 255, 255} : fpv::Color3{205, 214, 220};
+      if (p.me) fpv::drawRect(x, y - (line - s) / 2, w, line, {255, 255, 255}, 0.12f);
+      fpv::drawRect(x + pad, y, s * 0.4f, s, pilotColour(p.colour));
+      fpv::drawText(x + pad + bar, y, s, p.name.substr(0, 14), c, false);
+      if (race) {
+        const std::string t = p.best ? lapText(p.best) : "-";
+        fpv::drawText(x + w - pad - fpv::textWidth(t, s), y, s, t, c, false);
+      }
+      y += line;
     }
   }
   // ---- widgets ----
@@ -1415,8 +1430,7 @@ struct App {
       landFresh = true;
     }
     const bool onQuad = sel == i - 1;
-    if (!kWeb && item(i++, y += d, "Online", st.host.empty() || st.token.empty() ? "" : st.host, false) == 2)
-      return st.host.empty() || st.token.empty() ? go(Screen::Server) : startOnline(false);
+    if (!kWeb && item(i++, y += d, "Online", "", false) == 2) return go(Screen::Server);
     if (item(i++, y += d, "Settings", "", false) == 2) return go(Screen::Settings);
     if (!kWeb && item(i++, y += d, "Quit", "", false) == 2) quit = true;
     nav(i);
@@ -2471,7 +2485,8 @@ struct App {
         {"View distance", pct(st.range), own([&](int r) { st.range = next<int>({40, 60, 80, 100}, st.range, r); }), "", true},
         {"Edge smoothing", onoff(st.msaa), own([&](int) { st.msaa = !st.msaa; }),
          "Takes effect the next time the program starts.", true},
-        {"Show frame rate", onoff(st.showFps), [&](int) { st.showFps = !st.showFps; }, "", true}};
+        {"FPS on screen", onoff(st.showFps), [&](int) { st.showFps = !st.showFps; },
+         "Pictures per second, top right while you fly."}};
     if (st.enhanced()) {
       o.push_back({"Light and shadow", "...", [&](int) { go(Screen::Light); },
                    "Shadows, global illumination, occlusion, light shafts.", true});
@@ -2938,7 +2953,9 @@ struct App {
     fpv::drawRect(px, top, pw, h, button ? fpv::Color3{224, 123, 40} : fpv::Color3{44, 58, 68});
     fpv::drawText(px + (pw - fpv::textWidth("Paste", s)) / 2, y, s, "Paste", {240, 244, 246}, false);
   }
-  double typed = 0;
+  double typed = 0, dropT = 0;
+  int dropRow = -1;  // server whose Remove was clicked once
+  std::string newHost, newToken;
   double backUntil = 0, backNext = 0;  // the server is being updated: try again until then
   void lost() {
     const bool update = net->updating;
@@ -2973,16 +2990,21 @@ struct App {
     float s = u(), y = s * 8, d = s * 2.6f;
     int i = 0;
     title("ONLINE");
-    std::string port = st.port ? std::to_string(st.port) : "";
     std::map<int, int> boxes;  // row, id
     const int had = sel;
     int go1 = 0;
+    auto join = [&] {
+      st.host = newHost, st.token = newToken, st.port = 7777;
+      sel = (int)st.servers.size() + 2;  // on Connect, to try again with Enter
+      startOnline(false);
+    };
+    const bool ready = !newHost.empty() && !newToken.empty();
     if (editField >= kBoxes) {  // what leads out of a box
-      const bool esc = menuKey(KEY_ESCAPE), enter = menuKey(KEY_ENTER);
+      const bool esc = menuKey(KEY_ESCAPE), enter = menuKey(KEY_ENTER), named = editField == kBoxes;
       if (IsKeyPressed(KEY_TAB)) go1 = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) ? -1 : 1;
       if (esc || go1 || menuKey(KEY_UP) || menuKey(KEY_DOWN) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || enter)
         editField = -1, st.save();
-      if (enter && !st.host.empty() && !st.token.empty()) return startOnline(false);
+      if (enter && ready && !named) return join();
       if (enter) go1 = 1;
       if (esc) return;
     }
@@ -2991,13 +3013,48 @@ struct App {
       box(i++, id, y, l, v, mx, hint);
       y += d;
     };
-    const bool ready = !st.host.empty() && !st.token.empty();
-    if (row(i++, y, "Show lobbies", ready ? "" : "needs an address and a token", false, ready) == 2) return startOnline(false);
-    y += d;
-    f("Pilot name", 0, st.name, 20, "what others see");
-    f("Server address", 1, st.host, 200, "for example 100.101.102.103");
-    f("Access token", 2, st.token, 100, "from the person who runs the server");
-    if (row(i++, y, expand ? "Fewer options" : "More options", expand ? "" : "6 more", false) == 2) expand = !expand;
+    auto head = [&](const char* t) { fpv::drawText(s * 4, y, s, t, {224, 123, 40}, false), y += s * 2.2f; };
+    if (!expand) {
+      if (!st.servers.empty()) head("YOUR SERVERS");
+      for (size_t k = 0; k < st.servers.size(); k++) {
+        const auto v = st.servers[k];
+        const float px = s * 64.8f, pw = s * 10.6f;
+        const Vector2 m = GetMousePosition();
+        const bool over = m.x >= px && m.x < px + pw && m.y >= y - s * 0.6f && m.y < y + s * 1.6f;
+        const bool click = over && editField < 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+        const bool del = click || (sel == i && editField < 0 && IsKeyPressed(KEY_DELETE));
+        if (dropRow == (int)k && GetTime() > dropT) dropRow = -1;
+        const bool sure = dropRow == (int)k;
+        const int hit = row(i++, y, v.host + (v.port == 7777 ? "" : ":" + std::to_string(v.port)), "", false);
+        fpv::drawRect(px, y - s * 0.6f, pw, s * 2.2f,
+                      sure   ? fpv::Color3{190, 60, 45}
+                      : over ? fpv::Color3{224, 123, 40}
+                             : fpv::Color3{60, 76, 88});
+        const char* word = sure ? "Sure?" : "Remove";
+        fpv::drawText(px + (pw - fpv::textWidth(word, s)) / 2, y, s, word, {240, 244, 246}, false);
+        if (del && !sure)
+          dropRow = (int)k, dropT = GetTime() + 4;
+        else if (del) {
+          st.pins.erase(v.host + ":" + std::to_string(v.port));
+          if (st.host == v.host && st.port == v.port) st.host.clear(), st.token.clear();
+          st.servers.erase(st.servers.begin() + k);
+          dropRow = -1, msg.clear(), st.save();
+          return;
+        } else if (hit == 2 && !over) {
+          st.host = v.host, st.token = v.token, st.port = v.port;
+          return startOnline(false);
+        }
+        y += d;
+      }
+      y += st.servers.empty() ? 0 : s * 0.8f;
+      head("NEW SERVER");
+      f("Server address", 1, newHost, 200, "for example 100.101.102.103");
+      f("Access token", 2, newToken, 100, "from the person who runs the server");
+      if (row(i++, y, "Connect", ready ? "" : "needs an address and a token", false, ready) == 2) return join();
+      y += d + s * 0.8f;
+      f("Pilot name", 0, st.name, 20, "what others see");
+    }
+    if (row(i++, y, expand ? "Fewer options" : "More options", "", false) == 2) return void((expand = !expand, sel = 0));
     y += d;
     if (expand) {
       d = s * 2.2f;
@@ -3005,23 +3062,14 @@ struct App {
         if (int r = row(i++, y, n, v, true)) change(r), st.clampAll(), st.save();
         y += d;
       };
-      turn("Leaderboard", std::vector<const char*>{"off", "small", "open"}[st.board],
-           [&](int r) { st.board = (st.board + r + 3) % 3; });
+      turn("Pilots and lap times", onoff(st.board), [&](int) { st.board = st.board ? 0 : 2; });
       turn("Trails behind pilots", std::vector<const char*>{"off", "short", "long"}[st.trails],
            [&](int r) { st.trails = (st.trails + r + 3) % 3; });
       turn("Names above quads", onoff(st.tags), [&](int) { st.tags = !st.tags; });
-      f("Port", 3, port, 5, "7777");
-      const int p = atoi(port.c_str());
-      if (p >= 0 && p < 65536) st.port = p;  // 0: empty while typing
       static const std::map<std::string, std::string> modes{
           {"auto", "automatic"}, {"client", "this computer"}, {"host", "the server, in the browser"}};
       turn("Picture is drawn by", modes.count(st.mode) ? modes.at(st.mode) : st.mode,
            [&](int r) { st.mode = cycle(modes, st.mode, r); });
-      const std::string key = st.host + ":" + std::to_string(st.port);
-      const bool pin = st.pins.count(key);
-      if (row(i++, y, "Forget server identity", pin ? st.pins[key].substr(0, 24) + "..." : "none stored", false, pin) == 2)
-        st.pins.erase(key);
-      y += d;
     }
     if (row(i++, y, "Back", "", false) == 2) return back();
     if (go1)
@@ -3031,7 +3079,8 @@ struct App {
     if (scr == Screen::Server && sel != had && editField < 0 && boxes.count(sel) &&
         (go1 || menuKey(KEY_UP) || menuKey(KEY_DOWN)))  // not when the mouse only passes over it
       editField = kBoxes + boxes[sel], typed = GetTime();
-    footer("Click a box and type or paste. Ctrl+Z takes it back.");
+    footer(st.servers.empty() ? "Click a box and type or paste. Ctrl+Z takes it back."
+                              : "Click a server to fly there, or enter a new one below.");
   }
   void sounds(const fpv::QuadState& s, const fpv::QuadParams& p, bool armed, const fpv::LapState& l, bool paused, bool noGates) {
     auto& y = fpv::gSynth;
@@ -3438,7 +3487,11 @@ struct App {
             fpv::drawRect(0, (H + vh) / 2.f, (float)W, (H - vh) / 2.f + 1, {0, 0, 0});
     }
     if (!paused) autoGfx(dt);
-    if (st.showFps) fpv::drawText(W - u() * 9, H - u() * 1.6f, u(), TextFormat("%.0f FPS", fps), {220, 226, 230});
+    if (st.showFps) {
+      const std::string t = TextFormat("%.0f FPS", fps);
+      const float z = std::max(8.f, u() * 0.8f);
+      fpv::drawText(W - fpv::textWidth(t, z) - u() * 0.6f, H * 0.2f - z * 1.6f, z, t, {220, 226, 230});
+    }
     if (net && !net->lastError.empty() && !net->updating && (errT += dt) > 6) net->lastError.clear(), errT = 0;
     if (net && !net->lastError.empty()) fpv::drawText(u() * 4, H * 0.3f, u(), net->lastError, {255, 150, 120});
     if (toastT > 0 && !paused) fpv::drawText((W - fpv::textWidth(toast, u())) / 2, H * 0.30f, u(), toast, {255, 224, 120});
