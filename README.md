@@ -11,28 +11,37 @@ Not yet tested: a real Windows PC (only Wine), a real radio, a real GPU, sound o
 
 ## Quick start
 
-`tools/package.sh` writes the packages to `dist/`.
+Get the game from the [newest release](https://github.com/elvira-alec/ARKIZA-FPV-Simulator/releases/latest).
 
 ### Windows: the simulator
 
 Double-click `ARKIZA-Flight-Sim-Setup.exe`. It needs no administrator rights, adds Start menu and desktop shortcuts, and works without any server.
 
 - The program is not signed, so Windows may warn: choose "More info", then "Run anyway".
-- Without installing: unpack `ARKIZA-Flight-Sim-Portable.zip` completely and start `ARKIZA Flight Sim.exe`.
+- **Updates:** the game looks for a new version when it starts and offers it. Settings, Updates: ask first, install by themselves, or off.
+- Without installing (this one does not update itself): unpack `ARKIZA-Flight-Sim-Portable.zip` completely and start `ARKIZA Flight Sim.exe`.
 - To remove it, use Windows Settings, Apps. Your settings and lap times stay.
+
+### In the browser
+
+`tools/build_web.sh` makes `dist/arkiza-web.html`, one file with the whole simulator: offline only, low graphics, keyboard and mouse only. It needs the Emscripten SDK.
 
 ### Orange Pi: the server
 
-Copy `arkiza-server-install.run` to the board and run one command. Run the same command with a newer file to update.
+There is no public download of the server. `tools/package.sh pi` builds `dist/arkiza-server-install.run`. Copy it to the board and run:
 
 ```bash
 sudo bash arkiza-server-install.run
 ```
 
 It prints the address and the owner token. Enter both in the game under "Server and name", then choose "Fly online".
-For play from outside your home, see the section about the server below.
+
+- **Updates** come from a private repository. Store a GitHub token that may only read it, once: `sudo arkiza-update --token`. Then `sudo arkiza-update` installs a new version, and `sudo arkiza-update --auto on` does that every night.
+- For play from outside your home, see the section about the server below.
 
 ### Linux desktop (optional)
+
+Build it with `tools/package.sh linux`, then:
 
 ```bash
 tar xzf fpvsim-linux-x86_64.tar.gz
@@ -71,6 +80,7 @@ Every function can be changed under "Controls", to keys, sticks, switches or but
 | Full screen | F11 | |
 | Camera tilt | Page Up/Down, or Up/Down arrows while a controller flies | |
 
+- **WASD and mouse:** Settings, Controls, "Keyboard flying". WASD tilts like the right stick, moving the mouse left and right turns, the left button is the throttle, the right button cuts it. Let go of the left button and the quad sinks slowly.
 - **Camera tilt** is saved for each quad.
 - **Reset** can be put on a switch or button. "Arm again after reset" (Settings, Flight and damage) puts you back in the air at once.
 

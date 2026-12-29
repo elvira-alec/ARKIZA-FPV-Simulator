@@ -1,3 +1,6 @@
+# Builds and tests everything. A higher number in VERSION on the main branch becomes a release of the Windows game.
+# The server for the board is built and tested here too, but never uploaded: anybody can download what a public
+# repository uploads.
 name: build
 on: [push, pull_request]
 permissions:
@@ -14,41 +17,46 @@ jobs:
           build/pkg-linux/test_net
           build/pkg-linux/test_input
           tests/net_test.sh build/pkg-linux "$PWD/build/sitl-x86_64/betaflight_sitl"
+      - run: mkdir tests-win && cp build/win/test_*.exe tests-win/
       - uses: actions/upload-artifact@v4
-        with: { name: packages, path: dist }
-  macos:
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v4
-      - run: cmake -S . -B build/mac && cmake --build build/mac -j4
-      - run: build/mac/test_core data && build/mac/test_damage data && build/mac/test_net && build/mac/test_input
-      - run: |
-          mkdir -p dist/fpvsim-macos-arm64
-          cp build/mac/fpv_client build/mac/fpv_server LICENSE dist/fpvsim-macos-arm64/
-          cp -r data web dist/fpvsim-macos-arm64/
-          tar -C dist -czf fpvsim-macos-arm64.tar.gz fpvsim-macos-arm64
+        with:
+          name: windows
+          retention-days: 5
+          path: |
+            dist/ARKIZA-Flight-Sim-Setup.exe
+            dist/ARKIZA-Flight-Sim-Portable.zip
+            dist/update.json
       - uses: actions/upload-artifact@v4
-        with: { name: macos, path: fpvsim-macos-arm64.tar.gz }
+        with: { name: windows-tests, path: tests-win, retention-days: 1 }
   windows:
     runs-on: windows-2022
     needs: linux
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: packages, path: dist }
-      - shell: pwsh
-        run: Expand-Archive dist/ARKIZA-Flight-Sim-Portable.zip out
+        with: { name: windows, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: windows-tests, path: t }
       - shell: bash
-        run: cd out/ARKIZA-Flight-Sim-Portable && ./fpv_server.exe --bench 1 --bench-seconds 5
-      - name: Install, check, uninstall
+        run: t/test_core.exe data | tail -3 && t/test_damage.exe data | tail -3 && t/test_net.exe | tail -3 && t/test_input.exe | tail -3
+      - name: Install, update, uninstall
         shell: pwsh
-        run: |
-          $d = "$env:LOCALAPPDATA\Programs\ARKIZA Flight Sim"
-          $p = Start-Process dist/ARKIZA-Flight-Sim-Setup.exe -ArgumentList '/S' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "setup returned $($p.ExitCode)" }
-          foreach ($f in "$d\ARKIZA Flight Sim.exe", "$d\data\quads.json", "$([Environment]::GetFolderPath('Desktop'))\ARKIZA Flight Sim.lnk") {
-            if (-not (Test-Path $f)) { throw "missing: $f" } }
-          $g = Start-Process "$d\ARKIZA Flight Sim.exe" -ArgumentList '--help' -Wait -PassThru
-          if ($g.ExitCode -ne 0) { throw "game returned $($g.ExitCode)" }
-          Start-Process "$d\uninstall.exe" -ArgumentList '/S' -Wait
-          for ($i = 0; $i -lt 20 -and (Test-Path "$d\ARKIZA Flight Sim.exe"); $i++) { Start-Sleep 1 }
-          if (Test-Path "$d\ARKIZA Flight Sim.exe") { throw "still installed" }
+        run: tests/installer_test.ps1
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: dist }
+      - run: |
+          v=v$(head -1 VERSION)
+          if gh release view "$v" >/dev/null 2>&1; then echo "$v is already released"; exit 0; fi
+          python3 tools/update_info.py --notes >notes.md
+          gh release create "$v" --target "$GITHUB_SHA" --title "ARKIZA Flight Sim ${v#v}" --notes-file notes.md \
+            dist/ARKIZA-Flight-Sim-Setup.exe dist/ARKIZA-Flight-Sim-Portable.zip dist/update.json

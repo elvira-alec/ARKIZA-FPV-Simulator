@@ -144,7 +144,7 @@ void RoutePlanner::start(const World& w, std::vector<Gate> g, double r) {
   if (g_.empty()) return;
   if (!w_ || w_->uid != w.uid) w_ = std::make_shared<World>(w);
   legs_.resize(g_.size() + 1);
-  t_ = std::thread([this] {
+  auto all = [this] {
     const size_t n = g_.size();
     for (size_t k = 0; k <= n && !stop_; k++) {
       size_t i = k ? k % n : 0, slot = k ? i : n;  // first the way to the start line, then lap order
@@ -155,9 +155,17 @@ void RoutePlanner::start(const World& w, std::vector<Gate> g, double r) {
       std::lock_guard<std::mutex> l(mu_);
       legs_[slot] = p;
     }
-  });
+  };
+#ifdef __EMSCRIPTEN__
+  all();  // no threads there; it takes well under a second
+#else
+  t_ = std::thread(all);
+#endif
 }
 void RoutePlanner::detour(V3 from, int gate) {
+#ifdef __EMSCRIPTEN__
+  return;
+#endif
   if (detouring_ || gate < 0 || gate >= (int)g_.size()) return;
   if (d_.joinable()) d_.join();
   detouring_ = true;

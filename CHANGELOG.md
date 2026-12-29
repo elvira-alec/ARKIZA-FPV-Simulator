@@ -1,0 +1,11 @@
+# Changes
+
+The newest part is shown in the game when it offers the update. One short line for each change.
+
+## 1.0.0
+- First public release
+- The game updates itself: ask first, automatic or off
+- New control style: WASD and mouse (Settings, Controls)
+- Laps start at the start gate and end when you fly away
+- T turns the track on and off
+- Graphics presets from low to ultra

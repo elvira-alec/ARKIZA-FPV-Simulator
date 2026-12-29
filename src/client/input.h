@@ -51,22 +51,32 @@ class Calibrator {
   std::vector<float> sum_, lo_, hi_;
   int n_ = 0;
 };
+// WASD is the right stick, the mouse turns, its left button is the throttle.
+struct MouseFly {
+  bool on = false, up = false, cut = false;
+  float dx = 0;           // points moved to the right since the last read
+  float degrees = 0.12f;  // turn for one point
+  float hover = 0.2f;     // throttle that holds this quad in the air
+  const Rates* rates = nullptr;
+};
+Bindings mouseBindings(Bindings);  // the same bindings with WASD on roll and pitch
 class Pilot {
  public:
-  RcInput read(const Bindings&, const PadState&, double dt);
+  RcInput read(const Bindings&, const PadState&, double dt, const MouseFly& = {});
   bool reset = false, viewPressed = false, markPressed = false, menuPressed = false,
-       trackPressed = false;  // true for one read per press
-  bool camKeys = false;       // up and down arrows tilt the camera, so they do not fly
-  bool keepArm = false;       // a reset leaves the arm switch alone
+       trackPressed = false;   // true for one read per press
+  bool camKeys = false;        // up and down arrows tilt the camera, so they do not fly
+  bool keepArm = false;        // a reset leaves the arm switch alone
+  void level() { mode_ = 1; }  // start in angle mode
   void disarm() {
     arm_ = false;
-    thr_ = 0;
+    thr_ = mouseThr_ = turn_ = 0;
   }
 
  private:
   bool arm_ = false;
   int mode_ = 0;
-  float thr_ = 0;
+  float thr_ = 0, mouseThr_ = 0, turn_ = 0;
   bool pArm_ = false, pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false;
   float key_[4] = {};
 };

@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
         RcInput r;
         r.arm = 1;
         r.mode = 1;
-        r.throttle = thr = clampv(thr + (0.0002 * (0 - c.s.vel.z)) * 0.05, 0.0, 1.0);
+        r.throttle = thr = clampv(thr + 0.0004 * clampv(-c.s.vel.z, -1.0, 1.0), 0.0, 1.0);
         r.throttle = clampv(thr - 0.12 * c.s.vel.z, 0.0, 1.0);
         run(c, r, 1);
       }

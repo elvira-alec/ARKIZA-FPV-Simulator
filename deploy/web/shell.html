@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>ARKIZA Flight Sim</title>
+<meta name="claude:search" content="ARKIZA Flight Sim, a playable FPV drone simulator in the browser. Fly a racing quadcopter with real physics through five maps with keyboard and mouse, do laps through gates or freestyle. Dark game screen, low-poly landscapes, on-screen flight display.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#161d23;color:#e6ecef;font:16px/1.5 ui-sans-serif,system-ui,sans-serif;color-scheme:dark}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none}
+#start{position:absolute;inset:0;display:grid;place-content:center;gap:20px;padding:24px;background:linear-gradient(#2f6fb4,#8fb9d8 58%,#5f8f3f 58.2%,#33561f);text-shadow:0 1px 3px #0007}
+h1{margin:0;font-size:clamp(30px,6vw,52px);line-height:1.05}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 18px;margin:0;background:#161d23d9;padding:16px 20px;border-radius:6px;text-shadow:none}
+dt{font-weight:700;color:#ffb060}dd{margin:0}
+button{justify-self:start;min-height:52px;padding:0 34px;border:0;border-radius:6px;background:#ff7a1a;color:#1a1208;font:700 20px system-ui;cursor:pointer}
+button:disabled{background:#5b6872;color:#dfe6ea;cursor:default}button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+p{margin:0}[hidden]{display:none!important}
+</style></head><body>
+<canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+<div id="start"><h1>ARKIZA Flight Sim</h1>
+<dl><dt>Space</dt><dd>arm the motors</dd><dt>Left click</dt><dd>throttle: hold to climb, let go to sink</dd><dt>Mouse</dt><dd>turn left and right</dd><dt>W A S D</dt><dd>tilt forward, left, back, right</dd><dt>M / R / P</dt><dd>flight mode / new quad / menu</dd></dl>
+<button id="go" disabled>Loading</button><p id="msg" role="status" hidden></p></div>
+<script>
+var go = document.getElementById("go"), msg = document.getElementById("msg"), canvas = document.getElementById("canvas");
+function fail(t) { go.hidden = true; msg.hidden = false; msg.textContent = t; }
+var Module = {
+  canvas: canvas, arguments: ["--local"], noInitialRun: true,
+  preRun: [function () { try { var s = localStorage.getItem("arkiza-settings"); if (s) FS.writeFile("/settings.json", s); } catch (e) {} }],
+  onRuntimeInitialized: function () { go.disabled = false; go.textContent = "Fly"; },
+  onAbort: function (w) { document.getElementById("start").hidden = false; fail("The simulator stopped: " + w); },
+  print: function (t) { console.log(t); }, printErr: function (t) { console.warn(t); }
+};
+go.onclick = function () {
+  if (!canvas.getContext("webgl")) return fail("This browser offers no 3D graphics (WebGL). Try another browser, or install the game.");
+  document.getElementById("start").hidden = true; canvas.focus();
+  try { callMain(Module.arguments); } catch (e) { if (e !== "unwind") throw e; }
+};
+addEventListener("keydown", function (e) { if (/^(Arrow|Space|Page|Tab)/.test(e.code)) e.preventDefault(); }, { passive: false });
+</script>
+{{{ SCRIPT }}}
+</body></html>

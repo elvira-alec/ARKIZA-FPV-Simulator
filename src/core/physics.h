@@ -58,4 +58,5 @@ struct Craft {  // one quad with its built-in controller, as both server and cli
   void step(const QuadParams&, const World&, const RcInput&, uint32_t rcSeq, const SimOptions&, uint64_t tick,
             SitlFc* sitl = nullptr);
 };
+double hoverThrottle(const QuadParams&);  // stick position that holds the quad in still air
 }  // namespace fpv

@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Updates the ARKIZA Flight Sim server from its private repository.
+#   sudo arkiza-update --token      once: store a GitHub token that may only read that repository
+#   sudo arkiza-update              look for a new version and install it
+#   sudo arkiza-update --auto on    do that every night at about half past four (off: stop that)
+# Settings and tokens stay. Players who are online are disconnected for a few seconds.
+set -euo pipefail
+api=${ARKIZA_API:-https://api.github.com/repos/elvira-alec/ARKIZA-Server}
+key=/etc/fpvsim/update.token
+file=arkiza-server-install.run
+[ "$(id -u)" = 0 ] || { echo "Please run:  sudo arkiza-update"; exit 1; }
+if [ "${1:-}" = --auto ]; then
+  u=/etc/systemd/system/arkiza-update
+  case ${2:-} in
+    on)
+      printf '[Unit]\nDescription=Update of the ARKIZA Flight Sim server\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/arkiza-update\n' >$u.service
+      printf '[Unit]\nDescription=Nightly update of the ARKIZA Flight Sim server\n[Timer]\nOnCalendar=*-*-* 04:20\nRandomizedDelaySec=20min\nPersistent=true\n[Install]\nWantedBy=timers.target\n' >$u.timer
+      systemctl daemon-reload; systemctl enable --now arkiza-update.timer; echo "The server now updates itself at night." ;;
+    off) systemctl disable --now arkiza-update.timer 2>/dev/null || true; rm -f $u.timer $u.service; systemctl daemon-reload; echo "Automatic updates are off." ;;
+    *) echo "usage: sudo arkiza-update --auto on|off"; exit 2 ;;
+  esac
+  exit 0
+fi
+if [ "${1:-}" = --token ]; then
+  echo "On GitHub: Settings, Developer settings, Fine-grained tokens. Only the server's repository, only \"Contents: read\"."
+  read -rsp "Token (stays invisible): " k; echo
+  [[ $k =~ ^[A-Za-z0-9_]{20,255}$ ]] || { echo "That does not look like a token."; exit 1; }
+  install -d /etc/fpvsim; (umask 077; printf 'header = "Authorization: Bearer %s"\n' "$k" >"$key"); chmod 600 "$key"
+  echo "Stored. Now run:  sudo arkiza-update"; exit 0
+fi
+for c in curl python3 sha256sum; do command -v $c >/dev/null || { echo "$c is missing:  sudo apt install $c"; exit 1; }; done
+[ -s "$key" ] || { echo "First store a token:  sudo arkiza-update --token"; exit 1; }
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+# The token is read from the file, so it never appears in the list of processes.
+get() { curl -fsSL --connect-timeout 10 --max-time 900 -K "$key" -H "Accept: $1" -o "$3" "$2"; }
+asset() { # name: its number in the newest release
+  python3 -I -c 'import json,sys
+for a in json.load(open(sys.argv[1]))["assets"]:
+    if a["name"] == sys.argv[2]: print(int(a["id"]))' "$t/release" "$1"; }
+get application/vnd.github+json "$api/releases/latest" "$t/release" || { echo "GitHub cannot be reached, or the token is wrong or too old."; exit 1; }
+get application/octet-stream "$api/releases/assets/$(asset server.json)" "$t/server.json" || { echo "The release is incomplete."; exit 1; }
+read -r new sum < <(python3 -I - "$t/server.json" $file <<'P'
+import json, re, sys
+j = json.load(open(sys.argv[1])); v, h = j["version"], j["files"][sys.argv[2]]["sha256"]
+assert re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", v) and re.fullmatch(r"[0-9a-f]{64}", h)
+print(v, h)
+P
+) || { echo "The update information is damaged."; exit 1; }
+now=$(cat /opt/fpvsim/VERSION 2>/dev/null || echo 0.0.0)
+if [ "$new" = "$now" ] || [ "$(printf '%s\n%s\n' "$new" "$now" | sort -V | tail -1)" = "$now" ]; then echo "Version $now is the newest."; exit 0; fi
+echo "Updating from $now to $new"
+get application/octet-stream "$api/releases/assets/$(asset $file)" "$t/$file" || { echo "The download failed. Nothing was changed."; exit 1; }
+echo "$sum  $t/$file" | sha256sum -c --quiet - || { echo "The downloaded file is damaged. Nothing was changed."; exit 1; }
+# The installer prints the owner token at the end; that does not belong into the log of a nightly update.
+bash "$t/$file" >"$t/log" 2>&1 || { tail -n 20 "$t/log"; echo "The installation failed."; exit 1; }
+echo "The server now runs version $(cat /opt/fpvsim/VERSION)."

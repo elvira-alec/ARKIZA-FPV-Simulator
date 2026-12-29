@@ -9,7 +9,7 @@ set -euo pipefail
 what=${1:-all}
 root=$(cd "$(dirname "$0")/.." && pwd); cd "$root"
 b=$root/build; dist=$root/dist; mkdir -p "$b" "$dist"
-ver=$(git describe --tags --always 2>/dev/null || date +%Y%m%d)
+ver=$(head -1 VERSION)
 jobs=$(nproc)
 note() { printf '\n== %s\n' "$*"; }
 fresh() { rm -rf "${b:?}/stage/${1:?}"; mkdir -p "$b/stage/$1"; }
@@ -45,7 +45,7 @@ sitl() { # output dir, compiler prefix; separate source copy, so other builds ar
   "${2:-}strip" "$1/betaflight_sitl"
 }
 common() {
-  cp -r data web LICENSE "$1/"
+  cp -r data web LICENSE VERSION "$1/"
   if [ -f README.md ]; then cp README.md "$1/"; fi
   if [ -n "$(ls docs 2>/dev/null)" ]; then cp -r docs "$1/"; fi
 }
@@ -84,11 +84,11 @@ windows() {
   note "Windows x86_64"
   build "$b/win" -DCMAKE_TOOLCHAIN_FILE="$root/cmake/mingw64.cmake"
   local n=ARKIZA-Flight-Sim-Portable o; o=$b/stage/$n; fresh "$n"
-  cp "$b/win"/{fpv_client,fpv_server,fpv_relay}.exe "$o/"
+  cp "$b/win/fpv_client.exe" "$o/" # the game only, no server
   x86_64-w64-mingw32-strip "$o"/*.exe
   mv "$o/fpv_client.exe" "$o/ARKIZA Flight Sim.exe"
   x86_64-w64-mingw32-objcopy --subsystem windows "$o/ARKIZA Flight Sim.exe" # no console window behind the game
-  common "$o"; sed 's/$/\r/' deploy/windows/README.txt >"$o/README.txt"
+  cp -r data LICENSE VERSION "$o/"; sed 's/$/\r/' deploy/windows/README.txt >"$o/README.txt"
   makensis -V2 -NOCD "-DSRC=$o" "-DOUT=$dist/ARKIZA-Flight-Sim-Setup.exe" "-DVERSION=$ver" deploy/windows/installer.nsi
   rm -f "${dist:?}/${n:?}.zip"; (cd "$b/stage" && zip -qr "$dist/$n.zip" "$n")
 }
@@ -100,9 +100,9 @@ pi() {
     qemu-aarch64-static -L /usr/aarch64-linux-gnu "$b/pkg-arm64/test_core" data | tail -1; fi
   local n=fpvsim-server-aarch64 o; o=$b/stage/$n; fresh "$n"
   cp "$b/pkg-arm64"/{fpv_server,fpv_relay,fpv_bot,fpv_flighttest} "$b/sitl-aarch64/betaflight_sitl" "$o/"
-  common "$o"; cp deploy/pi/* deploy/relay/* deploy/server.example.json tools/pi_bench.sh "$o/"; chmod +x "$o"/*.sh
+  common "$o"; cp deploy/pi/* deploy/relay/* deploy/server.example.json tools/pi_bench.sh "$o/"; chmod +x "$o"/*.sh "$o/arkiza-update"
   # Sources for the render worker, which must be built against the board's own FFmpeg and GPU libraries.
-  mkdir "$o/source"; tar -c CMakeLists.txt src third_party tests cmake | tar -x -C "$o/source"
+  mkdir "$o/source"; tar -c CMakeLists.txt VERSION src third_party tests cmake | tar -x -C "$o/source"
   rm -f "$o/self_install.sh"
   echo "programs need $(needs "$o/fpv_server" "$o/fpv_relay") or newer"
   tar -C "$b/stage" -czf "$dist/$n.tar.gz" "$n"
@@ -113,5 +113,6 @@ case $what in
   all) linux; windows; pi ;;
   *) echo "usage: tools/package.sh [linux|windows|pi|all]"; exit 2 ;;
 esac
-(cd "$dist" && rm -f SHA256SUMS && sha256sum -- * >/tmp/sums.$$ && mv /tmp/sums.$$ SHA256SUMS)
+(cd "$dist" && rm -f SHA256SUMS update.json server.json && sha256sum -- * >/tmp/sums.$$ && mv /tmp/sums.$$ SHA256SUMS)
+python3 tools/update_info.py "$dist" # what the game and the board read to find a new version
 note "version $ver"; ls -lh "$dist"

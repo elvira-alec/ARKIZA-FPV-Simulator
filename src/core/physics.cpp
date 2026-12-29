@@ -320,4 +320,21 @@ void Craft::step(const QuadParams& p, const World& w, const RcInput& rc, uint32_
   FcIn in = sense(p, rc, seq, o, tick);
   apply(p, w, sitl ? sitl->step(in, 1000) : fc.step(in, 1e-3), o, tick);
 }
+double hoverThrottle(const QuadParams& p) {  // lets a slow regulator hold the height and reads its output
+  World w;
+  w.size = 1e9;
+  Craft c;
+  resetQuad(c.s, p, w);
+  c.s.pos.z = 500, c.s.onGround = false;
+  RcInput r;
+  double t = 0.2;
+  for (int i = 0; i < 6000; i++) {
+    r.arm = i > 50, r.mode = 1;
+    if (i == 100) c.s.vel = {};
+    if (i > 100) t = clampv(t - 0.0004 * clampv(c.s.vel.z, -1.0, 1.0), 0.01, 0.9);
+    r.throttle = i > 100 ? (float)clampv(t - 0.12 * c.s.vel.z, 0.0, 1.0) : 0;
+    c.step(p, w, r, i / 4 + 1, {}, i);
+  }
+  return t;
+}
 }  // namespace fpv

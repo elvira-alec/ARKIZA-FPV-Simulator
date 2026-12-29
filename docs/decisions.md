@@ -137,6 +137,13 @@ Source: Betaflight 4.5.2 code. All five types were checked against the running f
 - No SSH, shell or separate admin port. The systemd services run without privileges and with a read-only system.
 - The relay forwards encrypted data. It holds neither tokens nor keys of the simulator. It has its own secret, so nobody else can register a home server on it.
 
+### Updates
+
+- `VERSION` holds the version. A higher number on the main branch becomes a release after all tests pass, also those on Windows.
+- The game reads `update.json` from the newest release over HTTPS, using the certificates and proxy of Windows. It sends nothing about the player.
+- The installer has to match the size and SHA-256 in `update.json`, otherwise nothing is changed. This protects against damaged downloads. It does not protect against somebody who controls the GitHub account; that would need signed files.
+- The server is not part of public releases or public build results. The board reads a private repository with a read-only token (file mode 0600).
+
 ## 7. Laps, guide line and route planner
 
 - Checkpoints are the gates of the map, or your own points recorded in flight. No objects are added to the map.

@@ -1,6 +1,8 @@
 // Controller handling with simulated devices. EdgeTX and ExpressLRS reports are built the way their firmware does.
 #include <cstdio>
 #include "input.h"
+#include "raylib.h"
+#include "update.h"
 using namespace fpv;
 static int n = 0, bad = 0;
 #define CHECK(x)                                                 \
@@ -105,6 +107,44 @@ int main() {
     CHECK(at(.06f, -.8f).roll == 0 && at(.06f, -.8f).throttle == 0);
     CHECK(at(.86f, .9f).roll == 1 && at(.86f, .9f).throttle == 1);
     CHECK(at(-.84f, .05f).roll == -1 && std::fabs(at(0, .05f).throttle - .5f) < .01f);
+  }
+  {  // --- WASD and mouse: the turn follows the mouse, the throttle needs an armed quad
+    for (Rates rt : {betaflightDefaultRates(), Rates{}}) {
+      Pilot pl;
+      Bindings b = mouseBindings(defaultBindings(PadKind::Keyboard));
+      CHECK(b.ch[kThrottle].keyPos == 0 && b.ch[kPitch].keyPos == KEY_W && b.ch[kRoll].keyPos == KEY_D);
+      MouseFly m;
+      m.on = m.up = true, m.rates = &rt, m.dx = 300, m.degrees = 0.1f;
+      double turned = 0;
+      for (int i = 0; i < 800; i++) {
+        RcInput r = pl.read(b, {}, 0.002, m);
+        turned += betaflightRate(rt, 2, r.yaw) * 0.002;
+        CHECK(r.throttle == 0);  // not armed
+        m.dx = 0;
+      }
+      printf("mouse: 30 deg asked, %.1f deg turned\n", turned);
+      CHECK(std::fabs(turned - 30) < 1.5);
+    }
+  }
+  {  // --- updates
+    CHECK(newerVersion("1.0.1", "1.0.0") && newerVersion("1.10.0", "1.9.9") && newerVersion("2.0.0", "1.9.9"));
+    CHECK(!newerVersion("1.0.0", "1.0.0") && !newerVersion("0.9.9", "1.0.0"));
+    CHECK(!validVersion("1.0") && !validVersion("1.0.0-x") && !validVersion("../1.0.0") && !validVersion("") &&
+          !validVersion("1..0"));
+    auto text = [](std::string v, std::string sha, std::string size) {
+      return "{\"version\":\"" + v + "\",\"notes\":[\"a\"],\"files\":{\"ARKIZA-Flight-Sim-Setup.exe\":{\"size\":" + size +
+             ",\"sha256\":\"" + sha + "\"}}}";
+    };
+    auto fails = [&](std::string t) {
+      try {
+        parseUpdate(t);
+      } catch (std::exception&) { return true; }
+      return false;
+    };
+    const std::string h(64, 'a');
+    CHECK(parseUpdate(text("1.2.3", h, "5")).version == "1.2.3");
+    CHECK(fails("") && fails("{}") && fails(text("1.2.3/..", h, "5")) && fails(text("1.2.3", "zz", "5")) &&
+          fails(text("1.2.3", h, "-1")) && fails(text("1.2.3", h, "99999999999")));
   }
   printf("%d checks, %d failures\n", n, bad);
   return bad != 0;

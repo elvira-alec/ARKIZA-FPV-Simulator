@@ -112,6 +112,9 @@ PadState readPad() {
     p.mapped = glfwJoystickIsGamepad(i);
     if (kindOf(p) == PadKind::Gamepad) {
       GLFWgamepadstate s;
+#ifdef __EMSCRIPTEN__
+      continue;  // not available there
+#endif
       if (glfwGetGamepadState(i, &s)) {
         p.axes.assign(s.axes, s.axes + 6);
         p.buttons.assign(s.buttons, s.buttons + 15);
@@ -185,7 +188,15 @@ void Calibrator::finish(Bindings& b) const {
   }
   b.deadband = clampv(std::max(b.deadband, noise * 1.3), 0.0, 0.1);  // sticks that jitter at rest need a little more
 }
-RcInput Pilot::read(const Bindings& b, const PadState& p, double dt) {
+Bindings mouseBindings(Bindings b) {
+  const int k[4][2] = {{KEY_D, KEY_A}, {KEY_W, KEY_S}, {0, 0}, {0, 0}};
+  for (int i = 0; i < 4; i++) b.ch[i].keyPos = k[i][0], b.ch[i].keyNeg = k[i][1];
+  for (int i = 4; i < kChannels; i++)
+    for (auto& w : {k[0][0], k[0][1], k[1][0], k[1][1]})
+      if (b.ch[i].keyPos == w) b.ch[i].keyPos = 0;
+  return b;
+}
+RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const MouseFly& mouse) {
   auto axis = [&](int c, float& v) {
     auto& k = b.ch[c];
     if (k.axis < 0 || k.axis >= (int)p.axes.size()) return false;
@@ -249,6 +260,27 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt) {
   markPressed = pressed(kMark, pMark_);
   menuPressed = pressed(kMenu, pMenu_);
   trackPressed = pressed(kTrack, pTrack_);
+  if (mouse.on && mouse.rates) {
+    // Every movement turns the quad by the same angle, whatever the yaw rates are.
+    const float top = betaflightRate(*mouse.rates, 2, 1);
+    turn_ = clampv(turn_ + mouse.dx * mouse.degrees, -90.f, 90.f);
+    const float want = std::min(std::fabs(turn_) / 0.04f, top);
+    float lo = 0, hi = 1;
+    for (int i = 0; i < 14; i++) {
+      float m2 = (lo + hi) / 2;
+      (betaflightRate(*mouse.rates, 2, m2) < want ? lo : hi) = m2;
+    }
+    if (want > 0.5f) r.yaw = clampv(r.yaw + std::copysign(hi, turn_), -1.f, 1.f);
+    turn_ -= std::copysign(std::min(want * (float)dt, std::fabs(turn_)), turn_);
+    // Held: more and more thrust. Released: a little less than hovering, so the quad sinks gently. Right button: none.
+    if (!arm_ || mouse.cut || reset)
+      mouseThr_ = 0;
+    else if (mouse.up)
+      mouseThr_ = std::min(1.f, std::max(mouseThr_, mouse.hover) * std::exp(1.9f * (float)std::min(dt, 0.1)));
+    else if (mouseThr_ > 0)
+      mouseThr_ += (mouse.hover * 0.95f - mouseThr_) * (float)std::min(1.0, dt * 9);
+    r.throttle = std::max(r.throttle, mouseThr_);
+  }
   r.arm = arm_;
   r.mode = (uint8_t)mode_;
   return r;
