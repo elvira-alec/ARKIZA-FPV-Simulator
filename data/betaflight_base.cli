@@ -13,3 +13,4 @@ set min_check = 1005
 set max_check = 1995
 set yaw_motors_reversed = OFF
 set motor_pwm_protocol = MULTISHOT
+set runaway_takeoff_prevention = OFF

@@ -76,6 +76,11 @@ static float pt3(float* s, float x, float k) {
   s[2] += k * (s[1] - s[2]);
   return s[0] += k * (s[2] - s[0]);
 }
+// Filters that run out towards zero end in denormal numbers, which many processors handle ten times slower.
+template <size_t N>
+static void settle(float (&s)[N]) {
+  for (float& x : s) x = std::fabs(x) < 1e-15f ? 0 : x;
+}
 
 void trueTilt(Quat q, float ang[2]) {  // Betaflight convention: roll right and nose down are positive
   V3 u = q.inv({0, 0, 1});
@@ -86,8 +91,8 @@ void trueTilt(Quat q, float ang[2]) {  // Betaflight convention: roll right and 
 FcOut BuiltinFc::step(const FcIn& in, double dtD) {
   const int N = 4;
   const float dt = float(dtD / N), rx = 250, R2D = 180 / (float)kPi;
-  static const float Kp[3] = {45, 47, 45}, Ki[3] = {80, 84, 80}, Kd[3] = {40, 46, 0}, Kf[3] = {120, 125, 120},
-                     Dmin[3] = {30, 34, 0};
+  static const float Kp[3] = {45, 47, 45}, Ki[3] = {80, 84, 200 /* 80, which pid_init.c multiplies by 2.5 */},
+                     Kd[3] = {40, 46, 0}, Kf[3] = {120, 125, 120}, Dmin[3] = {30, 34, 0};
   FcOut o;
   bool wantArm = in.rc.arm && in.rc.throttle < 0.02f;
   if (!in.rc.arm) {
@@ -97,11 +102,19 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
     armed = true;
     for (float& i : I) i = 0;
   }
-  float cmd[3] = {in.rc.roll, in.rc.pitch, -in.rc.yaw}, maxR[3];
+  if (!armed) airmode = false;
+  float cmd[3], maxR[3];
+  for (int a = 0; a < 3; a++)  // a radio sends about a thousand steps
+    cmd[a] = std::round(500 * cf(a == 0 ? in.rc.roll : a == 1 ? in.rc.pitch : -in.rc.yaw, -1, 1)) / 500;
   for (int a = 0; a < 3; a++) maxR[a] = betaflightRate(rates, a, 1);
   if (in.rcSeq != seq) {  // new RC frame: update setpoint and feedforward
     seq = in.rcSeq;
-    rcThr = throttleCurve(rates, in.rc.throttle);
+    // min_check is 1005: the throttle starts there. Below it, and until the throttle has once been at a quarter since arming,
+    // Betaflight keeps the I-term at zero, so that nothing winds up on the ground.
+    const int us = (int)std::lround(1000 * cf(in.rc.throttle, 0, 1));
+    rcThr = throttleCurve(rates, float(std::max(us - 5, 0) * 1000 / 995) / 1000);
+    airmode = armed && (airmode || (us - 5) * 100 / 995 >= 25);
+    holdI = !armed || (!airmode && us < 5);
     for (int a = 0; a < 3; a++) {
       raw[a] = betaflightRate(rates, a, cmd[a]);
       float delta = std::fabs(cmd[a] - prevCmd[a]) * 500, speed = raw[a] - prevRaw[a], zero = 1, jit = 1, rate = rx;
@@ -143,9 +156,11 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
       ff[a] = f;
     }
   }
-  const float kSm = gain(93 * 1.961459f, dt), kThr = gain(93 * 1.961459f, dt);
-  float ang[2];
-  trueTilt(in.att, ang);
+  const float kSm = gain(93 * 1.961459f, dt), kg2 = gain(500, dt), kd2 = gain(150, dt), kAg = gain(5 * 1.553774f, dt),
+              kDr = gain(85 * 1.553774f, dt), kDl = gain(35 * 1.553774f, dt), kRelax = gain(15, dt), kYaw = gain(100, dt),
+              kAngF = gain(50 * 1.961459f, dt), kAngFf = gain(1000 / (2 * (float)kPi * 80) * 1.961459f, dt), fs = 1 / dt;
+  float ang[2] = {};
+  if (in.rc.mode) trueTilt(in.att, ang);
   for (int a = 0; a < 2; a++) {
     ang[a] += attErr[a];
     o.attErr[a] = attErr[a];
@@ -158,13 +173,13 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
     level = std::min(level, pt1(horS, level, gain(1 / (2 * (float)kPi * 0.5f), (float)dtD)));
   }
   for (int k = 0; k < N; k++) {
-    float t = k * dt, throttle = pt3(thr, rcThr, kThr);
+    float t = k * dt, throttle = pt3(thr, rcThr, kSm);
     float curve = throttle * (1 - throttle) * 0.5f + throttle;
-    float kg1 = gain(250 + 250 * curve, dt), kg2 = gain(500, dt), kd1 = gain(75 + 75 * curve, dt), kd2 = gain(150, dt);
-    float inv = 1 - throttle, td = std::fabs(throttle - agPrev) / dt * inv * inv;
+    float kg1 = gain(250 + 250 * curve, dt), kd1 = gain(75 + 75 * curve, dt);
+    float inv = 1 - throttle, td = std::fabs(throttle - agPrev) * fs * inv * inv;
     if (throttle > agPrev) td *= inv * 0.5f;
     agPrev = throttle;
-    float agD = pt2(ag, td, gain(5 * 1.553774f, dt)) * 80;
+    float agD = pt2(ag, td, kAg) * 80;
     float tpa = 1 - 0.65f / 0.65f * std::max(throttle - 0.35f, 0.0f);
     float dynCi = cf((1 - mixRange) * (1 / 0.15f), 0, 1), sum[3];
     for (int a = 0; a < 3; a++) {
@@ -173,11 +188,10 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
       float dg = pt1(d2[a], pt1(d1[a], g, kd1), kd2), sp = pt3(pt[a], raw[a], kSm), f = pt3(ffLp[a], ff[a], kSm);
       if (a < 2 && in.rc.mode) {
         float target = rates.angleLimit * sp / maxR[a],
-              rate = (target - ang[a]) * rates.angleGain / 10 +
-                     pt3(angFf[a], rates.angleLimit * f * 0.5f / maxR[a], gain(1000 / (2 * (float)kPi * 80) * 1.961459f, dt));
+              rate = (target - ang[a]) * rates.angleGain / 10 + pt3(angFf[a], rates.angleLimit * f * 0.5f / maxR[a], kAngFf);
         // Yaw is commanded about the vertical, so part of it appears on the tilted roll and pitch axes.
         rate += yawSp * std::sin(angT[1 - a] * (float)kPi / 180) * (a == 0 ? -1 : 1);
-        rate = pt3(angF[a], rate, gain(50 * 1.961459f, dt));
+        rate = pt3(angF[a], rate, kAngF);
         angT[a] = target;
         if (in.rc.mode == 1) {
           sp = rate;
@@ -186,28 +200,27 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
           sp = sp * (1 - level) + rate * level;
         }
       }
-      if (a == 2 && in.rc.mode == 1) {
+      if (a == 2 && in.rc.mode) {
         yawSp = sp;
-        sp *= std::cos(std::max(std::fabs(angT[0]), std::fabs(angT[1])) * (float)kPi / 180);
+        sp *= std::cos(std::max(std::fabs(angT[0]), std::fabs(angT[1])) * (in.rc.mode == 2 ? level : 1) * (float)kPi / 180);
       }
-      float err = sp - g, iErr = err, lp = pt1(relax[a], sp, gain(15, dt));
+      float err = sp - g, iErr = err, lp = pt1(relax[a], sp, kRelax);
       if (a < 2) iErr *= std::max(0.0f, 1 - std::fabs(sp - lp) / (in.rc.mode == 1 ? 8.0f : 40.0f));
       float P = 0.032029f * Kp[a] * err;
-      if (a == 2) P = pt1(yawP, P, gain(100, dt));
+      if (a == 2) P = pt1(yawP, P, kYaw);
       I[a] = cf(I[a] + (0.244381f * Ki[a] + (a < 2 ? agD * 0.34f : 0)) * dynCi * dt * iErr, -400, 400);
       float D = 0;
       if (Kd[a] > 0) {
-        float delta = -(dg - prevD[a]) / dt, pct = Dmin[a] / Kd[a];
-        float gf = std::fabs(pt2(dr[a], delta, gain(85 * 1.553774f, dt))) * (0.00008f * 37 / 35),
-              sf = std::fabs(f) * (0.00008f * 37 * 0.2f / 35);
-        float m = std::min(pt2(dl[a], pct + (1 - pct) * std::max(gf, sf), gain(35 * 1.553774f, dt)), 1.0f);
+        float delta = -(dg - prevD[a]) * fs, pct = Dmin[a] / Kd[a];
+        float gf = std::fabs(pt2(dr[a], delta, kDr)) * (0.00008f * 37 / 35), sf = std::fabs(f) * (0.00008f * 37 * 0.2f / 35);
+        float m = std::min(pt2(dl[a], pct + (1 - pct) * std::max(gf, sf), kDl), 1.0f);
         D = 0.000529f * Kd[a] * delta * m * tpa;
       }
       prevD[a] = dg;
       if (a < 2) P *= 1 + agD / std::max(std::fabs(sp) / 50, 1.0f) * 0.0034f;
       sum[a] = P + I[a] + D + 0.013754f * Kf[a] * 0.01f * f;
     }
-    float hp = throttle - pt1(boost, throttle, gain(15, dt));
+    float hp = throttle - pt1(boost, throttle, kRelax);
     throttle = cf(throttle + 0.5f * hp, 0, 1);
     float r = cf(sum[0], -500, 500) / 1000, p = cf(sum[1], -500, 500) / 1000, y = yawDir * cf(sum[2], -400, 400) / 1000;
     float mix[4] = {-r + p + y, -r - p - y, r + p - y, r - p + y}, mn = 0, mx = 0;
@@ -221,9 +234,16 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
     thrOut = throttle;
     for (int m = 0; m < 4; m++)
       o.motor[m] = armed ? cf(rates.idle + (1 - rates.idle) * (mix[m] * n + throttle), rates.idle, 1) : 0;
-    if (!armed)
+    if (holdI || !armed)
       for (float& i : I) i = 0;
   }
+  for (int a = 0; a < 3; a++) settle(pt[a]), settle(ffLp[a]), settle(dr[a]);
+  for (int a = 0; a < 2; a++) settle(angF[a]), settle(angFf[a]);
+  for (auto f : {&thr, &g1, &g2, &d1, &d2, &relax}) settle(*f);
+  settle(ag);
+  if (std::fabs(yawP) < 1e-15f) yawP = 0;
+  if (std::fabs(boost) < 1e-15f) boost = 0;
+  if (horS < 1e-15f) horS = 0;
   o.armed = armed;
   for (int a = 0; a < 3; a++) o.iterm[a] = I[a];
   return o;

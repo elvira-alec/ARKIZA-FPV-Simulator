@@ -12,7 +12,7 @@ How the component values were checked: many shop and manufacturer pages could no
 | C++17 with CMake | Betaflight and the physics need predictable timing at 1 kHz. One code base for Linux, Windows and ARM. |
 | raylib 5.5 | Small, permissive licence, handles window, OpenGL, audio and controllers on Linux and Windows. A full engine would add size and input delay. |
 | Betaflight 4.5.2 as a separate process, in lockstep | The real firmware runs the PID loop, filters, mixer and rates. Lockstep: it advances exactly one step per physics step, so results do not depend on machine speed. |
-| Built-in controller | A copy of the behaviour of Betaflight's PID loop. Used for client prediction, and for flying on Windows and macOS, where SITL is not shipped. It differs from SITL by 2.3 to 2.9°/s rms. |
+| Built-in controller | A copy of the behaviour of Betaflight's PID loop. Used for client prediction, and for flying on Windows and macOS, where SITL is not shipped. It differs from SITL by 0.4°/s rms. |
 | Double precision, fixed 1 kHz step | No drift between client and server, no dependence on frame rate. |
 | Physics in its own library, no graphics inside | Server, client, bot, tests and flight test all use the same code. |
 | GPL-3.0 | Betaflight is GPL-3.0. |
@@ -25,7 +25,10 @@ It is closed source and its physics is its developers' own work, so it was not d
 
 | Part | Model | Source |
 |---|---|---|
-| Motion | Six degrees of freedom, inertia from the position, mass and size of every part | Standard mechanics |
+| Motion | Six degrees of freedom, inertia from the position, mass and size of every part. The gyroscopic torque is taken in the middle of the step, so a tumble keeps its energy | Standard mechanics; `tests/test_core.cpp` compares with exact solutions |
+| Step size | 1 kHz for motion and motors, 4 kHz inside the controller. All of it at 16 kHz changes the body rates by less than 1°/s rms in full roll steps and flips. The 1 ms that sensor, DShot and ESC take on a real quad is not modelled; it would change them by 4 to 5°/s rms and the peak by less than 1 % | Measured |
+| Contacts | All touching points are solved together with friction 0.5 and restitution 0.35. Above 20 m/s the way between two steps is checked every 2 cm. A blade that strikes something loses speed and kicks the quad | Values ESTIMATE |
+| Runaway take-off protection of Betaflight | Off, it disarmed quads that yawed hard right after the take-off | It protects a workbench |
 | Motor | KV, loaded resistance, idle current, current limit | Published thrust tables below |
 | Loaded resistance | About 3.1 × the DC winding resistance where no RPM data exists | Fitted to the T-Motor F60 Pro V and EMAX tables. ESTIMATE for other motors |
 | ESC throttle to duty | Duty equals the command | A DShot value of 0 to 2000 is about 0 to 97 % duty: https://github.com/mathiasvr/bluejay/issues/39. Up to 1.0.6 the curve came from the bench of a motor maker (30 % duty at 20 % throttle), and a 5-inch hovered at 9.5 %. A GEPRC Vapor D5 of 865 g hovers at about 19 % and reaches about 165 km/h: https://oscarliang.com/geprc-vapor-d5-o4/ |

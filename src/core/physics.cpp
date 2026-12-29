@@ -197,26 +197,37 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
   for (int i = 0; i < 3; i++) F[i] -= 0.5 * kRho * p.cda[i] * std::fabs(vRel[i]) * vRel[i];
   double rot = 0.5 * kRho * p.cda.z * p.radius * p.radius * p.radius;
   for (int i = 0; i < 3; i++) M[i] -= rot * std::fabs(s.w[i]) * s.w[i];
-  M += cross(s.w, V3{0, 0, spinH}) * -1;  // rotor gyroscopics
-  V3 Iw = p.inertia * s.w;
-  V3 wd = p.inertiaInv * (M - cross(s.w, Iw));
-  s.w += wd * dt;
+  // Gyroscopic torque of body and rotors, taken in the middle of the step: taken at its start it would add energy to
+  // every tumble. The force is turned to the attitude in the middle as well.
+  const V3 w0 = s.w, v0 = s.vel;
+  auto turn = [&](V3 w) { return p.inertiaInv * (M - cross(w, p.inertia * w + V3{0, 0, spinH})); };
+  s.w = w0 + turn(w0 + turn(w0) * (dt / 2)) * dt;
   for (int i = 0; i < 3; i++) s.w[i] = clampv(s.w[i], -60.0, 60.0);
-  V3 v0 = s.vel;
-  s.vel += (s.q.rot(F) * (1 / mass) + V3{0, 0, s.fate == kInWater ? -0.2 * kG : -kG}) * dt;
+  s.vel += (s.q.rot(F + cross(w0, F) * (dt / 2)) * (1 / mass) + V3{0, 0, s.fate == kInWater ? -0.2 * kG : -kG}) * dt;
   if (s.fate == kInWater) {
     s.vel = s.vel * (1 - 2.5 * dt);
     s.w = s.w * (1 - 2.5 * dt);
   }
-  // Contacts: body sphere plus one sphere per rotor.
-  V3 pts[5] = {{0, 0, 0}, p.motorPos[0], p.motorPos[1], p.motorPos[2], p.motorPos[3]};
-  double tipR = p.frame.ducted ? D / 2 * 0.75 : D / 2 * 0.62;
-  s.onGround = false;
-  double bodyR = p.frame.ducted ? 0.012 : 0.03, hardest = 0;
-  // broad phase
+  // Contacts: body sphere plus one sphere per rotor. Fast quads look at places in between as well, so that no pole or
+  // branch fits between two steps.
+  const V3 pts[5] = {{0, 0, 0}, p.motorPos[0], p.motorPos[1], p.motorPos[2], p.motorPos[3]};
+  const double tipR = p.frame.ducted ? D / 2 * 0.75 : D / 2 * 0.62, bodyR = p.frame.ducted ? 0.012 : 0.03;
+  struct Touch {
+    V3 n, at, nb, slide;  // normal; contact point from the centre, normal and friction so far in body axes
+    double vn, give, push, jn;
+    int part;
+    bool soft;
+  } touch[9];
+  int hits = 0, looks = 1 + (int)std::min(len(s.vel) * dt / 0.02, 7.0);
+  const double part = dt / looks;
+  double hardest = 0, left = dt, dep;
   V3 n;
-  double dep;
-  if (world.contact(s.pos, p.radius + 0.05, n, dep))
+  s.onGround = false;
+  const V3 half = s.vel * ((dt - part) / 2);
+  const bool near = world.contact(s.pos + half, p.radius + 0.05 + len(half), n, dep);  // anything on the way at all?
+  for (int look = 0; near && look < looks && !hits; look++) {
+    if (look) s.pos += s.vel * part, left -= part;
+    if (looks > 1 && !world.contact(s.pos, p.radius + 0.05, n, dep)) continue;
     for (int i = 0; i < 5; i++) {
       if (i && s.arm[i - 1] <= 0) continue;
       V3 arm = s.q.rot(pts[i]), c = s.pos + arm;
@@ -230,52 +241,85 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
           c = s.pos + arm;
           rad = 0.01;
         }
-        V3 cn;
+        Touch& h = touch[hits];
         double cd;
-        if (!world.contact(c, rad, cn, cd)) continue;
-        s.onGround |= cn.z > 0.7;
-        s.pos += cn * (cd * 0.4);
-        V3 ra = arm - cn * rad, vw = s.vel + s.q.rot(cross(s.w, s.q.inv(ra)));
-        double vn = dot(vw, cn);
-        bool hurts = ru.damage > 0 && !ru.god && !s.fate, soft = c.z - rad - world.ground(c.x, c.y) < 0.05;
-        if (hurts && e && !p.frame.ducted && s.prop[i - 1] > 0) {  // blades hitting something while they turn
-          double wr = s.motorW[i - 1], tip = wr * D / 2, x = std::max(0.0, tip - 45) / 100;
-          s.prop[i - 1] =
-              std::max(0.0, s.prop[i - 1] - ru.damage * dt * wr / (2 * kPi) * p.blades * 0.06 * x * x * (soft ? 0.25 : 1));
+        if (!world.contact(c, rad, h.n, cd)) continue;
+        s.onGround |= h.n.z > 0.7;
+        h.part = i, h.soft = c.z - rad - world.ground(c.x, c.y) < 0.05, h.push = cd * 0.4, h.jn = 0, h.slide = {};
+        h.at = s.q.inv(arm - h.n * rad);
+        hits++;
+        if (e && !p.frame.ducted && s.prop[i - 1] > 0 && !s.fate) {  // blades hitting something while they turn
+          const double wr = s.motorW[i - 1], tip = wr * D / 2, x = std::max(0.0, tip - 45) / 100;
+          if (ru.damage > 0 && !ru.god)
+            s.prop[i - 1] =
+                std::max(0.0, s.prop[i - 1] - ru.damage * dt * wr / (2 * kPi) * p.blades * 0.06 * x * x * (h.soft ? 0.25 : 1));
           s.motorW[i - 1] *= 0.985;
+          // What stops the blade kicks the quad the other way.
+          const V3 kick = cross(up, arm - s.q.rot(pts[i])) * (-p.spin[i - 1] * p.jRotor * wr * 0.015 / (tipR * tipR));
+          s.vel += kick * (1 / mass);
+          s.w += p.inertiaInv * cross(pts[i], s.q.inv(kick));
         }
-        if (vn >= 0) continue;
-        V3 rb = s.q.inv(ra), nb = s.q.inv(cn);
-        double invM = 1 / p.mass + dot(nb, cross(p.inertiaInv * cross(rb, nb), rb));
-        double j = -(1 + (vn < -0.3 ? world.restitution : 0)) * vn / invM;
-        if (hurts && vn < -1) {
-          double E = ru.damage * 0.5 / invM * vn * vn * (soft ? 0.6 : 1);
-          if (i) {
-            double x = std::max(0.0, E / p.armBreakJ - 0.04), &a = s.arm[i - 1], &b = s.prop[i - 1];
-            // Only so much energy can pass through an arm before it snaps; the rest stays in the quad.
-            a = std::max(0.0, a - x);
-            b = std::max(0.0, b - (p.frame.ducted ? 0.15 : 0.6) * x);
-            if (a < 0.02) a = 0;
-            E *= 0.5;
-          }
-          hardest = std::max(hardest, E / p.hullBreakJ);
-          s.hull -= std::max(0.0, E / p.hullBreakJ - 0.01);
-        }
-        V3 J = cn * j, vt = vw - cn * vn;
-        double lt = len(vt);
-        if (lt > 1e-6) {
-          V3 td = vt * (-1 / lt), tb = s.q.inv(td);
-          double im = 1 / p.mass + dot(tb, cross(p.inertiaInv * cross(rb, tb), rb));
-          J += td * std::min(lt / im, world.friction * j);
-        }
-        s.vel += J * (1 / p.mass);
-        s.w += p.inertiaInv * cross(rb, s.q.inv(J));
       }
     }
+  }
+  if (hits) {
+    // All contacts are solved together in body axes, a few rounds until they agree.
+    V3 out, v = s.q.inv(s.vel);
+    auto give = [&](V3 r, V3 u) { return 1 / mass + dot(u, cross(p.inertiaInv * cross(r, u), r)); };
+    auto hit = [&](const Touch& h, V3 J) {
+      v += J * (1 / mass);
+      s.w += p.inertiaInv * cross(h.at, J);
+    };
+    for (int k = 0; k < hits; k++) {
+      Touch& h = touch[k];
+      out += h.n * std::max(0.0, h.push - dot(out, h.n));
+      h.nb = s.q.inv(h.n);
+      h.give = give(h.at, h.nb);
+      h.vn = dot(v + cross(s.w, h.at), h.nb);
+    }
+    s.pos += out;
+    double moved = 1;
+    for (int round = 0; round < 4 && moved > 1e-3; round++) {
+      moved = 0;
+      for (int k = 0; k < hits; k++) {
+        Touch& h = touch[k];
+        const double want = h.vn < -0.3 ? -world.restitution * h.vn : 0, jn = h.jn;
+        h.jn = std::max(0.0, jn + (want - dot(v + cross(s.w, h.at), h.nb)) / h.give);
+        moved = std::max(moved, std::fabs(h.jn - jn) * h.give);
+        if (h.jn != jn) hit(h, h.nb * (h.jn - jn));
+        if (h.jn <= 0 && jn <= 0) continue;
+        const V3 u = v + cross(s.w, h.at), ut = u - h.nb * dot(u, h.nb);
+        const double ut2 = dot(ut, ut);
+        V3 j = h.slide;
+        if (ut2 > 1e-12) j += ut * (-1 / (1 / mass + dot(ut, cross(p.inertiaInv * cross(h.at, ut), h.at)) / ut2));
+        const double j2 = dot(j, j), most = world.friction * h.jn;
+        if (j2 > most * most) j = j * (most / std::sqrt(j2));
+        hit(h, j - h.slide);
+        h.slide = j;
+      }
+    }
+    s.vel = s.q.rot(v);
+    if (ru.damage > 0 && !ru.god && !s.fate)
+      for (int k = 0; k < hits; k++) {
+        const Touch& h = touch[k];
+        if (h.vn >= -1) continue;
+        double E = ru.damage * 0.5 * h.jn * -h.vn / (1 + world.restitution) * (h.soft ? 0.6 : 1);
+        if (h.part) {
+          double x = std::max(0.0, E / p.armBreakJ - 0.04), &a = s.arm[h.part - 1], &b = s.prop[h.part - 1];
+          // Only so much energy can pass through an arm before it snaps; the rest stays in the quad.
+          a = std::max(0.0, a - x);
+          b = std::max(0.0, b - (p.frame.ducted ? 0.15 : 0.6) * x);
+          if (a < 0.02) a = 0;
+          E *= 0.5;
+        }
+        hardest = std::max(hardest, E / p.hullBreakJ);
+        s.hull -= std::max(0.0, E / p.hullBreakJ - 0.01);
+      }
+  }
   s.acc = s.q.inv((s.vel - v0) * (1 / dt) + V3{0, 0, kG});
   for (int i = 0; i < 3; i++) s.acc[i] = clampv(s.acc[i], -156.0, 156.0);  // 16 g sensor range
-  s.pos += s.vel * dt;
-  s.q = (s.q * Quat::rotvec(s.w * dt)).normalized();
+  s.pos += (hits ? s.vel : (v0 + s.vel) * 0.5) * left;
+  s.q = (s.q * Quat::rotvec((hits ? s.w : (w0 + s.w) * 0.5) * dt)).normalized();
   if (s.hull <= 0 || hardest > 0.2) {
     if (!s.fate) {  // the battery goes up
       s.fate = kExploded;

@@ -107,7 +107,7 @@ It prints round trip, jitter, loss, input margin and corrections. Run it once by
 | Check | Result |
 |---|---|
 | 5-inch thrust per motor against T-Motor's table | 100 %: 2003 g (table 1990 g), 48.7 A (table 49.3 A). 20 %: 290 g (table 258 g) |
-| Built-in controller against Betaflight SITL, body rates | 2.3°/s rms (5-inch), 2.9°/s rms (Air75) |
+| Built-in controller against Betaflight SITL, body rates | 0.4°/s rms (5-inch and Air75) |
 | Maximum rates of all five rates types against SITL, 15 points | all within 2°/s |
 
 Flight numbers for all three quads are in [tuning.md](tuning.md).
