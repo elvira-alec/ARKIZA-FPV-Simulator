@@ -5,7 +5,7 @@
 #   sudo arkiza-update --auto on    do that every night at about half past four (off: stop that)
 # Settings and tokens stay. Players who are online are disconnected for a few seconds.
 set -euo pipefail
-api=${ARKIZA_API:-https://api.github.com/repos/elvira-alec/ARKIZA-Server}
+api=${ARKIZA_API:-https://api.github.com/repos/elvira-alec/ARKIZA-Flightsim-Server}
 key=/etc/fpvsim/update.token
 file=arkiza-server-install.run
 [ "$(id -u)" = 0 ] || { echo "Please run:  sudo arkiza-update"; exit 1; }
