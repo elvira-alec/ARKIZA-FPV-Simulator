@@ -84,7 +84,7 @@ void drawRect(float x, float y, float w, float h, Color3 c, float alpha = 1);
 void drawText(float x, float y, float size, const std::string&, Color3 c, bool outline = true);  // size is glyph height
 float textWidth(const std::string&, float size);
 void drawOsd(const OsdData&, int w, int h);
-// Draws a finished picture as an analogue receiver shows it. snow, look and roll: see VideoLink.
-void drawVideo(unsigned tex, int w, int h, float snow, float look, float roll, double time);
+// Draws a finished picture as an analogue receiver shows it. snow and look: see VideoLink.
+void drawVideo(unsigned tex, int w, int h, float snow, float look, double time);
 void endOverlay();
 }  // namespace fpv

@@ -178,4 +178,5 @@ inline void rubble(Build& b, double lx, double ly, int n, C c) {
 using PropFn = std::function<void(Build&)>;
 void addBuildings(std::map<std::string, PropFn>&);  // buildings.cpp
 void addLandmarks(std::map<std::string, PropFn>&);
+void factory(Build&);  // factory.cpp
 }  // namespace fpv

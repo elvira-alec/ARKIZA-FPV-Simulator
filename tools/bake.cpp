@@ -1,0 +1,396 @@
+// Works out the light of a photographic map: fpv_bake data/maps/bando.json OUT [rays] [panorama.pfm turn_deg gain]
+// Writes OUT_light.ppm (indirect light, square root of a third), OUT_way.ppm (where it comes from: x, y; sun), and the
+// same two for the ground. Not part of the game; tools/bake.sh turns the results into the pictures that are.
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <thread>
+#include "real.h"
+using namespace fpv;
+struct F3 {
+  float x = 0, y = 0, z = 0;
+  F3 operator+(F3 b) const { return {x + b.x, y + b.y, z + b.z}; }
+  F3 operator*(float k) const { return {x * k, y * k, z * k}; }
+  F3 operator*(F3 b) const { return {x * b.x, y * b.y, z * b.z}; }
+};
+static float lum(F3 c) { return c.x * .2126f + c.y * .7152f + c.z * .0722f; }
+static double lin(int v) { return std::pow(v / 255.0, 2.2); }
+struct Tri {
+  V3 a, e1, e2, n;
+  int chart;  // -1: ground
+};
+struct Node {
+  float lo[3], hi[3];
+  int left, n;  // n > 0: leaf with triangles from left on
+};
+static std::vector<Tri> T;
+static std::vector<Node> N;
+static World W;
+static RealLayout L;
+static const int G = 1024;  // ground picture
+static int gUsed;
+static void build(int id, int from, int to) {
+  Node b{{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}, from, to - from};
+  V3 cl{1e9, 1e9, 1e9}, ch = -cl;
+  for (int i = from; i < to; i++) {
+    const V3 p[3] = {T[i].a, T[i].a + T[i].e1, T[i].a + T[i].e2}, c = (p[0] + p[1] + p[2]) * (1 / 3.);
+    for (int k = 0; k < 3; k++) {
+      for (auto& q : p) b.lo[k] = std::min(b.lo[k], float(q[k]) - 1e-4f), b.hi[k] = std::max(b.hi[k], float(q[k]) + 1e-4f);
+      cl[k] = std::min(cl[k], c[k]), ch[k] = std::max(ch[k], c[k]);
+    }
+  }
+  if (to - from > 4) {
+    double best = 1e30;
+    int ax = 0;
+    double cut = 0;
+    auto area = [](V3 lo, V3 hi) {
+      const V3 e = hi - lo;
+      return e.x < 0 ? 0 : e.x * e.y + e.y * e.z + e.z * e.x;
+    };
+    for (int k = 0; k < 3; k++)
+      for (int s = 1; s < 12; s++) {
+        const double c = cl[k] + (ch[k] - cl[k]) * s / 12;
+        V3 l0{1e9, 1e9, 1e9}, h0 = -l0, l1 = l0, h1 = h0;
+        int n0 = 0;
+        for (int i = from; i < to; i++) {
+          const V3 p[3] = {T[i].a, T[i].a + T[i].e1, T[i].a + T[i].e2};
+          const bool low = (p[0][k] + p[1][k] + p[2][k]) / 3 < c;
+          n0 += low;
+          for (auto& q : p)
+            for (int m = 0; m < 3; m++) (low ? l0 : l1)[m] = std::min((low ? l0 : l1)[m], q[m]), (low ? h0 : h1)[m] = std::max((low ? h0 : h1)[m], q[m]);
+        }
+        const double v = n0 * area(l0, h0) + (to - from - n0) * area(l1, h1);
+        if (n0 && n0 < to - from && v < best) best = v, ax = k, cut = c;
+      }
+    if (best < 1e29) {
+      const int m = int(std::partition(T.begin() + from, T.begin() + to, [&](const Tri& t) { return (t.a[ax] * 3 + t.e1[ax] + t.e2[ax]) / 3 < cut; }) - T.begin());
+      b.left = gUsed, b.n = 0, gUsed += 2;
+      N[id] = b;
+      build(b.left, from, m), build(b.left + 1, m, to);
+      return;
+    }
+  }
+  N[id] = b;
+}
+static int trace(V3 o, V3 d, double far_, double& dist, bool any) {
+  const float O[3] = {(float)o.x, (float)o.y, (float)o.z}, I[3] = {float(1 / d.x), float(1 / d.y), float(1 / d.z)};
+  float best = (float)far_;
+  int hit = -1, st[64], sp = 0;
+  st[sp++] = 0;
+  while (sp) {
+    const Node& b = N[st[--sp]];
+    float a = 0, e = best;
+    for (int k = 0; k < 3; k++) {
+      const float u = (b.lo[k] - O[k]) * I[k], v = (b.hi[k] - O[k]) * I[k];
+      a = std::max(a, std::min(u, v)), e = std::min(e, std::max(u, v));
+    }
+    if (a > e) continue;
+    if (!b.n) {
+      const Node &l = N[b.left], &r = N[b.left + 1];
+      const float dl = std::fabs(l.lo[0] + l.hi[0] - 2 * O[0]) + std::fabs(l.lo[1] + l.hi[1] - 2 * O[1]),
+                  dr = std::fabs(r.lo[0] + r.hi[0] - 2 * O[0]) + std::fabs(r.lo[1] + r.hi[1] - 2 * O[1]);
+      st[sp++] = dl < dr ? b.left + 1 : b.left, st[sp++] = dl < dr ? b.left : b.left + 1;
+      continue;
+    }
+    for (int i = b.left; i < b.left + b.n; i++) {
+      const Tri& t = T[i];
+      const V3 p = cross(d, t.e2);
+      const double det = dot(t.e1, p);
+      if (std::fabs(det) < 1e-12) continue;
+      const V3 s = o - t.a;
+      const double u = dot(s, p) / det;
+      if (u < -1e-6 || u > 1 + 1e-6) continue;
+      const V3 q = cross(s, t.e1);
+      const double v = dot(d, q) / det;
+      if (v < -1e-6 || u + v > 1 + 1e-6) continue;
+      const double m = dot(t.e2, q) / det;
+      if (m > 1e-4 && m < best) {
+        best = (float)m, hit = i;
+        if (any) return hit;
+      }
+    }
+  }
+  dist = best;
+  return hit;
+}
+static std::vector<F3> E, gE;        // indirect light so far
+static std::vector<float> sunA, gSun;  // share of the sun
+static F3 sunCol{3.6f, 3.05f, 2.45f};
+static Picture none;
+static std::vector<float> pano;
+static int pw, ph;
+static double turn = 0, gain = 1;
+static F3 sky(V3 d) {
+  if (pw) {
+    double u = std::atan2(d.y, d.x) / (2 * kPi) + turn, v = std::acos(clampv(d.z, -1., 1.)) / kPi;
+    u -= std::floor(u);
+    const int x = std::min(pw - 1, int(u * pw)), y = std::min(ph - 1, int(v * ph));
+    const float* p = &pano[(size_t(y) * pw + x) * 3];
+    return F3{p[0], p[1], p[2]} * float(gain);
+  }
+  if (d.z < 0) return {.16f, .15f, .12f};
+  const float k = (float)std::pow(d.z, .55);
+  F3 c = F3{.58f, .65f, .70f} * (1 - k) + F3{.16f, .28f, .47f} * k;
+  const float s = (float)std::max(0., dot(d, W.theme.sun));
+  return c + sunCol * (.09f * s * s * s * s);
+}
+static F3 colour(const Tri& t) {
+  if (t.chart < 0) return {.17f, .16f, .12f};
+  const Color3 c = W.faces[L.charts[t.chart].face].c;
+  return {(float)lin(c.r), (float)lin(c.g), (float)lin(c.b)};
+}
+template <class V>
+static auto pick(const std::vector<V>& v, int w, int h, double x, double y, int x0, int y0, int x1, int y1) {
+  x = clampv(x - .5, (double)x0, x1 - 1.001), y = clampv(y - .5, (double)y0, y1 - 1.001);
+  (void)h;
+  const int i = (int)x, j = (int)y;
+  const float a = float(x - i), b = float(y - j);
+  const size_t q = size_t(j) * w + i;
+  const int R = i + 1 < x1 ? 1 : 0, D = j + 1 < y1 ? w : 0;
+  return (v[q] * (1 - a) + v[q + R] * a) * (1 - b) + (v[q + D] * (1 - a) + v[q + D + R] * a) * b;
+}
+static F3 leaving(const Tri& t, V3 p, V3 d) {  // what a surface sends back
+  V3 n = t.n;
+  F3 e;
+  float s;
+  if (t.chart < 0) {
+    if (n.z < 0) n = -n;
+    const double x = (p.x / kGroundLight * .5 + .5) * G, y = (p.y / kGroundLight * .5 + .5) * G;
+    e = pick(gE, G, G, x, y, 0, 0, G, G), s = pick(gSun, G, G, x, y, 0, 0, G, G);
+  } else {
+    if (dot(n, d) > 0) return {};
+    const Chart& c = L.charts[t.chart];
+    const double x = c.x + 1.5 + (dot(p, c.U) - c.u0) / std::max(c.du, 1e-9), y = c.y + 1.5 + (dot(p, c.W) - c.w0) / std::max(c.dw, 1e-9);
+    e = pick(E, L.w, L.h, x, y, c.x, c.y, c.x + c.w, c.y + c.h), s = pick(sunA, L.w, L.h, x, y, c.x, c.y, c.x + c.w, c.y + c.h);
+  }
+  return colour(t) * (e + sunCol * (s * (float)std::max(0., dot(n, W.theme.sun))));
+}
+static void parallel(int n, const std::function<void(int)>& f) {
+  std::atomic<int> i{0};
+  std::vector<std::thread> t;
+  for (int k = 0; k < (int)std::max(1u, std::thread::hardware_concurrency()); k++)
+    t.emplace_back([&] {
+      for (int j; (j = i++) < n;) f(j);
+    });
+  for (auto& x : t) x.join();
+}
+struct Rng {
+  uint32_t s;
+  double operator()() {
+    s ^= s << 13, s ^= s >> 17, s ^= s << 5;
+    return s / 4294967296.0;
+  }
+};
+struct Got {
+  F3 e;
+  V3 way;
+};
+static Got gather(V3 p, V3 n, int rays, Rng& r) {
+  const V3 u = norm(cross(n, std::fabs(n.z) < .8 ? V3{0, 0, 1} : V3{1, 0, 0})), v = cross(n, u);
+  const double r0 = r(), r1 = r();
+  Got g;
+  for (int i = 0; i < rays; i++) {
+    double a = (i + r0) / rays, b = i * .6180339887 + r1;
+    b = (b - std::floor(b)) * 2 * kPi;
+    const double q = std::sqrt(a), z = std::sqrt(1 - a);
+    const V3 d = u * (q * std::cos(b)) + v * (q * std::sin(b)) + n * z;
+    double t;
+    const int h = trace(p, d, 400, t, false);
+    F3 c = h < 0 ? sky(d) : leaving(T[h], p + d * t, d);
+    const float l = lum(c);
+    if (l > 6) c = c * (6 / l);
+    g.e = g.e + c * (1.f / rays), g.way += d * (lum(c) / rays);
+  }
+  return g;
+}
+static float sunAt(V3 p, V3 n, int rays, Rng& r) {
+  const V3 s = W.theme.sun;
+  if (dot(n, s) <= .001) return 0;
+  const V3 u = norm(cross(s, {0, 0, 1})), v = cross(s, u);
+  float k = 0;
+  for (int i = 0; i < rays; i++) {
+    const double a = 2 * kPi * r(), q = .006 * std::sqrt(r());
+    double t;
+    k += trace(p, norm(s + u * (q * std::cos(a)) + v * (q * std::sin(a))), 400, t, true) < 0;
+  }
+  return k / rays;
+}
+// Texels of the rim lie beyond the edge of their face. On a level wall that is fine, but next to a corner they would be
+// inside the other wall, so they are pulled back until they are in the open.
+static bool place(const Chart& c, double x, double y, V3& p) {
+  const Face& F = W.faces[c.face];
+  V3 mid, n;
+  for (int k = 0; k < F.nv; k++) mid += W.verts[F.v0 + k] * (1. / F.nv);
+  const V3 q = c.at(W, x, y);
+  double deep;
+  for (double k : {0., .5, 1., 2., 3.5, 6.}) {
+    const V3 to = mid - q;
+    const double l = len(to), step = k * .16;
+    p = q + to * (l > 1e-6 ? std::min(1., step / l) : 0) + F.n * .012;
+    if (!W.contact(p, 2e-3, n, deep)) return true;
+  }
+  p = mid + F.n * .012;
+  return !W.contact(p, 2e-3, n, deep);
+}
+static void save(const std::string& f, int w, int h, const std::function<void(size_t, uint8_t*)>& px) {
+  std::vector<uint8_t> d(size_t(w) * h * 3);
+  for (size_t i = 0; i < size_t(w) * h; i++) px(i, &d[i * 3]);
+  std::ofstream o(f, std::ios::binary);
+  o << "P6\n" << w << " " << h << "\n255\n";
+  o.write((char*)d.data(), std::streamsize(d.size()));
+}
+static uint8_t by(double v) { return (uint8_t)clampv(std::lround(v * 255), 0L, 255L); }
+int main(int argc, char** argv) {
+  if (argc < 3) return fprintf(stderr, "usage: fpv_bake map.json out [rays] [panorama.pfm turn gain]\n"), 1;
+  W = World::load(argv[1]);
+  L = realLayout(W);
+  const std::string out = argv[2];
+  const int rays = argc > 3 ? atoi(argv[3]) : 64;
+  if (argc > 4) {
+    std::ifstream f(argv[4], std::ios::binary);
+    std::string m;
+    double sc;
+    f >> m >> pw >> ph >> sc;
+    f.get();
+    std::vector<float> d(size_t(pw) * ph * 3);
+    f.read((char*)d.data(), std::streamsize(d.size() * 4));
+    pano.resize(d.size());
+    for (int y = 0; y < ph; y++) memcpy(&pano[size_t(y) * pw * 3], &d[size_t(ph - 1 - y) * pw * 3], size_t(pw) * 12);
+    turn = argc > 5 ? atof(argv[5]) / 360 : 0, gain = argc > 6 ? atof(argv[6]) : 1;
+  }
+  for (size_t i = 0; i < L.charts.size(); i++) {
+    const Face& F = W.faces[L.charts[i].face];
+    for (int k = 1; k + 1 < F.nv; k++) {
+      const V3 a = W.verts[F.v0];
+      T.push_back({a, W.verts[F.v0 + k] - a, W.verts[F.v0 + k + 1] - a, F.n, (int)i});
+    }
+  }
+  const Terrain& t = W.terrain;
+  for (int j = 0; j + 1 < t.n; j++)
+    for (int i = 0; i + 1 < t.n; i++) {
+      auto P = [&](int a, int b) { return V3{(i + a) * t.cell - t.half, (j + b) * t.cell - t.half, t.at(i + a, j + b)}; };
+      const V3 a = P(0, 0), b = P(1, 0), c = P(1, 1), d = P(0, 1);
+      T.push_back({a, b - a, c - a, norm(cross(b - a, c - a)), -1}), T.push_back({a, c - a, d - a, norm(cross(c - a, d - a)), -1});
+    }
+  N.resize(T.size() * 2 + 2), gUsed = 1;
+  build(0, 0, (int)T.size());
+  const size_t n = size_t(L.w) * L.h;
+  E.assign(n, {}), sunA.assign(n, 0), gE.assign(size_t(G) * G, {}), gSun.assign(size_t(G) * G, 0);
+  std::vector<V3> way(n), gWay(size_t(G) * G);
+  auto ground = [&](int x, int y, V3& p, V3& nn) {
+    const double X = ((x + .5) / G * 2 - 1) * kGroundLight, Y = ((y + .5) / G * 2 - 1) * kGroundLight;
+    p = {X, Y, t.height(X, Y, &nn) + .012};
+    V3 k;
+    double deep;
+    return !W.contact(p + V3{0, 0, .01}, 1e-3, k, deep);
+  };
+  parallel((int)L.charts.size(), [&](int i) {
+    const Chart& c = L.charts[i];
+    Rng r{uint32_t(i) * 2654435761u + 7};
+    for (int y = 0; y < c.h; y++)
+      for (int x = 0; x < c.w; x++) {
+        float s = 0;
+        for (int k = 0; k < 4; k++) {
+          V3 p;
+          if (place(c, x + .25 + .5 * (k & 1) - .5, y + .25 + .5 * (k >> 1) - .5, p)) s += .25f * sunAt(p, W.faces[c.face].n, 6, r);
+        }
+        sunA[size_t(c.y + y) * L.w + c.x + x] = s;
+      }
+  });
+  parallel(G, [&](int y) {
+    Rng r{uint32_t(y) * 2654435761u + 99};
+    for (int x = 0; x < G; x++) {
+      V3 p, nn;
+      if (ground(x, y, p, nn)) gSun[size_t(y) * G + x] = sunAt(p, nn, 16, r);
+    }
+  });
+  for (int pass = 0; pass < 3; pass++) {
+    const int k = pass == 2 ? rays : std::max(16, rays / 4);
+    std::vector<F3> e2(n), g2(size_t(G) * G);
+    parallel((int)L.charts.size(), [&](int i) {
+      const Chart& c = L.charts[i];
+      Rng r{uint32_t(i + pass * 77777) * 2654435761u + 13};
+      const V3 nn = W.faces[c.face].n;
+      std::vector<Got> g(size_t(c.w) * c.h);
+      std::vector<char> ok(g.size(), 0);
+      for (int y = 0; y < c.h; y++)
+        for (int x = 0; x < c.w; x++) {
+          V3 p;
+          if ((ok[size_t(y) * c.w + x] = place(c, x, y, p))) g[size_t(y) * c.w + x] = gather(p, nn, k, r);
+        }
+      for (int y = 0; y < c.h; y++)  // a small blur against the noise
+        for (int x = 0; x < c.w; x++) {
+          F3 s;
+          V3 v;
+          float q = 0;
+          for (int b = -1; b <= 1; b++)
+            for (int a = -1; a <= 1; a++) {
+              const int X = x + a, Y = y + b;
+              if (X < 0 || Y < 0 || X >= c.w || Y >= c.h || !ok[size_t(Y) * c.w + X]) continue;
+              const float m = (a ? .5f : 1) * (b ? .5f : 1);
+              auto& o = g[size_t(Y) * c.w + X];
+              s = s + o.e * m, v += o.way * m, q += m;
+            }
+          const size_t d = size_t(c.y + y) * L.w + c.x + x;
+          if (q > 0) e2[d] = s * (1 / q), way[d] = v * (1 / q);
+        }
+    });
+    parallel(G, [&](int y) {
+      Rng r{uint32_t(y + pass * 5555) * 2654435761u + 5};
+      for (int x = 0; x < G; x++) {
+        V3 p, nn;
+        if (!ground(x, y, p, nn)) continue;
+        auto g = gather(p, nn, std::max(16, k / 2), r);
+        g2[size_t(y) * G + x] = g.e, gWay[size_t(y) * G + x] = g.way;
+      }
+    });
+    E = e2, gE = g2;
+    fprintf(stderr, "bounce %d done\n", pass + 1);
+  }
+  auto light = [](F3 c, uint8_t* o) { o[0] = by(std::sqrt(c.x / 3)), o[1] = by(std::sqrt(c.y / 3)), o[2] = by(std::sqrt(c.z / 3)); };
+  save(out + "_light.ppm", L.w, L.h, [&](size_t i, uint8_t* o) { light(E[i], o); });
+  std::vector<int> own(n, -1);
+  for (size_t i = 0; i < L.charts.size(); i++) {
+    auto& c = L.charts[i];
+    for (int y = 0; y < c.h; y++)
+      for (int x = 0; x < c.w; x++) own[size_t(c.y + y) * L.w + c.x + x] = (int)i;
+  }
+  save(out + "_way.ppm", L.w, L.h, [&](size_t i, uint8_t* o) {
+    const float l = std::max(lum(E[i]), 1e-4f);
+    const V3 u = own[i] < 0 ? V3{} : L.charts[own[i]].U, v = own[i] < 0 ? V3{} : L.charts[own[i]].W;
+    o[0] = by(dot(way[i], u) / l * .5 + .5), o[1] = by(dot(way[i], v) / l * .5 + .5), o[2] = by(sunA[i]);
+  });
+  save(out + "_ground.ppm", G, G, [&](size_t i, uint8_t* o) { light(gE[i], o); });
+  save(out + "_groundway.ppm", G, G, [&](size_t i, uint8_t* o) {
+    const float l = std::max(lum(gE[i]), 1e-4f);
+    o[0] = by(gWay[i].x / l * .5 + .5), o[1] = by(gWay[i].y / l * .5 + .5), o[2] = by(gSun[i]);
+  });
+  std::ofstream(out + "_key.txt") << L.key << "\n";
+  // Views for the author: OUT_viewN.ppm, no textures.
+  struct View {
+    V3 p;
+    double yaw, pitch;
+  };
+  const View views[] = {{{-52, -14, 5}, 22, 2}, {{-27, -3, 2.4}, 8, 4}, {{4, 4, 5.6}, -20, -10}, {{39, -9, 5.2}, 90, 0}, {{62, 34, 14}, -140, -12}, {{-10, -40, 9}, 80, -6}};
+  int id = 0;
+  for (auto& w : views) {
+    const int X = 800, Y = 450;
+    std::vector<F3> im(size_t(X) * Y);
+    parallel(Y, [&](int y) {
+      for (int x = 0; x < X; x++) {
+        const double a = std::tan(50 * kPi / 180), sx = (1 - (x + .5) / X * 2) * a, sy = (1 - (y + .5) / Y * 2) * a * Y / X;
+        const Quat q = Quat::axis({0, 0, 1}, w.yaw * kPi / 180) * Quat::axis({0, 1, 0}, -w.pitch * kPi / 180);
+        const V3 d = norm(q.rot({1, sx, sy}));
+        double tt;
+        const int h = trace(w.p, d, 900, tt, false);
+        im[size_t(y) * X + x] = h < 0 ? sky(d) : leaving(T[h], w.p + d * tt, d);
+      }
+    });
+    save(out + "_view" + std::to_string(id++) + ".ppm", X, Y, [&](size_t i, uint8_t* o) {
+      auto f = [](float v) { return by(std::pow(std::max(0.f, 1 - std::exp(-v * 1.9f)), 1 / 2.2f)); };
+      o[0] = f(im[i].x), o[1] = f(im[i].y), o[2] = f(im[i].z);
+    });
+  }
+}

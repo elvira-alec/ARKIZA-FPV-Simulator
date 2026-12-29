@@ -25,6 +25,21 @@ struct Face {
   Color3 c;
   uint8_t mat = 255;  // surface pattern, see render/textures.h; 255 = chosen from the colour
 };
+// Surfaces with photographs and baked light (Face::mat from here on), see render/real.h.
+enum Real : uint8_t {
+  rConcrete = 32,
+  rFloor,
+  rPlaster,
+  rOffice,
+  rBrick,
+  rRust,
+  rSheet,
+  rWood,
+  rTiles,
+  rRoof,
+  rRubble,
+  rEnd
+};
 struct Solid {
   V3 lo, hi;
   uint32_t f0;
@@ -65,6 +80,7 @@ struct Theme {
 };
 struct World {
   std::string id, name;
+  std::string light;  // folder with the pictures of a photographic map, empty on all others
   uint32_t uid = 0;  // changes with every load, so renderers know when to rebuild
   Terrain terrain;
   std::vector<V3> verts;

@@ -646,6 +646,7 @@ const std::map<std::string, PropFn>& catalogue() {
         {"ruin_house", ruinHouse},
         {"abbey", abbey},
         {"bando", bando},
+        {"factory", factory},
         {"aqueduct", aqueduct},
         {"frame_barn", frameBarn},
         {"henge", henge},

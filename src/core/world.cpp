@@ -376,6 +376,7 @@ World World::load(const std::string& path) {
     w.size = j["size"];
     w.spawnYaw = j["spawn_yaw_deg"].get<double>() * kPi / 180;
     w.waterZ = j.value("water_z", -1e9);
+    if (j.contains("photographs")) w.light = path.substr(0, path.find_last_of("/\\") + 1) + "../" + j["photographs"].get<std::string>();
     if (j.contains("theme")) {
       auto& t = j["theme"];
       auto c = [&](const char* k, Color3& o) {

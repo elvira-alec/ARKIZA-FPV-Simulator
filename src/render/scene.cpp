@@ -1319,7 +1319,7 @@ static void drawSticks(const OsdData& o, int w, int h) {
 // The picture as an analogue receiver shows it. Every line carries its own timing, brightness and colour,
 // so each effect works on whole lines: jitter and tearing move them, weak colour bursts turn them grey, and
 // the clicks of an FM receiver below its threshold leave short bright or dark dashes with a tail.
-void drawVideo(unsigned tex, int w, int h, float snow, float look, float roll, double time) {
+void drawVideo(unsigned tex, int w, int h, float snow, float look, double time) {
   static struct {
     unsigned id = 0;
     int locs[32], k = -1, r = -1;
@@ -1333,7 +1333,7 @@ void drawVideo(unsigned tex, int w, int h, float snow, float look, float roll, d
                        : "#version 330\n#define IN in\nout vec4 COL;\n";
     v += "IN vec3 vertexPosition;IN vec2 vertexTexCoord;uniform mat4 mvp;OUT vec2 t;"
          "void main(){t=vertexTexCoord;gl_Position=mvp*vec4(vertexPosition,1.0);}";
-    f += R"(IN vec2 t;uniform sampler2D texture0;uniform vec4 k;uniform vec4 r; // k: snow, look, field, roll; r: size
+    f += R"(IN vec2 t;uniform sampler2D texture0;uniform vec4 k;uniform vec4 r; // k: snow, look, field; r: size
 float h(vec2 p){vec3 q=fract(vec3(p.xyx)*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float vn(float x,float s){float i=floor(x),f=x-i;f=f*f*(3.0-2.0*f);return mix(h(vec2(i,s)),h(vec2(i+1.0,s)),f);}
 float clicks(float x,float n,float line,float fr,float p){ // FM clicks: a hard edge and a ringing tail
@@ -1343,7 +1343,7 @@ float clicks(float x,float n,float line,float fr,float p){ // FM clicks: a hard 
 vec3 pic(float x,float y){return texture(texture0,vec2(clamp(x,0.0,1.0),1.0-y)).rgb;}
 float luma(vec3 c){return dot(c,vec3(0.299,0.587,0.114));}
 void main(){
- float s=k.x,fr=k.z,y=fract(t.y+k.w),line=floor(t.y*288.0),pl=floor(y*288.0);
+ float s=k.x,fr=k.z,y=t.y,line=floor(t.y*288.0),pl=floor(y*288.0);
  float jit=(h(vec2(line,fr))-0.5)*(0.0009+0.035*s*s*s);
  float torn=smoothstep(1.0-0.62*s*s,1.02,vn(y*6.0+fr*0.61,2.0))*step(0.12,s);
  float x=t.x+jit+torn*(vn(line*0.11,fr+7.0)-0.35)*0.34*(0.3+s)+exp(-y*20.0)*s*0.09*(vn(fr*0.13,3.0)-0.3);
@@ -1354,19 +1354,18 @@ void main(){
  l+=(luma(g)-l)*0.16*smoothstep(0.08,0.4,s)*(0.4+0.6*vn(fr*0.21,5.0)); // echo from a wall
  float cx=x-px*2.0;
  vec3 m=(pic(cx-px*4.5,y)+pic(cx-px*1.5,y)+pic(cx+px*1.5,y)+pic(cx+px*4.5,y))*0.25; // colour is far less sharp
- float ml=luma(m);vec2 uv=vec2(m.b-ml,m.r-ml)*0.92;
+ float ml=luma(m);vec2 uv=vec2(m.b-ml,m.r-ml)*1.06;
  float seg=floor(x*46.0+h(vec2(pl,fr))*3.0);
- uv+=(vec2(h(vec2(seg+pl*5.0,fr+31.0)),h(vec2(seg+pl*5.0,fr+47.0)))-0.5)*(0.02+0.55*s);
+ uv+=(vec2(h(vec2(seg+pl*5.0,fr+31.0)),h(vec2(seg+pl*5.0,fr+47.0)))-0.5)*(0.006+0.48*s);
  float turn=(vn(pl*0.09+fr*0.7,13.0)-0.5)*3.6*s*s;uv=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*uv;
- uv*=1.0-smoothstep(0.42,0.72,s+(vn(pl*0.05+fr*0.31,17.0)-0.5)*0.5);   // colour killer, in bands
+ uv*=1.0-smoothstep(0.50,0.86,s+(vn(pl*0.05+fr*0.31,17.0)-0.5)*0.42);   // colour killer, in bands
  float grain=h(vec2(floor(t.x*420.0+h(vec2(line,fr+5.0))*9.0),line+fr*1.7))+h(vec2(floor(t.x*210.0),line*1.3+fr*2.3))-1.0;
- l=0.035+l*0.94+grain*(0.022+0.42*s*s);
+ l=mix(l,smoothstep(0.0,1.0,l),0.22)+grain*(0.009+0.44*s*s);
  float p=smoothstep(0.07,1.0,s);
  l+=clicks(t.x,16.0,line,fr,p*0.8)+0.8*clicks(t.x,41.0,line,fr+101.0,p*p*0.75);
  float dead=smoothstep(0.72,1.0,s);l=mix(l,0.40+grain*0.55,dead);uv*=1.0-dead;
  float off=step(1.0,x)+step(x,0.0);l=mix(l,0.02+0.1*abs(grain),min(off,1.0)*(1.0-dead));uv*=1.0-min(off,1.0);
- if(k.w>0.004&&k.w<0.996)l*=smoothstep(0.0,0.004,abs(y-0.965)-0.03);     // the gap between two pictures
- l*=1.0-0.13*smoothstep(560.0,1000.0,r.y)*(0.5+0.5*cos(6.2831853*t.y*288.0));
+ l*=1.0-0.05*smoothstep(560.0,1000.0,r.y)*(0.5+0.5*cos(6.2831853*t.y*288.0));
  vec3 o=vec3(l+uv.y,l-0.194*uv.x-0.509*uv.y,l+uv.x);
  COL=vec4(mix(pic(t.x,t.y),clamp(o,0.0,1.0),k.y),1.0);
 })";
@@ -1382,7 +1381,7 @@ void main(){
   rlDisableBackfaceCulling();
   rlSetShader(V.id, V.locs);
   rlEnableShader(V.id);
-  const float k[4] = {snow, look, (float)std::floor(std::fmod(time * 50, 997.0)), roll}, r[4] = {(float)w, (float)h, 0, 0};
+  const float k[4] = {snow, look, (float)std::floor(std::fmod(time * 50, 997.0)), 0}, r[4] = {(float)w, (float)h, 0, 0};
   rlSetUniform(V.k, k, RL_SHADER_UNIFORM_VEC4, 1);
   rlSetUniform(V.r, r, RL_SHADER_UNIFORM_VEC4, 1);
   rlSetTexture(tex);

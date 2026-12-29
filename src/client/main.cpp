@@ -3510,7 +3510,7 @@ struct App {
     if (viaTex) rlDisableFramebuffer();
     fpv::beginOverlay(W, H);
     if (air)
-      fpv::drawVideo(rt.texture.id, W, H, video.snow, video.look, video.roll, wallT);
+      fpv::drawVideo(rt.texture.id, W, H, video.snow, video.look, wallT);
     else if (viaTex) {  // stretch the smaller picture over the window
       rlSetTexture(rt.texture.id);
       rlBegin(RL_QUADS);

@@ -1,0 +1,48 @@
+// Photographic surfaces with baked light. The shapes stay simple; everything finer comes from pictures: colour, relief,
+// peeling paint, and the light of sun, sky and all their bounces, worked out once by tools/bake.cpp. Shared by both
+// renderers and the baker, so it knows nothing of OpenGL.
+#pragma once
+#include <memory>
+#include "world.h"
+namespace fpv {
+constexpr int kReals = rEnd - rConcrete;
+struct RealVtx {
+  float p[3], uv[2], lm[2];  // place, metres along the surface, place on the light picture
+  float edge[4];             // metres to each real edge of the face, 99 where the surface goes on
+  int8_t n[4], t[4];
+  uint8_t c[4];  // average colour of the surface
+  uint8_t m[4];  // material
+};
+struct Chart {  // one visible face on the light picture
+  uint32_t face;
+  V3 U, W;          // its axes
+  double u0, w0;    // corner in metres
+  int x, y, w, h;   // texels, with a rim of one around
+  double du, dw;    // metres per texel
+  V3 at(const World& wd, double tx, double ty) const {  // world position of a texel
+    const Face& f = wd.faces[face];
+    return f.n * f.d + U * (u0 + (tx - x - 1) * du) + W * (w0 + (ty - y - 1) * dw);
+  }
+};
+struct RealLayout {
+  std::vector<Chart> charts;
+  int w = 2048, h = 0;
+  uint32_t key = 0;  // changes with the shapes: tells whether a light picture still fits
+};
+RealLayout realLayout(const World&);
+struct RealMesh {
+  std::vector<RealVtx> v;  // triangles, sorted by material
+  int first[kReals + 1] = {};
+};
+RealMesh realMesh(const World&, const RealLayout&);
+constexpr double kGroundLight = 100;  // the light picture of the ground reaches this far to each side
+struct Picture {
+  int w = 0, h = 0;
+  std::vector<uint8_t> px;  // RGB
+  explicit operator bool() const { return w > 0; }
+};
+Picture loadPicture(const std::string& path, int shrink = 1);  // JPEG; empty when it is not there
+std::vector<uint8_t> groundCover(const World&, int n);         // RGBA: asphalt, gravel, grass, puddles; n by n, whole terrain
+extern const char* const kRealNames[kReals];
+extern const float kRealTile[kReals];  // metres per repeat of the picture
+}  // namespace fpv
