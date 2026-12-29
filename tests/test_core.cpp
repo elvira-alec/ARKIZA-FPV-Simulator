@@ -83,6 +83,103 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 100; i++) physicsStep(s, p5, sky, m, quiet, 1, i, 1e-3);
     CHECK(std::fabs(s.vel.z + kG * 0.1) < 0.02, "vz %.4f", s.vel.z);
   }
+  // --- against exact solutions
+  for (auto* pp : {&p5, &pa}) {
+    const float off[4] = {};
+    QuadParams vac = *pp;  // no air: no drag and no propellers
+    vac.cda = {};
+    auto thrown = [&](V3 w) {
+      QuadState s;
+      s.pos.z = 1000, s.w = w;
+      for (double& x : s.prop) x = 0;
+      return s;
+    };
+    QuadState s = thrown({14, 3, 10});  // tumbling without torque keeps energy and angular momentum
+    const double e0 = dot(s.w, vac.inertia * s.w);
+    const V3 l0 = vac.inertia * s.w;
+    for (int i = 0; i < 10000; i++) physicsStep(s, vac, sky, off, quiet, 1, i, 1e-3);
+    const double de = dot(s.w, vac.inertia * s.w) / e0 - 1, dl = len(s.q.rot(vac.inertia * s.w) - l0) / len(l0);
+    printf("tumbling 10 s: energy %+.5f %%, angular momentum %.5f %%\n", de * 100, dl * 100);
+    CHECK(std::fabs(de) < 1e-4 && dl < 1e-3, "tumble: energy %+.4f, momentum %.4f", de, dl);
+    QuadParams top = vac;  // a body with equal roll and pitch inertia: its rates circle at (C - A) / A times the yaw rate
+    const double A = vac.inertia.m[0][0], C = vac.inertia.m[2][2];
+    top.inertia = M3{}, top.inertia.m[0][0] = top.inertia.m[1][1] = A, top.inertia.m[2][2] = C;
+    top.inertiaInv = top.inertia.inverse();
+    s = thrown({8, 0, 20});
+    for (int i = 0; i < 1000; i++) physicsStep(s, top, sky, off, quiet, 1, i, 1e-3);
+    const double turn = (C - A) / A * 20;
+    CHECK(len(s.w - V3{8 * std::cos(turn), 8 * std::sin(turn), 20}) < 0.03, "spinning top: %.3f %.3f %.3f", s.w.x, s.w.y, s.w.z);
+    s = thrown({});  // fall with drag: v = vt tanh(g t / vt)
+    for (int i = 0; i < 5000; i++) physicsStep(s, *pp, sky, off, quiet, 1, i, 1e-3);
+    const double vt = std::sqrt(2 * pp->mass * kG / (kRho * pp->cda.z));
+    CHECK(std::fabs(-s.vel.z / (vt * std::tanh(kG * 5 / vt)) - 1) < 1e-3 &&
+              std::fabs((1000 - s.pos.z) / (vt * vt / kG * std::log(std::cosh(kG * 5 / vt))) - 1) < 1e-3,
+          "fall for 5 s: %.3f m/s, %.3f m", s.vel.z, 1000 - s.pos.z);
+    // on the ground
+    World floor;
+    SimOptions firm = quiet;
+    firm.rules.god = true;
+    resetQuad(s, *pp, floor);
+    for (int i = 0; i < 1500; i++) physicsStep(s, *pp, floor, off, firm, 1, i, 1e-3);
+    V3 at = s.pos;
+    for (int i = 0; i < 10000; i++) physicsStep(s, *pp, floor, off, firm, 1, i, 1e-3);
+    CHECK(len(s.pos - at) < 2e-3, "a resting quad stays where it is, it moved %.1f mm in 10 s", len(s.pos - at) * 1e3);
+    at = s.pos;
+    s.vel.x = 3;
+    for (int i = 0; i < 2000; i++) physicsStep(s, *pp, floor, off, firm, 1, i, 1e-3);
+    const double way = 9 / (2 * floor.friction * kG);
+    CHECK(std::fabs((s.pos.x - at.x) / way - 1) < 0.08, "slides %.3f m, exactly %.3f m", s.pos.x - at.x, way);
+    s.pos.z += 1;
+    double down = 0, back = 0;
+    for (int i = 0; i < 700; i++) {
+      physicsStep(s, *pp, floor, off, firm, 1, i, 1e-3);
+      down = std::min(down, s.vel.z), back = std::max(back, s.vel.z);
+    }
+    // A little less than the restitution when one side lands a moment before the other, never more.
+    CHECK(-back / down > 0.2 && -back / down < floor.restitution + 0.03, "bounces with %.2f of its speed", -back / down);
+    std::srand(3);
+    auto U = [](double a) { return a * (2.0 * std::rand() / RAND_MAX - 1); };
+    double gain = 0;
+    int moving = 0;
+    for (int k = 0; k < 100; k++) {  // no throw may gain energy from the ground
+      resetQuad(s, *pp, floor);
+      s.pos.z = .4, s.vel = {U(12), U(12), -4 + U(4)}, s.w = {U(25), U(25), U(25)};
+      s.q = Quat::axis(norm(V3{U(1), U(1), U(1)}), U(3));
+      auto energy = [&] {
+        return .5 * pp->mass * dot(s.vel, s.vel) + .5 * dot(s.w, pp->inertia * s.w) + pp->mass * kG * s.pos.z;
+      };
+      const double all = energy();
+      double e = all, more = 0;
+      for (int i = 0; i < 5000; i++) {
+        physicsStep(s, *pp, floor, off, firm, 1, i, 1e-3);
+        const double now = energy();
+        more += std::max(0.0, now - e), e = now;
+      }
+      gain = std::max(gain, more / all);
+      moving += len(s.vel) > .05;
+    }
+    CHECK(gain < 0.01 && moving == 0, "throws gain up to %.2f %% energy, %d never rest", gain * 100, moving);
+  }
+  {  // a pole of 4 cm stops nobody only by being between two steps
+    World w;
+    std::vector<V3> a{{4.98, -.02, 0}, {5.02, -.02, 0}, {5.02, .02, 0}, {4.98, .02, 0}}, b = a;
+    for (auto& v : b) v.z = 60;
+    std::vector<std::vector<V3>> f{a, b};
+    for (int i = 0; i < 4; i++) f.push_back({a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]});
+    w.addSolid(f, {Color3{}});
+    w.buildGrid();
+    const float off[4] = {};
+    int missed = 0;
+    for (int k = 0; k < 100; k++) {
+      QuadState s;
+      resetQuad(s, p5, w);
+      s.pos = {4.4 + k * .0004, (k % 21 - 10) * .008, 30}, s.vel = {45, 0, 0};
+      s.q = Quat::axis({0, 1, 0}, .6);
+      for (int i = 0; i < 30; i++) physicsStep(s, p5, w, off, quiet, 1, i, 1e-3);
+      missed += len(s.vel - V3{45, 0, 0}) < 2;
+    }
+    CHECK(missed == 0, "%d of 100 flew through a pole at 45 m/s", missed);
+  }
   // --- ground effect adds thrust near the ground, wash removes it in a descent
   auto lift = [&](double z, double vz, double washS) {
     QuadState s;
@@ -358,10 +455,51 @@ int main(int argc, char** argv) {
       printf("%s: built-in vs Betaflight SITL, body-rate difference %.1f deg/s rms over 5.4 s of stick steps\n",
              p->config.name.c_str(), rms);
       CHECK(b.out.armed, "SITL armed");
-      CHECK(rms < 15, "rms %.1f", rms);
+      CHECK(rms < 1, "rms %.1f", rms);
+      // Both get the same sensors, the firmware flies: hard yaw, and waiting on the ground with a stick to the side.
+      for (int kind : {0, 1}) {
+        World floor;
+        SitlFc fw(sitl, data + "/betaflight_base.cli", p->config.cli, rates);
+        Craft c;
+        resetQuad(c.s, *p, kind ? floor : sky);
+        if (!kind) c.s.pos.z = 300;
+        double worst = 0;
+        for (int i = 0; i < 2500; i++) {
+          RcInput r;
+          r.arm = i > 50;
+          if (i > 200) kind ? r.roll = .1f : r.throttle = .3f;
+          if (!kind && i > 600) r.yaw = i / 300 % 2 ? 1.f : -1.f;
+          const FcIn in = c.sense(*p, r, i / 4 + 1, o, i);
+          const FcOut own = c.fc.step(in, 1e-3), real = fw.step(in, 1000);
+          for (int k = 0; k < 3; k++) worst = std::max<double>(worst, std::fabs(own.iterm[k] - real.iterm[k]));
+          c.apply(*p, kind ? floor : sky, real, o, i);
+        }
+        printf("%s %s: I-term differs by at most %.1f\n", p->config.name.c_str(), kind ? "on the ground" : "in hard yaw", worst);
+        CHECK(worst < 20 && c.out.armed, "I-term differs by %.1f", worst);
+      }
     }
   else
     printf("SITL comparison skipped: no betaflight_sitl path given\n");
+  {  // filters that run out must reach zero: denormal numbers cost many times the time of all other physics
+    Craft c;
+    resetQuad(c.s, p5, sky);
+    c.s.pos.z = 300;
+    for (int i = 0; i < 3000; i++) {
+      RcInput r;
+      r.arm = i > 50, r.mode = i % 1000 < 500;
+      r.throttle = i > 100 && i < 2000 ? .3f : 0, r.roll = r.pitch = i > 300 && i < 600 ? .4f : 0;
+      c.step(p5, sky, r, i / 4 + 1, quiet, i);
+    }
+    int tiny = 0;
+    auto look = [&](const float* f, int n) {
+      for (int i = 0; i < n; i++) tiny += std::fpclassify(f[i]) == FP_SUBNORMAL;
+    };
+    const BuiltinFc& f = c.fc;
+    for (int a = 0; a < 3; a++) look(f.pt[a], 3), look(f.ffLp[a], 3), look(f.dr[a], 2), look(f.dl[a], 2);
+    look(f.angF[0], 3), look(f.angF[1], 3), look(f.angFf[0], 3), look(f.angFf[1], 3), look(f.ag, 2), look(f.thr, 3);
+    look(f.relax, 3), look(&f.boost, 1), look(&f.yawP, 1);
+    CHECK(tiny == 0, "%d denormal filter values", tiny);
+  }
   {  // --- leaving the track ends the laps, racing beside the line or slowly does not
     std::vector<V3> line{{0, 0, 2}, {60, 0, 2}};
     auto after = [&](V3 p, double room, double usual, double secs) {
