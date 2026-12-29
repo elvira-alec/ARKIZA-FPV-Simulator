@@ -1,4 +1,4 @@
-# FPV Simulator
+# ARKIZA Flight Sim
 
 An FPV quadcopter simulator for Linux and Windows, with a server for a small board such as the Orange Pi 4 Pro.
 
@@ -7,13 +7,32 @@ An FPV quadcopter simulator for Linux and Windows, with a server for a small boa
 - **Windows uses the built-in controller, not Betaflight SITL.** It follows Betaflight closely (about 2 to 3°/s difference in rotation speed). Windows players who join a Linux server fly with Betaflight there.
 - Three stock quads (5-inch 6S, Air75 II, 3-inch 3S), your own quads, five maps, laps, multiplayer.
 
-Not yet tested: Windows, a real radio, a real GPU, sound output, the Orange Pi, play over the internet. See [docs/decisions.md](docs/decisions.md) for sources and known gaps, [docs/perf.md](docs/perf.md) for measurements.
+Not yet tested: a real Windows PC (only Wine), a real radio, a real GPU, sound output, the Orange Pi, play over the internet. See [docs/decisions.md](docs/decisions.md) for sources and known gaps, [docs/perf.md](docs/perf.md) for measurements.
 
 ## Quick start
 
 `tools/package.sh` writes the packages to `dist/`.
 
-### Linux
+### Windows: the simulator
+
+Double-click `ARKIZA-Flight-Sim-Setup.exe`. It needs no administrator rights, adds Start menu and desktop shortcuts, and works without any server.
+
+- The program is not signed, so Windows may warn: choose "More info", then "Run anyway".
+- Without installing: unpack `ARKIZA-Flight-Sim-Portable.zip` completely and start `ARKIZA Flight Sim.exe`.
+- To remove it, use Windows Settings, Apps. Your settings and lap times stay.
+
+### Orange Pi: the server
+
+Copy `arkiza-server-install.run` to the board and run one command. Run the same command with a newer file to update.
+
+```bash
+sudo bash arkiza-server-install.run
+```
+
+It prints the address and the owner token. Enter both in the game under "Server and name", then choose "Fly online".
+For play from outside your home, see the section about the server below.
+
+### Linux desktop (optional)
 
 ```bash
 tar xzf fpvsim-linux-x86_64.tar.gz
@@ -26,11 +45,6 @@ fpvsim-linux-x86_64/fpvsim
 - `./install.sh` in that folder adds a menu entry for your user. `./install.sh --remove` removes it.
 - There may also be a single-file version: `fpvsim-x86_64.AppImage`. Make it executable and start it.
 - You need OpenGL 3.3 and a system with glibc 2.31 or newer (Ubuntu 20.04, Debian 11 or later).
-
-### Windows
-
-1. Unpack `fpvsim-windows-x86_64.zip` completely.
-2. Start `fpv_client.exe`. It is not signed, so Windows may warn: choose "More info", then "Run anyway".
 
 ### First flight
 
@@ -52,6 +66,7 @@ Every function can be changed under "Controls", to keys, sticks, switches or but
 | Reset (new quad) | R | Button 2 |
 | Change view | V | Button 3 |
 | Set checkpoint | C | |
+| Track on/off | T | |
 | Pause menu | P or Esc | |
 | Full screen | F11 | |
 | Camera tilt | Page Up/Down, or Up/Down arrows while a controller flies | |
@@ -86,7 +101,14 @@ For a gamepad whose throttle stick springs back, set "Throttle" to "zero at stic
 
 ## Laps and checkpoints
 
-In the pause menu, "Laps" chooses between the gates of the map, your own course, and off. Laps run one after another without stopping.
+There is no race mode to choose. You load a map and fly.
+
+- **Free flight** is the normal state: no timer, no arrows, only the start gate is faintly visible.
+- **Fly through the start gate** and the laps begin: timer, arrows and checkpoints appear. Laps run one after another without stopping.
+- **Fly away from the track** and after 2 to 4 seconds everything disappears again. Your best lap is kept. A crash also ends the lap.
+- **Press T** (or a switch you choose under "Controls") to turn the track off completely, so nothing can start by accident. The choice is remembered.
+
+In the pause menu, "Track" chooses between the gates of the map, your own course, and off.
 
 - **Timer** at the top: green when you are ahead, red when behind. It compares with your best lap or the lap before.
 - **Checkpoints** are bright green panes. Speed and split time appear as you pass.
@@ -149,7 +171,7 @@ The enhanced renderer has been tested with a software OpenGL driver only. Its sp
 
 ## Server on the Orange Pi
 
-Copy `fpvsim-server-aarch64.tar.gz` to the board (64-bit Linux), then:
+The quick way is `sudo bash arkiza-server-install.run`. To do the same by hand, copy `fpvsim-server-aarch64.tar.gz` to the board (64-bit Linux), then:
 
 ```bash
 tar xzf fpvsim-server-aarch64.tar.gz && cd fpvsim-server-aarch64

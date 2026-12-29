@@ -54,7 +54,8 @@ struct Settings {
   std::map<std::string, std::string> rateFor;             // quad -> rate profile
   std::map<std::string, fpv::TrialLap> laps;              // "map/quad" -> best lap with its splits
   std::map<std::string, std::vector<fpv::Gate>> courses;  // map -> checkpoints the pilot recorded
-  int course = 0;                                         // 0 map gates, 1 own checkpoints, 2 none
+  int lastCourse = 0;
+  int course = 0;  // 0 map gates, 1 own checkpoints, 2 none
   bool rearm = true;
   int osdStyle = 0, pointer = 0, horizon = 0, osdColor = 0;
   static std::map<std::string, fpv::Rates> stockProfiles() {
@@ -94,9 +95,9 @@ struct Settings {
     f("fps_limit", fpsLimit), f("render_scale", scale), f("view_distance", range), f("fov_deg", fov);
     f("camera_shake", shake), f("osd_hide", osdHide), f("video_static", noise), f("picture_shape", shape),
         f("osd_text_size", osdSize), f("osd_area", osdArea), f("osd_style", osdStyle), f("osd_pointer", pointer),
-        f("osd_horizon", horizon), f("osd_color", osdColor), f("course", course), f("course_arrows", arrows),
-        f("compare_with", versus), f("rearm_after_reset", rearm), f("imperial", imperial), f("osd_sticks", sticks),
-        f("cell_warning_v", warnCell);
+        f("osd_horizon", horizon), f("osd_color", osdColor), f("course", course), f("course_before_off", lastCourse),
+        f("course_arrows", arrows), f("compare_with", versus), f("rearm_after_reset", rearm), f("imperial", imperial),
+        f("osd_sticks", sticks), f("cell_warning_v", warnCell);
     f("graphics", gfx), f("graphics_auto", gfxAuto), f("hd_shadows", hd.shadows), f("hd_shadow_size", hd.shadowSize),
         f("hd_reflections", hd.reflections), f("hd_ao", hd.ao), f("hd_gi", hd.gi), f("hd_rays", hd.rays),
         f("hd_displacement", hd.displacement), f("hd_texture_size", hd.texSize), f("hd_trees", hd.trees), f("hd_grass", hd.grass),
@@ -111,7 +112,7 @@ struct Settings {
     auto c = [](int& v, int lo, int hi) { v = fpv::clampv(v, lo, hi); };
     c(fpsLimit, 0, 1000), c(scale, 25, 200), c(range, 30, 100), c(fov, 50, 130), c(shake, 0, 200), c(noise, 0, 2), c(shape, 0, 2),
         c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7), c(horizon, 0, 2), c(osdColor, 0, 3), c(course, 0, 2),
-        c(arrows, 0, 3), c(versus, 0, 1), c(osdArea, 60, 100), c(simSpeed, 10, 100), c(autoReset, 0, 10);
+        c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1), c(osdArea, 60, 100), c(simSpeed, 10, 100), c(autoReset, 0, 10);
     c(gfx, 0, 4), c(hd.shadows, 0, 3), c(hd.reflections, 0, 2), c(hd.ao, 0, 3), c(hd.gi, 0, 2), c(hd.rays, 0, 3),
         c(hd.displacement, 0, 2), c(hd.trees, 0, 2), c(hd.grass, 0, 4), c(hd.water, 0, 2), c(hd.clouds, 0, 2),
         c(hd.particles, 0, 3), c(hd.bloom, 0, 200), c(hd.exposure, 50, 200), c(hd.sharpen, 0, 100), c(hd.blur, 0, 100),
@@ -267,6 +268,7 @@ struct App {
   int calStep = 0;
   fpv::Effects fx;
   RenderTexture2D rt{};
+  fpv::LeaveWatch leaving;
   double slowT = -3, brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0;
   bool wasArmed = false, wasOk = true;
   int lastGate = 0, lastLaps = 0;
@@ -390,10 +392,20 @@ struct App {
     recording = false;
     draft.clear();
     const auto& pr = net ? net->params() : prm;
-    if (st.arrows && !g.empty())
+    leaving.reset();
+    if (!g.empty())
       route.start(net ? net->world : world, g, pr.frame.ducted ? 0.45 : 0.9);
     else
       route.cancel();
+  }
+  void toggleTrack() {  // off: no gates, no arrows, no timer, and nothing can start by accident
+    if (st.course != 2)
+      st.lastCourse = st.course, st.course = 2;
+    else
+      st.course = st.lastCourse == 1 && st.courses.count(mapId()) ? 1 : 0;
+    setCourse();
+    st.save();
+    note(st.course == 2 ? "TRACK OFF. FREE FLIGHT" : "TRACK ON. FLY THROUGH THE START GATE");
   }
   // The checkpoint key records a course: first press is the start line, flying through it again closes the loop.
   void mark(fpv::V3 pos, fpv::V3 vel, fpv::Quat q, bool whoop) {
@@ -620,7 +632,7 @@ struct App {
 
   void menu() {
     float s = u(), y = s * 8, d = s * 2.6f;
-    title("FPV SIMULATOR");
+    title("ARKIZA FLIGHT SIM");
     static const std::map<std::string, std::string> maps{{"open", "Lighthouse Island"},
                                                          {"park", "Castle Ruins"},
                                                          {"race", "Alpine Valley race"},
@@ -1337,8 +1349,8 @@ struct App {
       return;
     }
     const bool have = st.courses.count(mapId()) && !st.courses[mapId()].empty();
-    static const char* kC[3] = {"gates of the map", "my own course", "off"};
-    if (int r = row(i++, y += d, "Laps", st.course == 1 && !have ? "my own course (none yet)" : kC[st.course], true)) {
+    static const char* kC[3] = {"gates of the map", "my own course", "off, only freestyle"};
+    if (int r = row(i++, y += d, "Track", st.course == 1 && !have ? "my own course (none yet)" : kC[st.course], true)) {
       st.course = (st.course + r + 3) % 3;
       setCourse();
       st.save();
@@ -1597,10 +1609,12 @@ struct App {
     }
     if (paused) dt = 0;
     if (w->uid != courseUid) courseUid = w->uid, setCourse();  // the server changed the map
+    if (!paused && pilot.trackPressed && !recording) toggleTrack();
     if (!paused && pilot.markPressed) mark(pos, s->vel, q, p->frame.ducted);
     if (trial.passed) {
       trial.passed = false;
       route.forget();
+      leaving.reset();
       passT = wallT;
       ghost = trial.gates[trial.pass.gate];
       const auto& a = trial.pass;
@@ -1613,6 +1627,25 @@ struct App {
         st.laps[trialKey] = trial.best;
         st.save();
       }
+    }
+    if (trial.racing() && !paused && !recording) {  // left the track: back to free flight, the start gate begins again
+      const int n = (int)trial.gates.size(), nx = trial.lap.next, pv = (nx + n - 1) % n;
+      const double small = p->frame.ducted ? 0.5 : 1;
+      const auto& sp = trial.best.split;
+      double usual = sp.size() == trial.gates.size() ? (nx ? sp[nx] : trial.best.ms) / 1000 - sp[pv] / 1000 : 0;
+      auto l = route.planned(nx);
+      const std::vector<fpv::V3> direct{trial.gates[pv].c, trial.gates[nx].c};
+      const bool planned = l && l->size() > 1;
+      double room = small * (planned ? 15 : 15 + 0.35 * fpv::len(direct[1] - direct[0]));
+      if (leaving.step(pos, planned ? *l : direct, room, usual, dt * (net ? 1 : st.simSpeed / 100.0)) || s->crashed) {
+        trial.restart();
+        route.forget();
+        leaving.reset();
+        lastLaps = lastGate = 0;
+        if (!s->crashed) note("FREE FLIGHT. THE START GATE BEGINS A NEW LAP");
+      }
+    } else {
+      leaving.reset();
     }
     if (armed) flight += dt;
     if (s->crashed && pilot.reset) flight = 0;
@@ -1668,6 +1701,8 @@ struct App {
     fpv::drawWorld(nullptr);
     if (recording) {
       for (size_t i = 0; i < draft.size(); i++) fpv::drawCheckpoint(draft[i], i ? 0.35f : 1.f);
+    } else if (!trial.gates.empty() && !trial.racing()) {
+      fpv::drawCheckpoint(trial.gates[0], 0.45f);  // free flight: only the way in
     } else if (!trial.gates.empty()) {
       const int n = (int)trial.gates.size(), nx = lp->next;
       if (n > 1) fpv::drawCheckpoint(trial.gates[(nx + 1) % n], 0.25f);
@@ -1769,7 +1804,7 @@ struct App {
     o.mode = rc.mode;
     o.lap = lp->laps;
     o.gate = lp->next;
-    o.gates = (int)trial.gates.size();
+    o.gates = trial.racing() ? (int)trial.gates.size() : 0;
     o.style = st.osdStyle;
     o.pointer = st.pointer;
     o.horizon = st.horizon;
@@ -1916,7 +1951,7 @@ int main(int argc, char** argv) {
   if (gfx >= 0) a.st.gfx = std::min(gfx, 4), a.st.gfxAuto = false;
   if (uncapped) a.st.vsync = false, a.st.fpsLimit = 0;
   SetConfigFlags(FLAG_WINDOW_RESIZABLE | (a.st.msaa ? FLAG_MSAA_4X_HINT : 0) | (a.st.vsync ? FLAG_VSYNC_HINT : 0));
-  InitWindow(ww, wh, "FPV Simulator");
+  InitWindow(ww, wh, "ARKIZA Flight Sim");
   if (!IsWindowReady()) {
     fprintf(stderr, "cannot open a window (OpenGL 3.3 is required)\n");
     return 1;

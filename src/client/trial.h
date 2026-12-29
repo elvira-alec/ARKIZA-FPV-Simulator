@@ -9,7 +9,33 @@ struct TrialLap {
   std::vector<float> trace;         // x, y, z every 0.1 s
   std::vector<float> split, speed;  // per checkpoint: time since the start line, speed through it
 };
+// Nobody has to choose between racing and freestyle: the start gate begins the laps, and flying
+// somewhere else ends them.
+struct LeaveWatch {
+  double away = 0, since = 0;
+  void reset() { away = since = 0; }
+  static double toLine(V3 p, const std::vector<V3>& l) {
+    double best = 1e18;
+    for (size_t i = 0; i + 1 < l.size(); i++) {
+      V3 d = l[i + 1] - l[i], a = p - l[i];
+      best = std::min(best, len(a - d * clampv(dot(a, d) / std::max(dot(d, d), 1e-9), 0.0, 1.0)));
+    }
+    return best;
+  }
+  // line: way to the next checkpoint, room: how far beside it still counts as racing, usual: seconds this
+  // part takes normally (0 = not known). True once the pilot has clearly left the track.
+  bool step(V3 p, const std::vector<V3>& line, double room, double usual, double dt) {
+    since += dt;
+    if (line.size() < 2) return false;
+    double d = toLine(p, line), length = 0;
+    for (size_t i = 1; i < line.size(); i++) length += len(line[i] - line[i - 1]);
+    away = d > room ? away + dt * (d > 2.5 * room ? 2 : 1) : std::max(0.0, away - 2 * dt);
+    return away > 4 || since > std::max({20.0, 3 * usual, length / 2.0});
+  }
+};
 struct Trial {
+  bool racing() const { return lap.start >= 0; }
+
   std::vector<Gate> gates;
   LapState lap;
   TrialLap best, cur;

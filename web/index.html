@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FPV Simulator</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARKIZA Flight Sim</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#11161b;color:#e8edf0;font:16px/1.45 system-ui,sans-serif;height:100vh;overflow:hidden}
 canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
@@ -8,7 +8,7 @@ h1{font-size:20px;margin:0}label{display:grid;gap:4px;font-size:14px}input,selec
 button{background:#e07b28;border-color:#e07b28;color:#160c03;font-weight:600;cursor:pointer}button:hover{background:#ee8f41}:focus-visible{outline:2px solid #6cc4e8;outline-offset:2px}
 .alt{background:none;color:inherit}.alt:hover{background:#26313a}#msg{color:#ff9b82;min-height:1.4em;margin:0;font-size:14px}#hud{position:fixed;left:8px;bottom:6px;font:12px ui-monospace,monospace;background:#000a;padding:2px 6px;border-radius:3px}.note{font-size:13px;color:#a9b5bd;margin:0}[hidden]{display:none!important}
 </style></head><body><canvas id="c" hidden></canvas><div id="hud" hidden></div>
-<form id="f"><h1>FPV Simulator</h1><p class="note">The server draws the picture and streams it here. This mode is experimental and adds video delay; the desktop client responds faster.</p>
+<form id="f"><h1>ARKIZA Flight Sim</h1><p class="note">The server draws the picture and streams it here. This mode is experimental and adds video delay; the desktop client responds faster.</p>
 <label>Access token<input id="tok" type="password" autocomplete="off" required></label><label>Pilot name<input id="name" maxlength="20" value="pilot"></label>
 <label>Quad<select id="quad"><option value="freestyle5">5-inch Freestyle 6S</option><option value="air75">BETAFPV Air75 II</option><option value="light3">3-inch Toothpick</option></select></label>
 <button>Fly</button><button type="button" id="cal" class="alt">Calibrate controller</button><p id="msg" role="alert"></p><p class="note">Keys: W/S throttle, A/D yaw, arrows roll and pitch, Space arm, M mode, R reset. EdgeTX radios in USB Joystick mode work (channels AETR, CH5 arm, CH6 mode). Gamepad: A arms, B changes mode, X resets.</p></form>

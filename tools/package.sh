@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds release packages into dist/.   usage: tools/package.sh [linux|windows|pi|all]
 #   linux    fpvsim-linux-x86_64.tar.gz and an AppImage (glibc 2.31 or newer)
-#   windows  fpvsim-windows-setup.exe and a portable fpvsim-windows-x86_64.zip, cross-compiled with MinGW-w64
-#   pi       fpvsim-pi-install.run (installs itself) and fpvsim-server-aarch64.tar.gz for the Orange Pi and other 64-bit ARM boards
+#   windows  ARKIZA-Flight-Sim-Setup.exe and a portable ARKIZA-Flight-Sim-Portable.zip, cross-compiled with MinGW-w64
+#   pi       arkiza-server-install.run (installs itself) and fpvsim-server-aarch64.tar.gz for the Orange Pi and other 64-bit ARM boards
 # Needs: cmake g++ python3-venv zip git, X11 headers (libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev
 # libxi-dev libgl-dev), g++-mingw-w64-x86-64 and nsis (windows), gcc-aarch64-linux-gnu (pi), squashfs-tools (AppImage).
 set -euo pipefail
@@ -83,12 +83,13 @@ linux() {
 windows() {
   note "Windows x86_64"
   build "$b/win" -DCMAKE_TOOLCHAIN_FILE="$root/cmake/mingw64.cmake"
-  local n=fpvsim-windows-x86_64 o; o=$b/stage/$n; fresh "$n"
+  local n=ARKIZA-Flight-Sim-Portable o; o=$b/stage/$n; fresh "$n"
   cp "$b/win"/{fpv_client,fpv_server,fpv_relay}.exe "$o/"
   x86_64-w64-mingw32-strip "$o"/*.exe
-  x86_64-w64-mingw32-objcopy --subsystem windows "$o/fpv_client.exe" # no console window behind the game
+  mv "$o/fpv_client.exe" "$o/ARKIZA Flight Sim.exe"
+  x86_64-w64-mingw32-objcopy --subsystem windows "$o/ARKIZA Flight Sim.exe" # no console window behind the game
   common "$o"; sed 's/$/\r/' deploy/windows/README.txt >"$o/README.txt"
-  makensis -V2 -NOCD "-DSRC=$o" "-DOUT=$dist/fpvsim-windows-setup.exe" "-DVERSION=$ver" deploy/windows/installer.nsi
+  makensis -V2 -NOCD "-DSRC=$o" "-DOUT=$dist/ARKIZA-Flight-Sim-Setup.exe" "-DVERSION=$ver" deploy/windows/installer.nsi
   rm -f "${dist:?}/${n:?}.zip"; (cd "$b/stage" && zip -qr "$dist/$n.zip" "$n")
 }
 pi() {
@@ -105,12 +106,12 @@ pi() {
   rm -f "$o/self_install.sh"
   echo "programs need $(needs "$o/fpv_server" "$o/fpv_relay") or newer"
   tar -C "$b/stage" -czf "$dist/$n.tar.gz" "$n"
-  cat deploy/pi/self_install.sh "$dist/$n.tar.gz" >"$dist/fpvsim-pi-install.run" # one file that installs itself
+  cat deploy/pi/self_install.sh "$dist/$n.tar.gz" >"$dist/arkiza-server-install.run" # one file that installs itself
 }
 case $what in
   linux | windows | pi) $what ;;
   all) linux; windows; pi ;;
   *) echo "usage: tools/package.sh [linux|windows|pi|all]"; exit 2 ;;
 esac
-(cd "$dist" && sha256sum fpvsim-* >SHA256SUMS)
+(cd "$dist" && rm -f SHA256SUMS && sha256sum -- * >/tmp/sums.$$ && mv /tmp/sums.$$ SHA256SUMS)
 note "version $ver"; ls -lh "$dist"

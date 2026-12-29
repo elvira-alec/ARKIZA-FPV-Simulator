@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 id fpvsim >/dev/null 2>&1 || useradd --system --home-dir /var/lib/fpvsim --shell /usr/sbin/nologin fpvsim
 systemctl stop fpvsim-server 2>/dev/null || true
 install -d /opt/fpvsim /etc/fpvsim; install -d -o fpvsim -g fpvsim -m 700 /var/lib/fpvsim
-for f in fpv_server fpv_relay fpv_bot fpv_render_worker betaflight_sitl; do
+for f in fpv_server fpv_relay fpv_bot fpv_flighttest fpv_render_worker betaflight_sitl pi_bench.sh; do
   if [ -f "$here/$f" ]; then install -m 755 "$here/$f" /opt/fpvsim/; fi; done
 rm -rf /opt/fpvsim/data /opt/fpvsim/web; cp -r "$here/data" "$here/web" /opt/fpvsim/
 chmod -R a+rX /opt/fpvsim

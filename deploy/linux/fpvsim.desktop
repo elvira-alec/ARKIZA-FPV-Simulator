@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=FPV Simulator
+Name=ARKIZA Flight Sim
 Comment=Fly FPV quads with Betaflight
 Exec=fpvsim
 Icon=fpvsim

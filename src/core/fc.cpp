@@ -230,7 +230,7 @@ std::vector<std::string> ratesToCli(const Rates& r) {
 std::string ratesToCliText(const Rates& r, const std::string& name) {
   std::string t =
       "# rates \"" + name +
-      "\" from the FPV simulator, for Betaflight 4.3 and later\n# select the rate profile first (rateprofile 0), then paste\n";
+      "\" from ARKIZA Flight Sim, for Betaflight 4.3 and later\n# select the rate profile first (rateprofile 0), then paste\n";
   for (auto& l : ratesToCli(r)) t += l + "\n";
   return t + "save\n";
 }

@@ -21,6 +21,7 @@ class RoutePlanner {
   }
   void detour(V3 from, int gate);  // a new line from here, after the pilot left the old one
   std::shared_ptr<const std::vector<V3>> leg(int gate, bool firstLap);
+  std::shared_ptr<const std::vector<V3>> planned(int gate);  // the ideal line, never a detour
   void cancel();
   bool busy() const { return detouring_; }
 

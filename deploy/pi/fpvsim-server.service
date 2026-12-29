@@ -1,5 +1,5 @@
 [Unit]
-Description=FPV simulator server
+Description=ARKIZA Flight Sim server
 After=network-online.target
 Wants=network-online.target
 

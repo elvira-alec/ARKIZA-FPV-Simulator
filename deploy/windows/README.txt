@@ -1,7 +1,7 @@
-FPV Simulator for Windows (64-bit)
+ARKIZA Flight Sim for Windows (64-bit)
 
-INSTALLER   Double-click fpvsim-windows-setup.exe. No administrator rights needed.
-PORTABLE    Unpack the whole zip and start fpv_client.exe. Keep the "data" folder next to it.
+INSTALLER   Double-click ARKIZA-Flight-Sim-Setup.exe. No administrator rights needed.
+PORTABLE    Unpack the whole zip and start "ARKIZA Flight Sim.exe". Keep the "data" folder next to it.
 
 Windows may warn about an unknown publisher, because the program is not signed:
 choose "More info", then "Run anyway".

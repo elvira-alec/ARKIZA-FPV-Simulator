@@ -334,6 +334,26 @@ int main(int argc, char** argv) {
     }
   else
     printf("SITL comparison skipped: no betaflight_sitl path given\n");
+  {  // --- leaving the track ends the laps, racing beside the line or slowly does not
+    std::vector<V3> line{{0, 0, 2}, {60, 0, 2}};
+    auto after = [&](V3 p, double room, double usual, double secs) {
+      LeaveWatch w;
+      double t = 0;
+      for (; t < secs; t += .01)
+        if (w.step(p, line, room, usual, .01)) return t;
+      return -1.0;
+    };
+    CHECK(after({30, 8, 2}, 15, 0, 15) < 0, "racing beside the line goes on");
+    double far_ = after({30, 60, 2}, 15, 0, 15), mid = after({30, 20, 2}, 15, 0, 15);
+    CHECK(far_ > 1.5 && far_ < 2.5, "far away ends the laps after 2 s");
+    CHECK(mid > 3.5 && mid < 4.5, "a bit away ends them after 4 s");
+    CHECK(after({30, 1, 2}, 15, 0, 60) > 19, "hanging around ends them after a while");
+    CHECK(after({30, 1, 2}, 15, 20, 50) < 0, "a slow long part is no reason to stop");
+    LeaveWatch w;
+    bool stop = false;
+    for (int i = 0; i < 3000; i++) stop |= w.step({30, i / 300 % 2 ? 22.0 : 2.0, 2}, line, 15, 30, .01);
+    CHECK(!stop, "short wide turns are fine");
+  }
   // --- time trial: the live difference follows the pilot, records keep the faster lap
   {
     Trial t;

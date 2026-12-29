@@ -168,6 +168,10 @@ void RoutePlanner::detour(V3 from, int gate) {
     detouring_ = false;
   });
 }
+std::shared_ptr<const std::vector<V3>> RoutePlanner::planned(int gate) {
+  std::lock_guard<std::mutex> l(mu_);
+  return gate < 0 || gate + 1 >= (int)legs_.size() ? nullptr : legs_[gate];
+}
 std::shared_ptr<const std::vector<V3>> RoutePlanner::leg(int gate, bool firstLap) {
   std::lock_guard<std::mutex> l(mu_);
   if (gate < 0 || gate + 1 >= (int)legs_.size()) return nullptr;

@@ -13,8 +13,8 @@ struct GLFWgamepadstate {
 int glfwGetGamepadState(int, GLFWgamepadstate*);
 }
 namespace fpv {
-const char* kChannelName[kChannels] = {"Roll",       "Pitch",       "Throttle",       "Yaw",       "Arm (AUX1)", "Mode (AUX2)",
-                                       "Reset quad", "Change view", "Set checkpoint", "Pause menu"};
+const char* kChannelName[kChannels] = {"Roll",       "Pitch",       "Throttle",       "Yaw",        "Arm (AUX1)",  "Mode (AUX2)",
+                                       "Reset quad", "Change view", "Set checkpoint", "Pause menu", "Track on/off"};
 static std::string lower(std::string s) {
   for (char& c : s) c = (char)tolower((unsigned char)c);
   return s;
@@ -41,7 +41,8 @@ Bindings defaultBindings(PadKind kind) {
                                   {KEY_R, 0},
                                   {KEY_V, 0},
                                   {KEY_C, 0},
-                                  {KEY_P, 0}};
+                                  {KEY_P, 0},
+                                  {KEY_T, 0}};
   for (int i = 0; i < kChannels; i++) b.ch[i] = {-1, false, -1, keys[i][0], keys[i][1]};
   auto axes = [&](std::initializer_list<int> a) {  // roll, pitch, throttle, yaw, arm, mode
     int i = 0;
@@ -247,6 +248,7 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt) {
   viewPressed = pressed(kView, pView_);
   markPressed = pressed(kMark, pMark_);
   menuPressed = pressed(kMenu, pMenu_);
+  trackPressed = pressed(kTrack, pTrack_);
   r.arm = arm_;
   r.mode = (uint8_t)mode_;
   return r;

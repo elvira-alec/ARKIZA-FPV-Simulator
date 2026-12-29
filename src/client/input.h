@@ -4,7 +4,7 @@
 #include "config.h"
 namespace fpv {
 // Channels in Betaflight order: AETR sticks, then AUX switches and simulator actions.
-enum Channel { kRoll, kPitch, kThrottle, kYaw, kArm, kMode, kReset, kView, kMark, kMenu, kChannels };
+enum Channel { kRoll, kPitch, kThrottle, kYaw, kArm, kMode, kReset, kView, kMark, kMenu, kTrack, kChannels };
 extern const char* kChannelName[kChannels];
 struct Binding {
   int axis = -1;
@@ -54,9 +54,10 @@ class Calibrator {
 class Pilot {
  public:
   RcInput read(const Bindings&, const PadState&, double dt);
-  bool reset = false, viewPressed = false, markPressed = false, menuPressed = false;  // true for one read per press
-  bool camKeys = false;  // up and down arrows tilt the camera, so they do not fly
-  bool keepArm = false;  // a reset leaves the arm switch alone
+  bool reset = false, viewPressed = false, markPressed = false, menuPressed = false,
+       trackPressed = false;  // true for one read per press
+  bool camKeys = false;       // up and down arrows tilt the camera, so they do not fly
+  bool keepArm = false;       // a reset leaves the arm switch alone
   void disarm() {
     arm_ = false;
     thr_ = 0;
@@ -66,7 +67,7 @@ class Pilot {
   bool arm_ = false;
   int mode_ = 0;
   float thr_ = 0;
-  bool pArm_ = false, pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false;
+  bool pArm_ = false, pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false;
   float key_[4] = {};
 };
 std::string describe(const Binding&, bool stick, bool pad);

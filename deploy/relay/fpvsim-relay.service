@@ -1,5 +1,5 @@
 [Unit]
-Description=FPV simulator relay
+Description=ARKIZA Flight Sim relay
 After=network-online.target
 Wants=network-online.target
 

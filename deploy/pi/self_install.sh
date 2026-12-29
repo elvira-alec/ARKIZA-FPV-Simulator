@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FPV Simulator server for 64-bit ARM boards such as the Orange Pi 4 Pro.   sudo bash fpvsim-pi-install.run
+# ARKIZA Flight Sim server for 64-bit ARM boards such as the Orange Pi 4 Pro.   sudo bash arkiza-server-install.run
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Please run:  sudo bash $0"; exit 1; }
 [ "$(uname -m)" = aarch64 ] || { echo "This is for 64-bit ARM boards, but this machine is $(uname -m)."; exit 1; }
