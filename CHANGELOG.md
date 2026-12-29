@@ -4,8 +4,10 @@ The newest part is shown in the game when it offers the update. One short line f
 
 ## 1.0.12
 - Extreme graphics look like a photograph now: natural colours, meadows with dry and lush patches, weathered walls, a real sky and the light response of a camera. The models are the same.
-- Extreme needs about as much of the graphics card as Ultra, before it was several times as much.
+- Extreme is only a small step heavier than Ultra, before it was several times as heavy.
+- Ultra looks the same with less work. High has volumetric clouds now. The steps between the levels are more even.
 - "Realistic look" under Graphics, Picture effects switches that look on for the other levels too.
+- Online: works with a server of version 1.0.11.
 
 ## 1.0.11
 - Every track starts from its own wooden platform, facing its start portal and out of the way of every lap.

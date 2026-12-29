@@ -177,7 +177,7 @@ Settings > Graphics has five levels and your own choice. A level sets every grap
 | Medium | Default. Soft shadows, bounce light, ambient occlusion, relief, fractal trees, grass, reflections. |
 | High | Adds light shafts, turbulent water, finer textures, denser grass, more particles. |
 | Ultra | Volumetric clouds, real shadow penumbra, finest settings. For a strong graphics card. |
-| Extreme | The realistic look: natural colours, weathered walls, camera-like light, a little lens and grain. Same models, about the work of Ultra. |
+| Extreme | The realistic look: natural colours, weathered walls, camera-like light, a little lens and grain. Same models, a small step more work than Ultra. |
 | Custom | Chosen automatically as soon as you change a single effect. |
 
 Every effect has its own switch, under Light and shadow, Surfaces and nature, or Picture:

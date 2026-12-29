@@ -25,12 +25,13 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
     o.shadowSize = 1024, o.texSize = 256, o.textures = o.splat = o.masks = o.sss = o.wear = o.wind = o.fxaa = false;
   }
   if (l == 1) o.grass = 1, o.rays = 0, o.bloom = 40;
-  if (l == 2) o.reflections = 2, o.ao = 2, o.rays = 1, o.texSize = 1024, o.grass = 3, o.water = 2, o.particles = 2;
+  if (l == 2) o.reflections = 2, o.ao = 2, o.rays = 1, o.texSize = 1024, o.grass = 3, o.water = 2, o.clouds = 2, o.particles = 2;
   if (l >= 3)
-    o.shadows = 3, o.shadowSize = 4096, o.reflections = 2, o.ao = 3, o.gi = 2, o.rays = 3, o.displacement = 2, o.texSize = 1024,
+    o.shadows = 3, o.shadowSize = 4096, o.reflections = 2, o.ao = 3, o.gi = 2, o.rays = 2, o.displacement = 2, o.texSize = 1024,
     o.trees = 2, o.grass = 4, o.water = 2, o.clouds = 2, o.particles = 3;
   if (l >= 5)
-    o.photo = true, o.rays = 2, o.particles = 2, o.sharpen = 25, o.lens = 25;  // looks real without costing more than ultra
+    o.photo = true, o.shadows = 4, o.rays = 3, o.particles = 4, o.sharpen = 25,
+    o.lens = 25;  // looks real for a step more than ultra
   return o;
 }
 const char* hdStart();  // null when ready, otherwise why this computer cannot run it

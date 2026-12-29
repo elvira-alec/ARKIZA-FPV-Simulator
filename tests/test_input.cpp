@@ -58,6 +58,8 @@ int main() {
       CHECK(l.gfx == k && same(l, lookPreset(k)) && l.enhanced() == (k != kLow));
     }
     CHECK(!same(lookPreset(kUltra), lookPreset(kExtreme)));
+    for (int k = kLow; k <= kUltra; k++) CHECK(!lookPreset(k).hd.photo && lookPreset(k).hd.rays == std::max(0, k - 1));
+    CHECK(lookPreset(kExtreme).hd.photo && lookPreset(kExtreme).scale == 100);
     l.touch(), l.hd.clouds = 3;
     CHECK(l.gfx == kOwnLook && l.enhanced() && l.hd.ao == hdPreset(kHigh).ao && !l.gfxAuto);
     LookValues own = l;
@@ -171,7 +173,7 @@ int main() {
     CHECK(pl.reset);
   }
   for (int i = 0; i < 3; i++) lookForPads(i, true, false, false);  // on Windows: asks the system for Xbox pads
-  {  // which of several devices flies
+  {                                                                // which of several devices flies
     PadState odd = usb, pad = usb, mouse = usb;
     odd.mapped = mouse.mapped = false;
     odd.name = "USB Joystick", pad.name = "Xbox Controller", mouse.name = "Gaming Mouse";

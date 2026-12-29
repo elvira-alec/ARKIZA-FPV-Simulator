@@ -2332,7 +2332,7 @@ struct App {
   void graphics() {
     std::vector<Opt> o{
         {"Quality", kGfx[st.gfx], [&](int r) { st.next(r); },
-         "Sets everything below as well. Extreme looks like a photograph and needs about as much as Ultra."},
+         "Sets everything below as well. Extreme looks like a photograph and needs a little more than Ultra."},
         {"Display", st.fullscreen ? "borderless, whole screen" : "window", [&](int) { st.fullscreen = !st.fullscreen; },
          "F11 or Alt+Enter also switches."},
         {"Render resolution", pct(st.scale),

@@ -31,7 +31,8 @@ float cascade(int c,vec3 wp,vec3 n,float rot,int taps){
  if(smr.w>.5){float s=0.,k=0.;for(int i=0;i<8;i++){float z=texture(uSmRaw,vec3(p.xy+R*PD[i]*.55/smr[c],float(c))).r;if(z<p.z-.0004)s+=z,k+=1.;}
   if(k<.5)return 1.;float gap=(p.z-s/k)*400.;r=clamp(gap*.028,.012,.7)/smr[c];}
  r=max(r,smr.z*.9);
- float s=0.;for(int i=0;i<taps;i++)s+=texture(uSm,vec4(p.xy+R*PD[i]*r,float(c),p.z-.00025));
+ float s=0.;for(int i=0;i<taps;i++){if(i==6&&(s<.001||s>5.999))return s/6.; // all in light or all in shadow, as almost everywhere: no need to ask on
+  s+=texture(uSm,vec4(p.xy+R*PD[i]*r,float(c),p.z-.00025));}
  return s/float(taps);}
 float sunVis(vec3 wp,vec3 n){float cs=cloudShade(wp);if(o1.x<.5)return cs;
  float rot=ign(gl_FragCoord.xy)*6.2832;int taps=o1.x<1.5?4:o1.x<2.5?8:16;
@@ -331,7 +332,8 @@ void main(){vec4 q=ivp*vec4(vec3(t,texture(uDep,t).r)*2.-1.,1.);vec3 p=q.xyz/q.w
  float ph=(1.-g*g)/(4.*PI*pow(1.+g*g-2.*g*mu,1.5))+.035;float j=ign(gl_FragCoord.xy+mod(floor(eye.w*60.),8.)*5.588),s=0.,ds=1./steps;
  for(float i=0.;i<steps;i++){float k=(i+j)*ds;k*=k;float w=2.*(i+j)*ds*ds*d;vec3 x=eye.xyz+v*d*k;float vis=1.;
   for(int c=0;c<2;c++){vec3 y=(sm[c]*vec4(x,1.)).xyz*.5+.5;if(all(greaterThan(y,vec3(.01)))&&all(lessThan(y,vec3(.99)))){vis=texture(uSm,vec4(y.xy,float(c),y.z-.0004));break;}}
-  float gz=max(x.z-ground(x.xy),0.);s+=w*vis*(.35+.9*exp(-gz*.11))*cloudShade(x)*(.55+.9*texture(uNoise,x.xy*.012+eye.w*.004+x.z*.013).r);}
+  if(vis<=0.)continue;
+  float gz=max(x.z-texelFetch(uHeight,clamp(ivec2((x.xy+terr.x)/terr.y),ivec2(0),ivec2(terr.z-1.)),0).r,0.);s+=w*vis*(.35+.9*exp(-gz*.11))*cloudShade(x)*(.55+.9*texture(uNoise,x.xy*.012+eye.w*.004+x.z*.013).r);}
  o=vec4(sunCol.rgb*s*ph*.011,1.);}
 )";
 inline const char* kBlurF = R"(
