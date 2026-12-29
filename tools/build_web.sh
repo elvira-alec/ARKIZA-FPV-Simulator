@@ -15,5 +15,5 @@ for f in "${src[@]}"; do
   if [ ${#pids[@]} -ge "$(nproc)" ]; then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi; done
 for p in ${pids[@]+"${pids[@]}"}; do wait "$p"; done
 em++ -O3 -fexceptions $o/*.o -o $o/index.html --shell-file deploy/web/shell.html --embed-file data@/data -sUSE_GLFW=3 -sSINGLE_FILE=1 \
-  -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=128MB -sSTACK_SIZE=2MB -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=callMain,FS -sFORCE_FILESYSTEM=1
+  -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=128MB -sSTACK_SIZE=2MB -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=callMain,FS -sFORCE_FILESYSTEM=1 -sMINIFY_HTML=0
 cp $o/index.html dist/arkiza-web.html; ls -lh dist/arkiza-web.html
