@@ -628,6 +628,7 @@ const std::map<std::string, PropFn>& catalogue() {
         {"rock", rock},
         {"crag", crag},
         {"house", house},
+        {"air", [](Build&) {}},  // a checkpoint without any object
         {"barn", barn},
         {"bridge", stoneBridge},
         {"ruin_arch", ruinArch},

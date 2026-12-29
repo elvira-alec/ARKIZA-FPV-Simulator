@@ -1,16 +1,55 @@
 // Betaflight 4.5 rate/PID/mixer algorithm at default tune. Follows Betaflight's
 // fc/rc.c, flight/pid.c and flight/mixer.c (GPL-3.0). Differences: docs/decisions.md.
 #include "fc.h"
+#include <map>
+#include <sstream>
 namespace fpv {
 static float cf(float v, float a, float b) { return clampv(v, a, b); }
-float betaflightRate(const Rates& r, int ax, float c) {
-  float a = std::fabs(c);
-  if (r.expo[ax] > 0) c = c * a * a * a * r.expo[ax] + c * (1 - r.expo[ax]);
-  float rc = r.rcRate[ax];
-  if (rc > 2) rc += 14.54f * (rc - 2);
-  float v = 200 * rc * c;
-  if (r.super[ax] > 0) v /= cf(1 - a * r.super[ax], 0.01f, 1.0f);
-  return cf(v, -1998, 1998);
+const char* const kRatesTypeName[kRatesTypes] = {"BETAFLIGHT", "RACEFLIGHT", "KISS", "ACTUAL", "QUICK"};
+float betaflightRate(const Rates& r, int ax, float c) {  // fc/rc.c, one branch per rates_type
+  const float a = std::fabs(c), e = r.expo[ax], s = r.super[ax];
+  float rc = r.rcRate[ax], v = 0;
+  auto div = [&](float x) { return 1 / cf(1 - x, 0.01f, 1.0f); };
+  switch (r.type) {
+    case kRatesRaceflight:
+      c = (1 + e * (c * c - 1)) * c;
+      v = 1000 * rc * c * (1 + a * s);
+      break;
+    case kRatesKiss:
+      v = 2000 * div(a * s) * (c * c * c * e + c * (1 - e)) * rc / 10;
+      break;
+    case kRatesActual: {
+      float centre = rc * 1000;
+      v = c * centre + std::max(0.0f, s * 1000 - centre) * a * (c * c * c * c * c * e + c * (1 - e));
+      break;
+    }
+    case kRatesQuick: {
+      float base = rc * 200, top = std::max(s * 1000, base), f = 1 - base / top;
+      v = c * base * div((a * a * a * e + a * (1 - e)) * f);
+      break;
+    }
+    default:
+      if (e > 0) c = c * a * a * a * e + c * (1 - e);
+      if (rc > 2) rc += 14.54f * (rc - 2);
+      v = 200 * rc * c;
+      if (s > 0) v *= div(a * s);
+  }
+  return cf(v, -r.limit[ax], r.limit[ax]);
+}
+Rates betaflightDefaultRates() {
+  Rates r;
+  r.type = kRatesActual;
+  for (int i = 0; i < 3; i++) r.rcRate[i] = 0.07f, r.super[i] = 0.67f, r.expo[i] = 0;
+  return r;
+}
+void ratesLimits(int t, float& rc, float& s) {  // controlrate_profile.c
+  rc = t == kRatesRaceflight || t == kRatesActual ? 2.0f : 2.55f;
+  s = t == kRatesRaceflight ? 2.55f : t == kRatesKiss ? 0.99f : t == kRatesBetaflight ? 1.0f : 2.0f;
+}
+float throttleCurve(const Rates& r, float t) {
+  if (r.thrExpo <= 0) return t;
+  float x = t - r.thrMid, y = x > 0 ? 1 - r.thrMid : x < 0 ? r.thrMid : 1;
+  return cf(r.thrMid + x * (1 - r.thrExpo + r.thrExpo * x * x / (y * y)), 0, 1);
 }
 static float gain(float hz, float dt) {
   float w = 2 * (float)kPi * hz * dt;
@@ -51,7 +90,7 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
   for (int a = 0; a < 3; a++) maxR[a] = betaflightRate(rates, a, 1);
   if (in.rcSeq != seq) {  // new RC frame: update setpoint and feedforward
     seq = in.rcSeq;
-    rcThr = in.rc.throttle;
+    rcThr = throttleCurve(rates, in.rc.throttle);
     for (int a = 0; a < 3; a++) {
       raw[a] = betaflightRate(rates, a, cmd[a]);
       float delta = std::fabs(cmd[a] - prevCmd[a]) * 500, speed = raw[a] - prevRaw[a], zero = 1, jit = 1, rate = rx;
@@ -171,15 +210,98 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
   for (int a = 0; a < 3; a++) o.iterm[a] = I[a];
   return o;
 }
+static int pc(float v) { return (int)std::lround(v * 100); }
 std::vector<std::string> ratesToCli(const Rates& r) {
-  std::vector<std::string> v{"set rates_type = BETAFLIGHT"};
-  const char* n[3] = {"roll", "pitch", "yaw"};
+  std::vector<std::string> v;
+  auto set = [&](const std::string& k, const std::string& x) { v.push_back("set " + k + " = " + x); };
+  set("rates_type", kRatesTypeName[r.type]);
+  set("quickrates_rc_expo", "OFF");
+  set("thr_mid", std::to_string(pc(r.thrMid)));
+  set("thr_expo", std::to_string(pc(r.thrExpo)));
+  const std::string n[3] = {"roll", "pitch", "yaw"};
   for (int a = 0; a < 3; a++) {
-    v.push_back(std::string("set ") + n[a] + "_rc_rate = " + std::to_string((int)std::lround(r.rcRate[a] * 100)));
-    v.push_back(std::string("set ") + n[a] + "_srate = " + std::to_string((int)std::lround(r.super[a] * 100)));
-    v.push_back(std::string("set ") + n[a] + "_expo = " + std::to_string((int)std::lround(r.expo[a] * 100)));
-    v.push_back(std::string("set ") + n[a] + "_rate_limit = 1998");
+    set(n[a] + "_rc_rate", std::to_string(pc(r.rcRate[a])));
+    set(n[a] + "_expo", std::to_string(pc(r.expo[a])));
+    set(n[a] + "_srate", std::to_string(pc(r.super[a])));
+    set(n[a] + "_rate_limit", std::to_string((int)r.limit[a]));
   }
   return v;
+}
+std::string ratesToCliText(const Rates& r, const std::string& name) {
+  std::string t =
+      "# rates \"" + name +
+      "\" from the FPV simulator, for Betaflight 4.3 and later\n# select the rate profile first (rateprofile 0), then paste\n";
+  for (auto& l : ratesToCli(r)) t += l + "\n";
+  return t + "save\n";
+}
+bool ratesFromCli(const std::string& text, Rates& out, std::string& info) {
+  struct P {
+    Rates r = betaflightDefaultRates();  // a diff leaves out everything that is at its default
+    int n = 0;
+    std::string name;
+  };
+  std::map<int, P> all;
+  int cur = -1, sel = -1;
+  std::istringstream in(text);
+  std::string line;
+  auto low = [](std::string s) {
+    for (auto& c : s) c = (char)std::tolower((unsigned char)c);
+    size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+  };
+  while (std::getline(in, line)) {
+    std::string l = low(line);
+    if (l.rfind("rateprofile ", 0) == 0) {
+      sel = cur = std::atoi(l.c_str() + 12);
+      continue;
+    }
+    if (l.rfind("set ", 0) != 0) continue;
+    size_t q = l.find('=');
+    if (q == std::string::npos) continue;
+    std::string k = low(l.substr(4, q - 4)), v = low(l.substr(q + 1));
+    P& p = all[cur];
+    if (k == "rateprofile_name") {
+      p.name = v == "-" ? "" : v;
+      continue;
+    }
+    if (k == "rates_type") {
+      int t = -1;
+      for (int i = 0; i < kRatesTypes; i++)
+        if (v == low(kRatesTypeName[i])) t = i;
+      if (t < 0) return info = "Unknown rates type: " + v.substr(0, 20), false;
+      p.r.type = t;
+      p.n++;
+      continue;
+    }
+    char* end = nullptr;
+    double x = std::strtod(v.c_str(), &end);
+    if (end == v.c_str()) continue;
+    auto put = [&](float& o, double y) { o = (float)y, p.n++; };
+    if (k == "thr_mid") put(p.r.thrMid, x / 100);
+    if (k == "thr_expo") put(p.r.thrExpo, x / 100);
+    const char* n[3] = {"roll", "pitch", "yaw"};
+    for (int a = 0; a < 3; a++) {
+      std::string b = n[a];
+      if (k == b + "_rc_rate") put(p.r.rcRate[a], x / 100);
+      if (k == b + "_expo") put(p.r.expo[a], x / 100);
+      if (k == b + "_srate") put(p.r.super[a], x / 100);
+      if (k == b + "_rate_limit") put(p.r.limit[a], x);
+    }
+  }
+  const P* best = all.count(sel) && all[sel].n ? &all[sel] : nullptr;  // the profile the dump leaves selected
+  for (auto& [i, p] : all)
+    if (!best && p.n) best = &p;
+  if (!best) return info = "No Betaflight rate settings found.", false;
+  float rc, s;
+  ratesLimits(best->r.type, rc, s);
+  for (int a = 0; a < 3; a++)
+    if (best->r.rcRate[a] < 0.01f || best->r.rcRate[a] > rc || best->r.super[a] < 0 || best->r.super[a] > s ||
+        best->r.expo[a] < 0 || best->r.expo[a] > 1 || best->r.limit[a] < 200 || best->r.limit[a] > 1998)
+      return info = "A rate value is outside the range Betaflight allows.", false;
+  if (best->r.thrMid < 0 || best->r.thrMid > 1 || best->r.thrExpo < 0 || best->r.thrExpo > 1)
+    return info = "A throttle value is outside the range Betaflight allows.", false;
+  out = best->r;
+  info = best->name;
+  return true;
 }
 }  // namespace fpv

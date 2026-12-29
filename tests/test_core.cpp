@@ -331,6 +331,59 @@ int main(int argc, char** argv) {
     }
   else
     printf("SITL comparison skipped: no betaflight_sitl path given\n");
+  // --- rate profiles: text import/export and every curve against the firmware itself
+  {
+    Rates r = betaflightDefaultRates(), q;
+    CHECK(std::fabs(betaflightRate(r, 0, 1) - 670) < .5 && std::fabs(betaflightRate(r, 0, .01f) / .01f - 70) < 8,
+          "default rates");
+    for (int t = 0; t < kRatesTypes; t++) {
+      r.type = t;
+      r.rcRate[1] = 1.23f, r.super[2] = .55f, r.expo[0] = .31f, r.limit[2] = 900, r.thrExpo = .2f;
+      std::string info;
+      CHECK(ratesFromCli(ratesToCliText(r, "x"), q, info), "import type %d: %s", t, info.c_str());
+      bool same = q.type == r.type && q.thrExpo == r.thrExpo;
+      for (int a = 0; a < 3; a++)
+        same = same && std::fabs(q.rcRate[a] - r.rcRate[a]) < 1e-4 && std::fabs(q.super[a] - r.super[a]) < 1e-4 &&
+               std::fabs(q.expo[a] - r.expo[a]) < 1e-4 && q.limit[a] == r.limit[a];
+      CHECK(same, "round trip type %d", t);
+    }
+    std::string info;
+    CHECK(ratesFromCli(
+              "rateprofile 0\r\nset roll_srate = 50\r\nrateprofile 1\r\nset rateprofile_name = RACE\r\nset roll_srate = 90\r\n"
+              "rateprofile 1\r\n",
+              q, info) &&
+              std::fabs(q.super[0] - .9f) < 1e-4 && info == "race",
+          "selected profile wins (%s)", info.c_str());
+    CHECK(!ratesFromCli("hello", q, info) && !ratesFromCli("set roll_srate = 9000", q, info), "bad text refused");
+  }
+  if (!sitl.empty()) {
+    const float v[kRatesTypes][3] = {{1.1f, .7f, .2f}, {.4f, .8f, .5f}, {.9f, .7f, .3f}, {.12f, .7f, .4f}, {1.0f, .7f, .3f}};
+    for (int t = 0; t < kRatesTypes; t++) {
+      Rates r;
+      r.type = t;
+      for (int a = 0; a < 3; a++) r.rcRate[a] = v[t][0], r.super[a] = v[t][1], r.expo[a] = v[t][2];
+      SitlFc bf(sitl, data + "/betaflight_base.cli", p5.config.cli, r);
+      Craft c;
+      resetQuad(c.s, p5, sky);
+      c.s.pos.z = 300;
+      SimOptions o;
+      for (float stick : {.4f, .7f, 1.f}) {
+        double sum = 0;
+        static int i;
+        for (int k = 0; k < 900; k++, i++) {
+          RcInput in;
+          in.arm = stick > .4f || k > 50;
+          if (k > 200 || stick > .4f) in.throttle = .3f, in.roll = stick;
+          c.step(p5, sky, in, i / 4 + 1, o, i, &bf);
+          if (k >= 600) sum += c.s.w.x * 180 / kPi / 300;
+        }
+        float want = betaflightRate(r, 0, stick);
+        CHECK(std::fabs(sum - want) < 8 + want * .02f, "%s stick %.1f: Betaflight turns %.0f deg/s, formula %.0f",
+              kRatesTypeName[t], stick, sum, want);
+        printf("%s %.1f: Betaflight %.0f, formula %.0f deg/s\n", kRatesTypeName[t], stick, sum, want);
+      }
+    }
+  }
   printf("%d checks, %d failures\n", checks, fails);
   return fails ? 1 : 0;
 }

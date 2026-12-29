@@ -23,6 +23,7 @@ struct Face {
   uint32_t v0;
   uint16_t nv;
   Color3 c;
+  uint8_t mat = 255;  // surface pattern, see render/textures.h; 255 = chosen from the colour
 };
 struct Solid {
   V3 lo, hi;
@@ -62,7 +63,8 @@ struct World {
   bool inWater(V3 p) const { return p.z < waterZ; }
   // Deepest contact of a sphere with the world. Returns false when clear.
   bool contact(V3 p, double r, V3& n, double& depth) const;
-  void addSolid(const std::vector<std::vector<V3>>& polygons, const std::vector<Color3>& colors, bool hard = true);
+  void addSolid(const std::vector<std::vector<V3>>& polygons, const std::vector<Color3>& colors, bool hard = true,
+                uint8_t mat = 255);
   void buildGrid();  // call after adding solids
 
  private:
@@ -76,7 +78,8 @@ struct LapState {
   int laps = 0;
   int64_t start = -1, last = 0, best = 0;
 };
-void updateLap(const World&, LapState&, V3 from, V3 to, int64_t tick);
+void updateLap(const std::vector<Gate>&, LapState&, V3 from, V3 to, int64_t tick);
+inline void updateLap(const World& w, LapState& s, V3 a, V3 b, int64_t tick) { updateLap(w.gates, s, a, b, tick); }
 
 // Scenery catalogue, see scenery.cpp.
 struct PropDef {

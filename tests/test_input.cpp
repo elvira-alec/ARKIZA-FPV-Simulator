@@ -65,6 +65,47 @@ int main() {
   CHECK(pl.read(b, gp, .004).arm);  // held, not toggled again
   Bindings c = bindingsFromJson(bindingsToJson(b), Bindings{});
   CHECK(c.ch[kPitch].invert && c.ch[kThrottle].axis == 1 && c.throttleFromCentre);
+  {  // calibration of a worn radio: short travel, off centre, jitter
+    PadState p;
+    p.present = true;
+    p.name = "RadioMaster Pocket";
+    p.axes.assign(8, 0);
+    p.axes[2] = -.8f;
+    Bindings q = defaultBindings(kindOf(p));
+    Calibrator k;
+    k.start(p);
+    for (int i = 0; i < 400; i++) {
+      float s = std::sin(i * .05f);
+      p.axes[0] = .06f + (s > 0 ? .80f : .90f) * s;
+      p.axes[1] = .9f * s;
+      p.axes[2] = .05f + .85f * s;
+      k.sweep(p);
+    }
+    CHECK(k.unmoved(q).size() == 1 && k.unmoved(q)[0] == kYaw);
+    for (int i = 0; i < 400; i++) {
+      p.axes[3] = std::sin(i * .05f);
+      k.sweep(p);
+    }
+    CHECK(k.unmoved(q).empty());
+    p.axes[2] = -.8f;
+    for (int i = 0; i < 100; i++) {
+      p.axes[0] = .06f + .01f * (i % 3 - 1);
+      p.axes[1] = p.axes[3] = 0;
+      k.rest(p);
+    }
+    k.finish(q);
+    q = bindingsFromJson(bindingsToJson(q), Bindings{});
+    CHECK(q.deadband > 0.01 && q.deadband < 0.03);
+    auto at = [&](float r, float t) {
+      p.axes[0] = r;
+      p.axes[2] = t;
+      Pilot z;
+      return z.read(q, p, .004);
+    };
+    CHECK(at(.06f, -.8f).roll == 0 && at(.06f, -.8f).throttle == 0);
+    CHECK(at(.86f, .9f).roll == 1 && at(.86f, .9f).throttle == 1);
+    CHECK(at(-.84f, .05f).roll == -1 && std::fabs(at(0, .05f).throttle - .5f) < .01f);
+  }
   printf("%d checks, %d failures\n", n, bad);
   return bad != 0;
 }

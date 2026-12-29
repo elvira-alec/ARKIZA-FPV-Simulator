@@ -1,9 +1,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <memory>
 #include "input.h"
+#include "effects.h"
+#include "trial.h"
 #include "session.h"
 #include "scene.h"
 #include "raylib.h"
@@ -37,13 +40,66 @@ static std::string findData() {
 }
 
 struct Settings {
-  std::string path, host, token, name = "pilot", mode = "auto", quad = "freestyle5", map = "race", profile = "default",
-                                 fc = "auto";
+  std::string path, host, token, name = "pilot", mode = "auto", quad = "freestyle5", map = "race", fc = "auto";
   int port = 7777, radioMs = 0;
   std::string motor, prop, battery;
-  std::map<std::string, fpv::Rates> profiles{{"default", {}}};
+  std::map<std::string, fpv::Rates> profiles;
+  std::map<std::string, std::string> rateFor;             // quad -> rate profile
+  std::map<std::string, fpv::TrialLap> laps;              // "map/quad" -> best lap with its splits
+  std::map<std::string, std::vector<fpv::Gate>> courses;  // map -> checkpoints the pilot recorded
+  int course = 0;                                         // 0 map gates, 1 own checkpoints, 2 none
+  bool rearm = true;
+  int osdStyle = 0, pointer = 0, horizon = 0, osdColor = 0;
+  static std::map<std::string, fpv::Rates> stockProfiles() {
+    // Air75 II Freestyle: type, super rate and expo as published for the stock tune; RC rate and yaw
+    // are those of its 65 mm sister (ESTIMATE, docs/decisions.md).
+    fpv::Rates w;
+    for (int i = 0; i < 3; i++) w.rcRate[i] = i == 2 ? 1.2f : 1.1f, w.super[i] = i == 2 ? 0.64f : 0.75f, w.expo[i] = 0.10f;
+    return {{"betaflight default", fpv::betaflightDefaultRates()}, {"air75 ii stock", w}};
+  }
+  std::string& prof() {  // the profile of the chosen quad
+    if (profiles.empty()) profiles = stockProfiles();
+    std::string& p = rateFor[quad];
+    if (!profiles.count(p))
+      p = quad == "air75" && profiles.count("air75 ii stock") ? "air75 ii stock"
+          : profiles.count("betaflight default")              ? "betaflight default"
+                                                              : profiles.begin()->first;
+    return p;
+  }
   std::map<std::string, std::string> pins;
   json binds = json::object();
+  // Video
+  bool fullscreen = false, vsync = true, msaa = true, shadows = true, detail = true, textures = true, showFps = false;
+  int fpsLimit = 0, scale = 100, range = 100;
+  // Camera and OSD
+  int fov = 95, tilt = -1, shake = 100, osdHide = 0, noise = 0, shape = 0, osdSize = 100, osdArea = 100;
+  bool imperial = false, sticks = false;
+  double warnCell = 3.5;
+  // Sound, percent
+  int volMaster = 70, volMotor = 80, volWind = 60, volFx = 80;
+  // Offline flight
+  fpv::Rules rules;
+  int simSpeed = 100, autoReset = 0;
+  template <class F>
+  void prefs(F f) {  // one list for loading and saving
+    f("fullscreen", fullscreen), f("vsync", vsync), f("msaa", msaa), f("shadows", shadows), f("grass", detail),
+        f("textures", textures), f("show_fps", showFps);
+    f("fps_limit", fpsLimit), f("render_scale", scale), f("view_distance", range), f("fov_deg", fov), f("camera_tilt_deg", tilt);
+    f("camera_shake", shake), f("osd_hide", osdHide), f("video_static", noise), f("picture_shape", shape),
+        f("osd_text_size", osdSize), f("osd_area", osdArea), f("osd_style", osdStyle), f("osd_pointer", pointer),
+        f("osd_horizon", horizon), f("osd_color", osdColor), f("course", course), f("rearm_after_reset", rearm),
+        f("imperial", imperial), f("osd_sticks", sticks), f("cell_warning_v", warnCell);
+    f("volume_master", volMaster), f("volume_motors", volMotor), f("volume_wind", volWind), f("volume_effects", volFx);
+    f("sim_speed", simSpeed), f("auto_reset_s", autoReset);
+  }
+  void clampAll() {
+    auto c = [](int& v, int lo, int hi) { v = fpv::clampv(v, lo, hi); };
+    c(fpsLimit, 0, 1000), c(scale, 25, 100), c(range, 30, 100), c(fov, 50, 130), c(tilt, -1, 80), c(shake, 0, 200),
+        c(noise, 0, 2), c(shape, 0, 2), c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7), c(horizon, 0, 2),
+        c(osdColor, 0, 3), c(course, 0, 2), c(osdArea, 60, 100), c(simSpeed, 10, 100), c(autoReset, 0, 10);
+    for (int* v : {&volMaster, &volMotor, &volWind, &volFx}) c(*v, 0, 100);
+    warnCell = fpv::clampv(warnCell, 3.0, 4.0);
+  }
   bool shadow = false;
   void load(const std::string& p) {
     path = p;
@@ -63,16 +119,35 @@ struct Settings {
       motor = j.value("motor", "");
       prop = j.value("prop", "");
       battery = j.value("battery", "");
-      profile = j.value("rate_profile", profile);
       if (j.contains("rate_profiles")) {
         profiles.clear();
         for (auto& [k, v] : j["rate_profiles"].items()) profiles[k] = fpv::ratesFromJson(v);
       }
-      if (profiles.empty()) profiles["default"] = {};
-      if (!profiles.count(profile)) profile = profiles.begin()->first;
+      if (j.value("profiles_version", 1) < 2)  // older files had one profile for everything
+        for (auto& [k, v] : stockProfiles()) profiles[k] = v;
+      rateFor = j.value("rates_for_quad", rateFor);
       if (j.contains("pins"))
         for (auto& [k, v] : j["pins"].items()) pins[k] = v;
       binds = j.value("bindings", json::object());
+      const json o = j.value("settings", json::object());
+      prefs([&](const char* k, auto& v) { v = o.value(k, v); });
+      clampAll();
+      rules = fpv::rulesFromJson(j.value("offline_rules", json::object()));
+      if (j.contains("lap_records"))
+        for (auto& [k, v] : j["lap_records"].items()) {
+          fpv::TrialLap& l = laps[k];
+          l.ms = v.value("ms", 0.f), l.top = v.value("top_ms", 0.f);
+          l.split = v.value("splits_ms", l.split), l.speed = v.value("speeds_ms", l.speed);
+        }
+      if (j.contains("courses"))
+        for (auto& [k, v] : j["courses"].items())
+          for (auto& g : v) {
+            fpv::Gate q;
+            q.c = {g.at(0), g.at(1), g.at(2)};
+            q.yaw = g.at(3), q.w = g.at(4), q.h = g.at(5);
+            q.lap = courses[k].empty();
+            courses[k].push_back(q);
+          }
     } catch (std::exception& e) { fprintf(stderr, "ignoring damaged settings file: %s\n", e.what()); }
   }
   void save() {
@@ -88,14 +163,21 @@ struct Settings {
               {"motor", motor},
               {"prop", prop},
               {"battery", battery},
-              {"rate_profile", profile},
+              {"profiles_version", 2},
+              {"rates_for_quad", rateFor},
               {"pins", pins},
+              {"offline_rules", fpv::rulesToJson(rules)},
               {"bindings", binds}};
+    prefs([&](const char* k, auto& v) { j["settings"][k] = v; });
+    for (auto& [k, l] : laps)
+      j["lap_records"][k] = {{"ms", l.ms}, {"top_ms", l.top}, {"splits_ms", l.split}, {"speeds_ms", l.speed}};
+    for (auto& [k, v] : courses)
+      for (auto& g : v) j["courses"][k].push_back({g.c.x, g.c.y, g.c.z, g.yaw, g.w, g.h});
     for (auto& [k, v] : profiles) j["rate_profiles"][k] = fpv::ratesToJson(v);
     if (!fpv::writePrivateFile(path, j.dump(1) + "\n")) fprintf(stderr, "cannot save %s\n", path.c_str());
   }
 };
-enum class Screen { Menu, Quad, Rates, Controls, Server, Fly };
+enum class Screen { Menu, Quad, Rates, Controls, Calibrate, Server, Settings, Video, View, Sound, Flight, Pause, Fly };
 struct App {
   fpv::Database db;
   std::string data;
@@ -116,7 +198,6 @@ struct App {
   std::unique_ptr<fpv::SitlFc> sitl;
   fpv::QuadParams prm;
   fpv::World world;
-  fpv::LapState lap;
   double acc = 0;
   uint32_t tick = 1000;
   fpv::RcInput rc, rcLine[256];  // delay line for the simulated radio link
@@ -131,7 +212,25 @@ struct App {
   double menuFps = 0;
   std::string trustKey, trustFp;
   bool trustNew = false;
-  int demo = 0;
+  int demo = 0, frameNo = 0;
+  bool flying = false;  // a flight is running, maybe paused
+  Screen from = Screen::Settings;
+  fpv::Calibrator calib;
+  int calStep = 0;
+  fpv::Effects fx;
+  RenderTexture2D rt{};
+  double brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0;
+  bool wasArmed = false, wasOk = true;
+  int lastGate = 0, lastLaps = 0;
+  fpv::V3 lastVel, eyeHold;
+  bool holding = false, askReset = false, recording = false;
+  fpv::Trial trial;
+  std::vector<fpv::Gate> draft;
+  bool wantMenu = false;
+  double passT = -10, rearmT = -1, toastT = 0;
+  std::string toast, trialKey;
+  int64_t onlineTick = 0;
+  fpv::V3 trialPos;
   std::string shot;
   double demoT = 0;
   bool demoChase = false;
@@ -149,7 +248,7 @@ struct App {
             {"motor", c.motor},
             {"prop", c.prop},
             {"battery", c.battery},
-            {"rates", fpv::ratesToJson(st.profiles[st.profile])}};
+            {"rates", fpv::ratesToJson(st.profiles[st.prof()])}};
   }
   std::string bfPath() {
     for (std::string p : {std::string(GetApplicationDirectory()) + "betaflight_sitl", std::string("build/betaflight_sitl"),
@@ -163,6 +262,29 @@ struct App {
     bindKey = k;
     binds = fpv::defaultBindings(fpv::kindOf(pad));
     if (st.binds.contains(k)) binds = fpv::bindingsFromJson(st.binds[k], binds);
+  }
+  Screen home() { return flying ? Screen::Pause : Screen::Menu; }
+  void applyVideo() {
+    if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) != st.fullscreen) ToggleBorderlessWindowed();
+    if (IsWindowState(FLAG_VSYNC_HINT) != st.vsync)
+      st.vsync ? SetWindowState(FLAG_VSYNC_HINT) : ClearWindowState(FLAG_VSYNC_HINT);
+    SetTargetFPS(st.fpsLimit);
+    fpv::RenderOptions o;
+    o.range = st.range / 100.0;
+    o.shadows = st.shadows;
+    o.detail = st.detail;
+    o.textures = st.textures;
+    fpv::setRenderOptions(o);
+  }
+  void applySound() {
+    fpv::gSynth.master = st.volMaster / 100.f;
+    fpv::gSynth.motor = st.volMotor / 100.f;
+    fpv::gSynth.wind = st.volWind / 100.f;
+    fpv::gSynth.effects = st.volFx / 100.f;
+  }
+  void quiet() {
+    for (auto& w : fpv::gSynth.w) w = 0;
+    fpv::gSynth.speed = 0;
   }
   void saveBinds() {
     st.binds[bindKey] = fpv::bindingsToJson(binds);
@@ -178,29 +300,84 @@ struct App {
     craft = {};
     craft.seed = sd;
     craft.fc.sawDisarm = saw;
-    craft.fc.rates = st.profiles[st.profile];
+    craft.fc.rates = st.profiles[st.prof()];
     fpv::resetQuad(craft.s, prm, world);
-    lap = {};
+    trial.restart();
+    lastLaps = lastGate = 0;
     flight = 0;
+    brokenT = 0;
+    holding = false;
+  }
+  const std::string& mapId() { return net ? net->mapId : st.map; }
+  std::string bestKey() { return mapId() + (st.course == 1 ? "/own/" : "/") + (net ? net->config().preset : cfg().preset); }
+  void note(const std::string& t) { toast = t, toastT = 3; }
+  void setCourse() {  // the checkpoints that count now
+    std::vector<fpv::Gate> g;
+    if (st.course == 0) g = net ? net->world.gates : world.gates;
+    if (st.course == 1 && st.courses.count(mapId())) g = st.courses[mapId()];
+    trialKey = bestKey();
+    trial.set(g, st.laps.count(trialKey) ? st.laps[trialKey] : fpv::TrialLap{});
+    recording = false;
+    draft.clear();
+  }
+  // The checkpoint key records a course: first press is the start line, flying through it again closes the loop.
+  void mark(fpv::V3 pos, fpv::V3 vel, fpv::Quat q, bool whoop) {
+    if (!recording) {
+      recording = true;
+      draft.clear();
+    }
+    fpv::V3 f = std::hypot(vel.x, vel.y) > 1.5 ? vel : q.rot({1, 0, 0});
+    fpv::Gate g;
+    g.c = pos;
+    g.yaw = std::atan2(f.y, f.x);
+    g.w = g.h = whoop ? 2.0 : 5.0;
+    g.lap = draft.empty();
+    draft.push_back(g);
+    note(draft.size() == 1 ? "START LINE SET. ADD CHECKPOINTS, THEN FLY THROUGH THE START AGAIN"
+                           : "CHECKPOINT " + std::to_string(draft.size()));
+    fpv::gSynth.play(fpv::Sfx::Gate);
+  }
+  void record(fpv::V3 a, fpv::V3 b) {
+    if (!recording || draft.size() < 2) return;
+    fpv::LapState l;
+    fpv::updateLap(draft, l, a, b, 1);
+    if (!l.next) return;
+    st.courses[mapId()] = draft;
+    st.course = 1;
+    st.laps.erase(bestKey());
+    st.save();
+    setCourse();
+    trial.step(a, b, 0, net ? net->tick() : tick);
+    note("COURSE SAVED. LAPS ARE RUNNING");
+    fpv::gSynth.play(fpv::Sfx::Lap);
+  }
+  void startFc() {
+    sitl.reset();
+    fcName = "built-in controller";
+    std::string b = bfPath();
+    if (st.fc != "builtin" && !b.empty()) try {
+        sitl = std::make_unique<fpv::SitlFc>(b, data + "/betaflight_base.cli", prm.config.cli, st.profiles[st.prof()]);
+        fcName = "Betaflight SITL";
+      } catch (std::exception& x) { say(x.what()); }
   }
   void startLocal() {
     auto e = fpv::validate(db, cfg());
     if (!e.empty()) return say(e[0]);
     prm = fpv::buildQuad(db, cfg());
     world = fpv::World::load(data + "/maps/" + st.map + ".json");
-    sitl.reset();
-    fcName = "built-in controller";
-    std::string b = bfPath();
-    if (st.fc != "builtin" && !b.empty()) try {
-        sitl = std::make_unique<fpv::SitlFc>(b, data + "/betaflight_base.cli", prm.config.cli, st.profiles[st.profile]);
-        fcName = "Betaflight SITL";
-      } catch (std::exception& x) { say(x.what()); }
+    startFc();
     net.reset();
     enterFly();
     respawn();
   }
   void enterFly() {
     scr = Screen::Fly;
+    flying = true;
+    setCourse();
+    fx.clear();
+    holding = false;
+    lastLaps = lastGate = 0;
+    brokenT = wallT = 0;
     pilot = {};
     acc = 0;
     flight = 0;
@@ -265,7 +442,7 @@ struct App {
     Vector2 m = GetMousePosition();
     bool hov = on && m.x >= x && m.x < x + w && m.y >= y - s * 0.6f && m.y < y + s * 1.7f;
     Vector2 d = GetMouseDelta();
-    if (hov && (d.x || d.y)) sel = i;
+    if (hov && frameNo > 5 && (d.x || d.y)) sel = i;  // the first frames report a jump that nobody made
     bool cur = sel == i;
     if (cur) fpv::drawRect(x - s * 0.6f, y - s * 0.6f, w, s * 2.2f, {44, 58, 68});
     fpv::Color3 c = on ? (cur ? fpv::Color3{255, 255, 255} : fpv::Color3{205, 214, 220}) : fpv::Color3{120, 130, 138};
@@ -288,9 +465,26 @@ struct App {
     sel = std::min(sel, n - 1);
     if (IsKeyPressed(KEY_ESCAPE)) {
       if (scr == Screen::Menu)
-        quit = true;
+        sel = n - 1;  // the Quit row
+      else if (scr == Screen::Pause)
+        scr = Screen::Fly;
       else
-        go(Screen::Menu);
+        back();
+    }
+  }
+  void back() {
+    Screen s = scr;
+    go(s == Screen::Video || s == Screen::View || s == Screen::Sound || s == Screen::Flight ? Screen::Settings
+       : s == Screen::Calibrate                                                             ? Screen::Controls
+                                                                                            : home());
+    if (s == Screen::Rates && flying) {  // the flight controller reads its rates when it starts
+      if (net)
+        net->sendControl({{"type", "setup"}, {"rates", fpv::ratesToJson(st.profiles[st.prof()])}});
+      else {
+        startFc();
+        respawn();
+        pilot.disarm();
+      }
     }
   }
   void go(Screen s) {
@@ -366,13 +560,14 @@ struct App {
       st.map = cycle(maps, st.map, r);
     if (row(3, y += d, "Quad and parts", db.quads.count(st.quad) ? db.quads.at(st.quad).name : "", false) == 2)
       return go(Screen::Quad);
-    if (row(4, y += d, "Rates", st.profile, false) == 2) return go(Screen::Rates);
+    if (row(4, y += d, "Rates", st.prof(), false) == 2) return go(Screen::Rates);
     if (row(5, y += d, "Controls", pad.present ? pad.name.substr(0, 34) : "keyboard", false) == 2) return go(Screen::Controls);
     if (row(6, y += d, "Server and name", st.name, false) == 2) return go(Screen::Server);
-    if ((r = row(7, y += d, "Online mode", modes.count(st.mode) ? modes.at(st.mode) : st.mode, true)))
+    if (row(7, y += d, "Settings", "video, camera, OSD, sound, damage, battery", false) == 2) return go(Screen::Settings);
+    if ((r = row(8, y += d, "Online mode", modes.count(st.mode) ? modes.at(st.mode) : st.mode, true)))
       st.mode = cycle(modes, st.mode, r);
-    if (row(8, y += d, "Quit", "", false) == 2) quit = true;
-    nav(9);
+    if (row(9, y += d, "Quit", "", false) == 2) quit = true;
+    nav(10);
     footer("Arrow keys and Enter, or the mouse");
   }
   void quadScreen() {
@@ -388,7 +583,7 @@ struct App {
     if ((r = row(2, y += d, "Propeller", db.props.at(c.prop).name, true))) st.prop = cycle(db.props, c.prop, r);
     if ((r = row(3, y += d, "Battery", db.batteries.at(c.battery).name, true))) st.battery = cycle(db.batteries, c.battery, r);
     if (row(4, y += d, "Restore standard parts", "", false) == 2) st.motor = st.prop = st.battery = "";
-    if (row(5, y += d, "Back", "", false) == 2) return go(Screen::Menu);
+    if (row(5, y += d, "Back", "", false) == 2) return back();
     y += d * 1.3f;
     auto errs = fpv::validate(db, cfg());
     if (errs.empty()) {
@@ -425,49 +620,120 @@ struct App {
     nav(6);
     footer("Left and right change a part. Esc goes back.");
   }
+  static std::string ratesDir() { return (fs::path(configPath()).parent_path() / "rates").string(); }
+  void importRates(const std::string& text, const std::string& from) {
+    fpv::Rates r;
+    std::string info;
+    if (!fpv::ratesFromCli(text, r, info)) return say(info + " Copy the text of \"diff\" or \"dump\" from the Betaflight CLI.");
+    std::string n = info.empty() ? "imported" : info.substr(0, 16), base = n;
+    for (int k = 2; st.profiles.count(n); k++) n = base + " " + std::to_string(k);
+    st.profiles[n] = r;
+    st.prof() = n;
+    st.save();
+    say("Rates read from " + from + ", saved as \"" + n + "\".", true);
+  }
   void rates() {
-    float s = u(), y = s * 8, d = s * 2.1f;
+    float s = u(), y = s * 7.4f, d = s * 2.05f;
     title("RATES");
-    auto& r = st.profiles[st.profile];
-    int k;
-    if ((k = row(0, y, "Profile", st.profile, true))) st.profile = cycle(st.profiles, st.profile, k);
+    fpv::drawText(s * 24, s * 3.5f, s, "for " + cfg().name, {160, 205, 225}, false);
+    if (IsFileDropped()) {
+      FilePathList l = LoadDroppedFiles();
+      if (l.count) {
+        std::ifstream f(l.paths[0], std::ios::binary);
+        std::string t(2 << 20, 0);
+        f.read(t.data(), (std::streamsize)t.size());
+        t.resize((size_t)f.gcount());
+        importRates(t, GetFileName(l.paths[0]));
+      }
+      UnloadDroppedFiles(l);
+    }
+    auto& r = st.profiles[st.prof()];
+    int k, i = 0;
+    if ((k = row(i++, y, "Profile", st.prof(), true))) st.prof() = cycle(st.profiles, st.prof(), k);
+    if ((k = row(i++, y += d, "Type", fpv::kRatesTypeName[r.type], true))) {
+      static const float start[fpv::kRatesTypes][3] = {
+          {1, .7f, 0},
+          {.37f, .8f, .5f},
+          {1, .7f, 0},
+          {.07f, .67f, 0},
+          {1, .67f, 0}};  // Betaflight's own starting points for actual rates, similar speeds for the others
+      r.type = (r.type + k + fpv::kRatesTypes) % fpv::kRatesTypes;
+      for (int a = 0; a < 3; a++) r.rcRate[a] = start[r.type][0], r.super[a] = start[r.type][1], r.expo[a] = start[r.type][2];
+    }
+    static const char* names[fpv::kRatesTypes][2] = {
+        {"RC rate", "super rate"}, {"rate", "acro+"}, {"RC rate", "rate"}, {"centre", "max rate"}, {"RC rate", "max rate"}};
+    static const float unit[fpv::kRatesTypes][2] = {{1, 1}, {1000, 100}, {1, 1}, {1000, 1000}, {1, 1000}};
     const char* ax[3] = {"Roll", "Pitch", "Yaw"};
-    int i = 1;
-    y += s * 0.6f;
+    float maxRc, maxS;
+    fpv::ratesLimits(r.type, maxRc, maxS);
+    const float top = y;
+    int hot = -1;
+    y += s * 0.4f;
     for (int a = 0; a < 3; a++) {
-      auto adj = [&](const char* n, float& v, float lo, float hi) {
-        int q = row(i++, y += d, std::string(ax[a]) + " " + n, TextFormat("%.2f", v), true);
+      auto adj = [&](const char* n, float& v, float lo, float hi, float un) {
+        if (sel == i) hot = a;
+        int q = row(i++, y += d, std::string(ax[a]) + " " + n, un > 1 ? TextFormat("%.0f", v * un) : TextFormat("%.2f", v), true);
         if (q) v = fpv::clampv(std::round((v + q * (IsKeyDown(KEY_LEFT_SHIFT) ? 0.10f : 0.01f)) * 100) / 100, lo, hi);
       };
-      adj("RC rate", r.rcRate[a], 0.01f, 2.55f);
-      adj("super rate", r.super[a], 0, 0.99f);
-      adj("expo", r.expo[a], 0, 1);
-      fpv::drawText(s * 42, y, s, TextFormat("max %.0f deg/s", fpv::betaflightRate(r, a, 1)), {130, 145, 155}, false);
-      y += s * 0.4f;
+      adj(names[r.type][0], r.rcRate[a], 0.01f, maxRc, unit[r.type][0]);
+      adj(names[r.type][1], r.super[a], 0, maxS, unit[r.type][1]);
+      adj("expo", r.expo[a], 0, 1, 1);
+      y += s * 0.3f;
     }
-    if (row(10, y += d, "Save as new profile", editField == 0 ? edit + "_" : "", false) == 2) {
+    // Curves: stick to turn rate, as in the Betaflight configurator.
+    {
+      float gx = s * 48, gy = top + s * 1.5f, gw = std::min(W - gx - s * 4, s * 26), gh = s * 12.5f, m = 200;
+      if (gw > s * 8) {
+        for (int a = 0; a < 3; a++) m = std::max(m, fpv::betaflightRate(r, a, 1));
+        fpv::drawRect(gx, gy, gw, gh, {30, 38, 45});
+        static const fpv::Color3 c[3] = {{255, 110, 90}, {120, 230, 130}, {110, 170, 255}};
+        for (int a = 0; a < 3; a++) {
+          for (int q = 0; q < 120; q++) {
+            float x = q / 119.f, v = fpv::betaflightRate(r, a, x) / m;
+            fpv::drawRect(gx + x * (gw - s * .3f), gy + (1 - v) * (gh - s * .3f), s * (hot == a ? .4f : .25f),
+                          s * (hot == a ? .4f : .25f), c[a]);
+          }
+          fpv::drawText(gx, gy + gh + s * (.8f + a * 1.5f), s,
+                        std::string(ax[a]) + TextFormat("  max %.0f deg/s", fpv::betaflightRate(r, a, 1)), c[a], false);
+        }
+      }
+    }
+    if (row(i++, y += d, "Import from clipboard", "Betaflight CLI text, or drop a file here", false) == 2) {
+      const char* t = GetClipboardText();
+      importRates(t ? t : "", "the clipboard");
+      return;
+    }
+    if (row(i++, y += d, "Export to clipboard", "ready to paste into the CLI", false) == 2) {
+      std::string t = fpv::ratesToCliText(r, st.prof()), f = st.prof();
+      SetClipboardText(t.c_str());
+      for (char& c : f)
+        if (!std::isalnum((unsigned char)c)) c = '_';
+      std::error_code e;
+      fs::create_directories(ratesDir(), e);
+      f = ratesDir() + "/" + f + ".txt";
+      std::ofstream(f) << t;
+      say("Copied. Also saved as " + f, true);
+    }
+    if (row(i++, y += d, "Save as new profile", editField == 0 ? edit + "_" : "", false) == 2) {
       editField = 0;
       edit = "";
       while (GetCharPressed()) {}
     } else {
       std::string n;
-      if (textField(0, n, 16) && !n.empty()) {
-        fpv::Rates c = st.profiles[st.profile];
+      if (textField(0, n, 20) && !n.empty()) {
+        fpv::Rates c = st.profiles[st.prof()];
         st.profiles[n] = c;
-        st.profile = n;
+        st.prof() = n;
         st.save();
       }
     }
-    if (row(11, y += d, "Delete this profile", "", false, st.profiles.size() > 1) == 2) {
-      st.profiles.erase(st.profile);
-      st.profile = st.profiles.begin()->first;
-    }
-    if (row(12, y += d, "Back", "", false) == 2) return go(Screen::Menu);
-    nav(13);
-    footer("Left and right adjust, Shift for bigger steps");
+    if (row(i++, y += d, "Delete this profile", "", false, st.profiles.size() > 1) == 2) st.profiles.erase(st.prof());
+    if (row(i++, y += d, "Back", "", false) == 2) return back();
+    nav(i);
+    footer("Shift: bigger steps. Each quad keeps its own profile.");
   }
   void controls() {
-    float s = u(), y = s * 8, d = s * 2.3f;
+    float s = u(), y = s * 7.2f, d = std::min(s * 2.12f, (H - s * 11.5f) / 16);
     title("CONTROLS");
     fpv::drawText(s * 24, s * 3.5f, s, bindKey.substr(0, 40), {160, 205, 225}, false);
     if (bindCh >= 0) {
@@ -524,6 +790,7 @@ struct App {
     static const char* kAsk[] = {"push ROLL fully right",           "push PITCH fully forward",
                                  "push THROTTLE fully up",          "push YAW fully right",
                                  "switch ARM off, then on",         "flip the MODE switch",
+                                 "move a switch or press a button", "move a switch or press a button",
                                  "move a switch or press a button", "move a switch or press a button"};
     for (int c = 0; c < fpv::kChannels; c++) {
       bool wait = bindCh == c;
@@ -543,32 +810,355 @@ struct App {
       }
       y += d;
     }
-    if (row(8, y, "Set up radio or gamepad", pad.present ? "step by step" : "connect one first", false, pad.present) == 2) {
+    if (row(10, y, "Calibrate sticks",
+            !pad.present        ? "connect a controller first"
+            : binds.cal.empty() ? "not calibrated"
+                                : "calibrated",
+            false, pad.present) == 2) {
+      calStep = 0;
+      calib.start(pad);
+      return go(Screen::Calibrate);
+    }
+    if (row(11, y += d, "Set up radio or gamepad", pad.present ? "step by step" : "connect one first", false, pad.present) == 2) {
       wizard = 0;
       padBase = pad;
       bindT = GetTime();
       say("Throttle down, switches off, let go of the sticks. Then follow the text next to each channel.", true);
     }
-    if (row(9, y += d, "Throttle", binds.throttleFromCentre ? "zero at stick centre" : "zero at stick bottom", true)) {
+    if (row(12, y += d, "Throttle", binds.throttleFromCentre ? "zero at stick centre" : "zero at stick bottom", true)) {
       binds.throttleFromCentre = !binds.throttleFromCentre;
       saveBinds();
     }
-    if (int r = row(10, y += d, "Deadband", TextFormat("%.0f%%", binds.deadband * 100), true)) {
+    if (int r = row(13, y += d, "Deadband", TextFormat("%.0f%%", binds.deadband * 100), true)) {
       binds.deadband = fpv::clampv(binds.deadband + r * 0.01, 0.0, 0.2);
       saveBinds();
     }
-    if (int r = row(11, y += d, "Radio latency (offline)", TextFormat("%d ms", st.radioMs), true)) {
-      st.radioMs = fpv::clampv(st.radioMs + r, 0, 200);
-      st.save();
-    }
-    if (row(12, y += d, "Restore defaults", "", false) == 2) {
+    if (row(14, y += d, "Restore defaults", "", false) == 2) {
       binds = fpv::defaultBindings(fpv::kindOf(pad));
       saveBinds();
     }
-    if (row(13, y += d, "Back", "", false) == 2) return go(Screen::Menu);
-    nav(14);
+    if (row(15, y += d, "Back", "", false) == 2) return back();
+    nav(16);
     footer(bindCh >= 0 || wizard >= 0 ? "Esc cancels"
                                       : "Enter rebinds one channel. EdgeTX radios: choose USB Joystick on the radio.");
+  }
+  static std::string pct(int v) { return std::to_string(v) + "%"; }
+  static std::string onoff(bool v) { return v ? "on" : "off"; }
+  template <class T>
+  static T next(std::vector<T> v, T cur, int d) {
+    size_t k = 0;
+    for (size_t i = 0; i < v.size(); i++)
+      if (std::fabs(double(v[i]) - double(cur)) < std::fabs(double(v[k]) - double(cur))) k = i;
+    return v[(k + d + v.size()) % v.size()];
+  }
+  struct Opt {
+    std::string name, value;
+    std::function<void(int)> change;
+    std::string help;
+  };
+  void options(const char* t, const std::vector<Opt>& o, void (App::*apply)()) {
+    float s = u(), y = s * 8, d = std::min(s * 2.4f, (H - s * 14) / float(o.size() + 1));
+    title(t);
+    std::string help;
+    for (size_t i = 0; i < o.size(); i++) {
+      if (int r = row((int)i, y, o[i].name, o[i].value, true)) {
+        o[i].change(r);
+        if (apply) (this->*apply)();
+        st.clampAll();
+        st.save();
+      }
+      if (sel == (int)i) help = o[i].help;
+      y += d;
+    }
+    if (row((int)o.size(), y, "Back", "", false) == 2) return back();
+    nav((int)o.size() + 1);
+    footer(help.empty() ? "Left and right change a value. Esc goes back." : help);
+  }
+  void settings() {
+    float s = u(), y = s * 8, d = s * 2.6f;
+    title("SETTINGS");
+    if (row(0, y, "Video", "window, frame rate, detail", false) == 2) return go(Screen::Video);
+    if (row(1, y += d, "Camera and OSD", "field of view, tilt, display", false) == 2) return go(Screen::View);
+    if (row(2, y += d, "Sound", pct(st.volMaster), false) == 2) return go(Screen::Sound);
+    if (row(3, y += d, "Flight and damage", "damage, battery, wind (offline)", false) == 2) return go(Screen::Flight);
+    if (row(4, y += d, "Controls", "bindings and calibration", false) == 2) return go(Screen::Controls);
+    if (row(5, y += d, "Rates", st.prof(), false) == 2) return go(Screen::Rates);
+    if (row(6, y += d, "Reset these settings", "keeps controls, rates and server", false) == 2) {
+      Settings n;
+      std::vector<json> v;
+      n.prefs([&](const char*, auto& x) { v.push_back(x); });
+      size_t i = 0;
+      st.prefs([&](const char*, auto& x) { x = v[i++]; });
+      st.rules = {};
+      applyVideo();
+      applySound();
+      st.save();
+      say("Settings are back to standard.", true);
+    }
+    if (row(7, y += d, "Back", "", false) == 2) return back();
+    nav(8);
+    footer("Everything is saved on this computer.");
+  }
+  void video() {
+    options(
+        "VIDEO",
+        {{"Fullscreen", onoff(st.fullscreen), [&](int) { st.fullscreen = !st.fullscreen; }, "F11 also switches."},
+         {"Vertical sync", onoff(st.vsync), [&](int) { st.vsync = !st.vsync; },
+          "Off gives the lowest delay but the picture can tear."},
+         {"Frame rate limit", st.fpsLimit ? std::to_string(st.fpsLimit) + " fps" : "none",
+          [&](int r) { st.fpsLimit = next<int>({0, 60, 75, 90, 120, 144, 165, 240, 360}, st.fpsLimit, r); }, ""},
+         {"Render resolution", pct(st.scale), [&](int r) { st.scale = next<int>({40, 50, 60, 70, 80, 90, 100}, st.scale, r); },
+          "Lower this first if flying is not smooth."},
+         {"View distance", pct(st.range), [&](int r) { st.range = next<int>({40, 60, 80, 100}, st.range, r); }, ""},
+         {"Shadows", onoff(st.shadows), [&](int) { st.shadows = !st.shadows; }, ""},
+         {"Surface textures", onoff(st.textures), [&](int) { st.textures = !st.textures; },
+          "Patterns on ground, walls, roofs, leaves and water."},
+         {"Grass and flowers", onoff(st.detail), [&](int) { st.detail = !st.detail; }, ""},
+         {"Edge smoothing", onoff(st.msaa), [&](int) { st.msaa = !st.msaa; }, "Takes effect the next time the program starts."},
+         {"Show frame rate", onoff(st.showFps), [&](int) { st.showFps = !st.showFps; }, ""}},
+        &App::applyVideo);
+  }
+  void view() {
+    auto bit = [&](int b) { return onoff(!(st.osdHide & b)); };
+    auto flip = [&](int b) { return [this, b](int) { st.osdHide ^= b; }; };
+    double own = db.quads.at(cfg().preset).cameraTilt;
+    options("CAMERA AND OSD",
+            {{"Field of view", std::to_string(st.fov) + " deg", [&](int r) { st.fov += (IsKeyDown(KEY_LEFT_SHIFT) ? 1 : 5) * r; },
+              "Measured from top to bottom, 50 to 130. Hold Shift for single degrees."},
+             {"Camera tilt", st.tilt < 0 ? "as built, " + std::to_string((int)own) + " deg" : std::to_string(st.tilt) + " deg",
+              [&](int r) {
+                st.tilt = st.tilt < 0 ? (r > 0 ? 0 : 60) : st.tilt + 5 * r > 60 || st.tilt + 5 * r < 0 ? -1 : st.tilt + 5 * r;
+              },
+              "More tilt suits faster flying."},
+             {"Video static",
+              st.noise == 1   ? "off"
+              : st.noise == 2 ? "analogue look, always"
+                              : "only when damaged",
+              [&](int r) { st.noise = (st.noise + r + 3) % 3; }, "Off keeps the picture clean even after a crash."},
+             {"Picture shape",
+              st.shape == 1   ? "4:3"
+              : st.shape == 2 ? "16:9"
+                              : "fill the window",
+              [&](int r) { st.shape = (st.shape + r + 3) % 3; }, "4:3 looks like classic analogue goggles."},
+             {"Damage shake", pct(st.shake), [&](int r) { st.shake += 25 * r; }, ""},
+             {"OSD layout",
+              st.osdHide & fpv::kHideAll ? "off"
+                                         : std::vector<const char*>{"classic", "minimal", "racing", "everything"}[st.osdStyle],
+              [&](int r) {
+                int k = (st.osdHide & fpv::kHideAll ? 4 : st.osdStyle) + r;
+                k = (k + 5) % 5;
+                st.osdHide = k == 4 ? st.osdHide | fpv::kHideAll : st.osdHide & ~fpv::kHideAll;
+                if (k < 4) st.osdStyle = k;
+              },
+              ""},
+             {"Centre pointer",
+              std::vector<const char*>{"classic", "dot", "cross", "open cross", "wings", "circle", "chevron", "none"}[st.pointer],
+              [&](int r) { st.pointer = (st.pointer + r + 8) % 8; }, ""},
+             {"Horizon",
+              st.osdHide & fpv::kHideHorizon ? "off" : std::vector<const char*>{"narrow", "wide", "solid bars"}[st.horizon],
+              [&](int r) {
+                int k = ((st.osdHide & fpv::kHideHorizon ? 3 : st.horizon) + r + 4) % 4;
+                st.osdHide = k == 3 ? st.osdHide | fpv::kHideHorizon : st.osdHide & ~fpv::kHideHorizon;
+                if (k < 3) st.horizon = k;
+              },
+              ""},
+             {"OSD colour", std::vector<const char*>{"white", "green", "amber", "cyan"}[st.osdColor],
+              [&](int r) { st.osdColor = (st.osdColor + r + 4) % 4; }, ""},
+             {"OSD text size", pct(st.osdSize), [&](int r) { st.osdSize += 5 * r; }, ""},
+             {"OSD area", pct(st.osdArea), [&](int r) { st.osdArea += 5 * r; }, "Smaller moves the numbers towards the middle."},
+             {"Lap times", bit(fpv::kHideLaps), flip(fpv::kHideLaps), ""},
+             {"Link quality", bit(fpv::kHideLink), flip(fpv::kHideLink), ""},
+             {"Damage picture", bit(fpv::kHideDamage), flip(fpv::kHideDamage), "Appears when something is damaged."},
+             {"Stick display", onoff(st.sticks), [&](int) { st.sticks = !st.sticks; }, ""},
+             {"Units", st.imperial ? "mph and feet" : "km/h and metres", [&](int) { st.imperial = !st.imperial; }, ""},
+             {"Low battery warning", TextFormat("%.1f V per cell", st.warnCell), [&](int r) { st.warnCell += 0.1 * r; }, ""}},
+            nullptr);
+  }
+  void sound() {
+    options("SOUND",
+            {{"Master volume", pct(st.volMaster), [&](int r) { st.volMaster += 5 * r; }, ""},
+             {"Motors", pct(st.volMotor), [&](int r) { st.volMotor += 5 * r; },
+              "Pitch follows the real motor speed and blade count."},
+             {"Wind", pct(st.volWind), [&](int r) { st.volWind += 5 * r; }, ""},
+             {"Crashes and beeps", pct(st.volFx),
+              [&](int r) {
+                st.volFx += 5 * r;
+                fpv::gSynth.play(fpv::Sfx::Gate);
+              },
+              ""}},
+            &App::applySound);
+  }
+  void flightOptions() {
+    auto& r = st.rules;
+    auto near = [](double a, double b) { return std::fabs(a - b) < 0.01; };
+    options("FLIGHT, DAMAGE AND BATTERY",
+            {{"God mode", onoff(r.god), [&](int) { r.god = !r.god; }, "Nothing breaks, water holds you, the battery stays full."},
+             {"Damage",
+              r.damage == 0         ? "off"
+              : near(r.damage, 0.5) ? "light"
+              : near(r.damage, 1)   ? "realistic"
+              : near(r.damage, 2)   ? "fragile"
+                                    : TextFormat("x%.1f", r.damage),
+              [&](int k) { r.damage = next<double>({0, .5, 1, 2}, r.damage, k); },
+              "Heavy quads break more easily than whoops. Water always costs you the quad."},
+             {"Battery drain",
+              r.drain == 0       ? "never empties"
+              : near(r.drain, 1) ? "realistic"
+                                 : TextFormat("x%.1f", r.drain),
+              [&](int k) { r.drain = next<double>({0, .5, 1, 2, 4}, r.drain, k); }, ""},
+             {"Battery condition",
+              r.wear < .01       ? "new"
+              : near(r.wear, .5) ? "used"
+              : near(r.wear, 1)  ? "worn out"
+                                 : TextFormat("%.0f%% worn", r.wear * 100),
+              [&](int k) { r.wear = next<double>({0, .5, 1}, r.wear, k); }, "Worn packs sag more and hold less."},
+             {"Winter flying", onoff(r.cold), [&](int) { r.cold = !r.cold; }, "A cold battery sags much more."},
+             {"Voltage sag", onoff(r.sag), [&](int) { r.sag = !r.sag; }, ""},
+             {"Wind", r.wind == 0 ? "calm" : TextFormat("%.0f m/s", r.wind),
+              [&](int k) { r.wind = fpv::clampv(r.wind + k, 0.0, 15.0); }, "Gusts included, weaker near the ground."},
+             {"Wind direction", TextFormat("%.0f deg", r.windDir),
+              [&](int k) { r.windDir = std::fmod(r.windDir + 45 * k + 360, 360); }, ""},
+             {"Simulation speed", pct(st.simSpeed), [&](int k) { st.simSpeed = next<int>({25, 50, 75, 100}, st.simSpeed, k); },
+              "Slow motion for practice. Best laps count only at 100%."},
+             {"Arm again after reset", onoff(st.rearm), [&](int) { st.rearm = !st.rearm; },
+              "Reset puts you back in the air at once, no need to flip the arm switch."},
+             {"New quad after a crash", st.autoReset ? std::to_string(st.autoReset) + " s" : "press reset",
+              [&](int k) { st.autoReset = next<int>({0, 1, 2, 3, 5}, st.autoReset, k); }, "Applies online too."},
+             {"Radio delay", TextFormat("%d ms", st.radioMs), [&](int k) { st.radioMs = fpv::clampv(st.radioMs + k, 0, 200); },
+              "Extra delay between your sticks and the quad."}},
+            nullptr);
+  }
+  void calibrate() {
+    float s = u(), y = s * 8;
+    title("CALIBRATE STICKS");
+    if (!pad.present || pad.axes.size() != calib.range.size()) {
+      say("The controller was disconnected.");
+      scr = Screen::Controls;
+      return;
+    }
+    if (calStep == 0) calib.sweep(pad);
+    if (calStep == 1) calib.rest(pad);
+    const char* text[3][2] = {
+        {"1 of 2: Move both sticks around their full edge a few times,", "and flip every switch. Then press Enter."},
+        {"2 of 2: Let go of the sticks and put the throttle all the way down.", "Wait a moment, then press Enter."},
+        {"Done. Check that every bar follows its stick and reaches both ends.", "Press Enter to finish."}};
+    for (int i = 0; i < 2; i++) fpv::drawText(s * 4, y + i * s * 1.7f, s, text[calStep][i], {240, 244, 246}, false);
+    y += s * 5.4f;
+    for (size_t i = 0; i < pad.axes.size() && i < 10; i++) {
+      std::string n = "AXIS " + std::to_string(i);
+      for (int c = 0; c < 6; c++)
+        if (binds.ch[c].axis == (int)i) n = fpv::kChannelName[c];
+      float x = s * 20, w = std::min(W - s * 34, s * 40), v = pad.axes[i];
+      auto px = [&](float a) { return x + (fpv::clampv(a, -1.f, 1.f) + 1) / 2 * w; };
+      fpv::drawText(s * 4, y, s, n, {205, 214, 220}, false);
+      fpv::drawRect(x, y + s * 0.3f, w, s * 0.4f, {60, 74, 84});
+      if (calStep == 2)
+        v = i < binds.cal.size() ? binds.cal[i].apply(v) : v;
+      else
+        fpv::drawRect(px(calib.range[i].lo), y + s * 0.3f, px(calib.range[i].hi) - px(calib.range[i].lo), s * 0.4f,
+                      {90, 160, 120});
+      fpv::drawRect(px(v) - s * 0.3f, y, s * 0.6f, s, {224, 123, 40});
+      fpv::drawText(x + w + s, y, s, TextFormat("%+.2f", v), {160, 205, 225}, false);
+      y += s * 2;
+    }
+    if (IsKeyPressed(KEY_ENTER) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+      if (calStep == 0) {
+        std::string miss;
+        for (int c : calib.unmoved(binds)) miss += (miss.empty() ? "" : ", ") + std::string(fpv::kChannelName[c]);
+        if (miss.empty())
+          calStep = 1, msg.clear();
+        else
+          say("Not moved far enough yet: " + miss + ".");
+      } else if (calStep == 1) {
+        calib.finish(binds);
+        saveBinds();
+        calStep = 2;
+      } else
+        return go(Screen::Controls);
+    }
+    if (IsKeyPressed(KEY_ESCAPE)) return go(Screen::Controls);
+    footer("Enter continues, Esc cancels");
+  }
+  void pause() {
+    float s = u(), y = s * 8, d = s * 2.4f;
+    int i = 0;
+    fpv::drawRect(0, 0, (float)W, (float)H, {14, 19, 24}, 0.72f);
+    title(net ? "MENU" : "PAUSED");
+    if (row(i++, y, "Resume", "", false) == 2) {
+      scr = Screen::Fly;
+      return;
+    }
+    if (row(i++, y += d, "New quad at the start", fpv::describe(binds.ch[fpv::kReset], false, pad.present), false) == 2) {
+      askReset = true;
+      scr = Screen::Fly;
+      return;
+    }
+    const bool have = st.courses.count(mapId()) && !st.courses[mapId()].empty();
+    static const char* kC[3] = {"gates of the map", "my own course", "off"};
+    if (int r = row(i++, y += d, "Laps", st.course == 1 && !have ? "my own course (none yet)" : kC[st.course], true)) {
+      st.course = (st.course + r + 3) % 3;
+      setCourse();
+      st.save();
+    }
+    if (row(i++, y += d, recording ? "Stop recording" : "Record my own course",
+            recording ? std::to_string(draft.size()) + " checkpoints so far"
+                      : "press " + fpv::describe(binds.ch[fpv::kMark], false, pad.present) + " in flight for each checkpoint",
+            false) == 2) {
+      if (recording)
+        recording = false;
+      else
+        note("PRESS " + fpv::describe(binds.ch[fpv::kMark], false, pad.present) + " WHERE THE START LINE SHOULD BE"), toastT = 6;
+      scr = Screen::Fly;
+      return;
+    }
+    if (row(i++, y += d, "Clear lap records here", trial.best.ms > 0 ? lapText(trial.best.ms) : "none", false,
+            trial.best.ms > 0) == 2) {
+      st.laps.erase(trialKey);
+      setCourse();
+      st.save();
+    }
+    if (row(i++, y += d, "Settings", "", false) == 2) return go(Screen::Settings);
+    if (row(i++, y += d, "Controls and calibration", "", false) == 2) return go(Screen::Controls);
+    if (row(i++, y += d, "Rates", st.prof(), false) == 2) return go(Screen::Rates);
+    if (row(i++, y += d, "Leave flight", "", false) == 2) {
+      leave();
+      return;
+    }
+    nav(i);
+    y += d * 1.3f;
+    if (!trial.history.empty()) {  // last laps with their speeds
+      fpv::drawText(s * 4, y, s, "LAST LAPS", {160, 205, 225}, false);
+      size_t n = trial.history.size();
+      for (size_t k = 0; k < std::min<size_t>(n, 5); k++) {
+        auto& l = trial.history[n - 1 - k];
+        float avg = 0;
+        for (float v : l.speed) avg += v / l.speed.size();
+        double f = st.imperial ? 2.23694 : 3.6;
+        fpv::drawText(
+            s * 16, y + k * s * 1.4f, s,
+            lapText(l.ms) + TextFormat("  top %.0f  at checkpoints %.0f %s", l.top * f, avg * f, st.imperial ? "mph" : "km/h"),
+            l.ms == trial.best.ms ? fpv::Color3{120, 255, 140} : fpv::Color3{220, 226, 230}, false);
+      }
+    }
+    footer(net ? "The server keeps running. Your radio still controls the quad, the keyboard does not." : "Esc resumes");
+  }
+  static std::string lapText(float ms) { return TextFormat("%d:%05.2f", (int)ms / 60000, std::fmod(ms, 60000.f) / 1000); }
+  void leave() {
+    net.reset();
+    sitl.reset();
+    flying = false;
+    quiet();
+    scr = Screen::Menu;
+    sel = 0;
+  }
+  // While a menu covers an online flight the controller stays live but keys belong to the menu.
+  void keepOnline() {
+    if (!net) return;
+    fpv::Bindings b = binds;
+    for (auto& c : b.ch) c.keyPos = c.keyNeg = 0;
+    rc = pilot.read(b, pad, 0);
+    if (!pad.present) rc.throttle = 0, rc.roll = rc.pitch = rc.yaw = 0;
+    net->update(rc, false);
   }
   void server() {
     float s = u(), y = s * 8, d = s * 2.6f;
@@ -597,16 +1187,72 @@ struct App {
     bool pin = st.pins.count(key);
     if (row(4, y, "Forget server identity", pin ? st.pins[key].substr(0, 24) + "..." : "none stored", false, pin) == 2)
       st.pins.erase(key);
-    if (row(5, y += d, "Back", "", false) == 2) return go(Screen::Menu);
+    if (row(5, y += d, "Back", "", false) == 2) return back();
     nav(6);
     footer("Enter edits a field, Ctrl+V pastes");
   }
+  void sounds(const fpv::QuadState& s, const fpv::QuadParams& p, bool armed, const fpv::LapState& l, bool paused, bool noGates) {
+    auto& y = fpv::gSynth;
+    if (paused) return quiet();
+    float slow = net ? 1.f : st.simSpeed / 100.f;
+    y.blades = (float)p.blades;
+    y.wRef = float(p.vCellMax * p.cells / p.ke * 0.7) * slow;
+    y.speed = (float)fpv::len(s.vel);
+    for (int i = 0; i < 4; i++) {
+      y.w[i] = (float)s.motorW[i] * slow;
+      y.imbalance[i] = (float)fpv::propImbalance(s.prop[i], p.blades);
+    }
+    double jolt = fpv::len(s.vel - lastVel);
+    if (jolt > 1.5 && s.fate != fpv::kInWater && wallT - beepT > 0.05) y.play(fpv::Sfx::Hit, float(jolt / 9)), beepT = wallT;
+    if (armed != wasArmed) y.play(armed ? fpv::Sfx::Arm : fpv::Sfx::Disarm);
+    wasArmed = armed;
+    if (!noGates && l.laps > lastLaps)
+      y.play(fpv::Sfx::Lap);
+    else if (!noGates && l.next != lastGate && (l.next || lastGate))
+      y.play(fpv::Sfx::Gate);
+    lastLaps = l.laps;
+    lastGate = l.next;
+    if (armed && s.vbat / p.cells < st.warnCell && wallT - battT > 1.5) y.play(fpv::Sfx::Battery), battT = wallT;
+  }
   void fly(double dt) {
     double t0 = GetTime();
-    rc = pilot.read(binds, pad, dt);
-    bool rst = pilot.reset;
-    if (pilot.viewPressed) chase = !chase;
-    if (demo) {
+    const bool paused = scr == Screen::Pause;
+    pilot.keepArm = st.rearm;
+    bool rst = false;
+    if (paused)
+      keepOnline();
+    else {
+      rc = pilot.read(binds, pad, dt);
+      rst = pilot.reset || askReset;
+      if (rst && st.rearm && !askReset && rc.arm) rearmT = 0;
+      if (pilot.menuPressed) wantMenu = true;
+      if (pilot.viewPressed) chase = !chase;
+    }
+    const auto& own0 = net ? net->own().s : craft.s;
+    const auto& prm0 = net ? net->params() : prm;
+    if (!fpv::canFly(own0, prm0) || (own0.onGround && own0.q.rot({0, 0, 1}).z < -0.2 && fpv::len(own0.vel) < 0.5))
+      brokenT += paused ? 0 : dt;
+    else
+      brokenT = 0;
+    if (st.autoReset && brokenT > st.autoReset) {
+      rst = true;
+      brokenT = 0;
+      if (st.rearm && rc.arm)
+        rearmT = 0;
+      else
+        pilot.disarm();
+    }
+    if (askReset) pilot.disarm();
+    askReset = false;
+    wallT += dt;
+    toastT -= dt;
+    if (rearmT >= 0 && !paused) {  // Betaflight arms on a fresh switch with throttle low, so give it exactly that
+      rearmT += dt;
+      rc.throttle = 0;
+      rc.arm = rearmT > 0.12;
+      if (rearmT > 0.35) rearmT = -1;
+    }
+    if (demo && !paused) {
       demoT += dt;
       rc = {};
       rc.arm = demoT > 1;
@@ -625,42 +1271,53 @@ struct App {
     fpv::Quat q;
     const fpv::QuadState* s;
     const fpv::QuadParams* p;
-    fpv::LapState* lp;
-    fpv::LapState nl;
+    fpv::LapState* lp = &trial.lap;
     const fpv::World* w;
     uint32_t tk;
     bool armed;
     std::vector<fpv::RemoteQuad> rem;
     if (net) {
-      net->update(rc, rst);
+      if (!paused) net->update(rc, rst);
       if (!net->alive()) {
         std::string e = net->lastError.empty() ? "Connection to the server was lost." : net->lastError;
-        net.reset();
-        scr = Screen::Menu;
+        leave();
         return say(e);
       }
       pos = net->viewPos();
       q = net->viewQuat();
       s = &net->own().s;
       p = &net->params();
-      nl = net->lap();
-      lp = &nl;
       w = &net->world;
       tk = net->tick();
+      if (rst) trial.restart();
+      if ((int64_t)tk > onlineTick) {
+        const auto& o2 = net->own().s;
+        if (onlineTick && fpv::len(o2.pos - trialPos) < 5) {
+          trial.step(trialPos, o2.pos, fpv::len(o2.vel), tk, !net->rules().god);
+          record(trialPos, o2.pos);
+        }
+        trialPos = o2.pos;
+        onlineTick = tk;
+      }
       armed = net->own().out.armed;
       rem = net->remotes();
     } else {
       if (rst && !resetHeld) respawn();
       resetHeld = rst;
-      acc += std::min(dt, 0.1) * 1000;
+      fpv::SimOptions so;
+      so.rules = st.rules;
+      if (!paused) acc += std::min(dt, 0.1) * 10 * st.simSpeed;
       try {
         while (acc >= 1) {
           acc -= 1;
           tick++;
           fpv::V3 a = craft.s.pos;
           rcLine[tick & 255] = rc;
-          craft.step(prm, world, rcLine[(tick - st.radioMs) & 255], tick / fpv::kBlock, fpv::SimOptions{}, tick, sitl.get());
-          if (!craft.s.crashed) fpv::updateLap(world, lap, a, craft.s.pos, tick);
+          craft.step(prm, world, rcLine[(tick - st.radioMs) & 255], tick / fpv::kBlock, so, tick, sitl.get());
+          if (!craft.s.crashed) {
+            trial.step(a, craft.s.pos, fpv::len(craft.s.vel), tick, st.simSpeed == 100 && !st.rules.god);
+            record(a, craft.s.pos);
+          }
         }
       } catch (std::exception& e) {
         say(e.what());
@@ -669,18 +1326,39 @@ struct App {
       }
       s = &craft.s;
       p = &prm;
-      lp = &lap;
       w = &world;
       tk = tick;
       armed = craft.out.armed;
       pos = s->pos + s->vel * (acc * 1e-3);
       q = s->q * fpv::Quat::rotvec(s->w * (acc * 1e-3));
     }
+    if (paused) dt = 0;
+    if (!paused && pilot.markPressed) mark(pos, s->vel, q, p->frame.ducted);
+    if (trial.passed) {
+      trial.passed = false;
+      passT = wallT;
+      if (trial.pass.record) {
+        st.laps[trialKey] = trial.best;
+        st.save();
+      }
+    }
     if (armed) flight += dt;
     if (s->crashed && pilot.reset) flight = 0;
     for (int i = 0; i < 4; i++) rot[i] = std::fmod(rot[i] + s->motorW[i] * dt, 2 * fpv::kPi);
-    fpv::Camera cam = fpv::fpvCamera(pos, q, *p);
-    if (chase) {
+    const bool outside = chase || s->fate == fpv::kExploded;
+    sounds(*s, *p, armed, *lp, paused, trial.gates.empty());
+    fpv::Camera cam = fpv::fpvCamera(pos, q, *p, st.tilt, st.fov);
+    double vib = 0;  // what a damaged quad does to the picture
+    for (int i = 0; i < 4; i++) {
+      double k = s->motorW[i] * p->propD / 2 / 110;
+      vib += k * k * (fpv::propImbalance(s->prop[i], p->blades) + (s->arm[i] > 0 && s->arm[i] < .6 ? .35 : 0));
+    }
+    if (vib > 0 && !paused) {
+      double a = std::min(vib, 1.5) * 0.011 * st.shake / 100;
+      auto n = [&](int c) { return fpv::hash01((uint32_t)(wallT * 1e4), c, 3) * 2 - 1; };
+      cam.q = cam.q * fpv::Quat::rotvec({a * n(1), a * n(2), a * n(3) * .6});
+    }
+    if (outside) {
       double r, pi, y;
       fpv::toEuler(q, r, pi, y);
       double a = fpv::kPi / 2 - y * fpv::kPi / 180, L = p->radius * 4.2;
@@ -688,11 +1366,31 @@ struct App {
       cam.pos.z = std::max(cam.pos.z, std::max(w->ground(cam.pos.x, cam.pos.y), w->waterZ) + 0.12);
       cam.q = fpv::Quat::axis({0, 0, 1}, a) * fpv::Quat::axis({0, 1, 0}, 0.33);
       cam.fovY = 60;
+      if (s->fate == fpv::kExploded) {  // stay where it happened and watch
+        if (!holding) eyeHold = cam.pos + fpv::V3{0, 0, p->radius * 0.8} - fpv::V3{std::cos(a), std::sin(a), 0} * (p->radius * 5);
+        holding = true;
+        cam.pos = eyeHold;
+        cam.pos.z = std::max(cam.pos.z, w->ground(cam.pos.x, cam.pos.y) + 0.3);
+        fpv::V3 l = pos - cam.pos;
+        cam.q =
+            fpv::Quat::axis({0, 0, 1}, std::atan2(l.y, l.x)) * fpv::Quat::axis({0, 1, 0}, -std::atan2(l.z, std::hypot(l.x, l.y)));
+      }
     }
-    fpv::beginScene(cam, W, H, *w);
-    fpv::drawWorld(w->gates.empty() ? -1 : lp->next);
+    int rw = W, rh = H;
+    if (st.scale < 100) {
+      rw = std::max(160, W * st.scale / 100);
+      rh = std::max(90, H * st.scale / 100);
+      if (rt.texture.width != rw || rt.texture.height != rh) {
+        if (rt.id) UnloadRenderTexture(rt);
+        rt = LoadRenderTexture(rw, rh);
+        SetTextureFilter(rt.texture, TEXTURE_FILTER_BILINEAR);
+      }
+      rlEnableFramebuffer(rt.id);
+    }
+    fpv::beginScene(cam, rw, rh, *w);
+    fpv::drawWorld(recording ? &draft[0] : trial.gates.empty() ? nullptr : &trial.gates[lp->next]);
     fpv::drawGroundShadow(pos, p->radius * 0.8);
-    if (chase) {
+    if (outside) {
       fpv::DrawQuad d;
       d.pos = pos;
       d.q = q;
@@ -701,6 +1399,7 @@ struct App {
         d.rotorAngle[i] = rot[i];
         d.rotorW[i] = s->motorW[i];
       }
+      d.damage(*s);
       fpv::drawQuadModel(d);
     }
     for (auto& r : rem) {
@@ -714,10 +1413,22 @@ struct App {
         a[i] = std::fmod(a[i] + r.rotorW[i] * dt, 2 * fpv::kPi);
         d.rotorAngle[i] = a[i];
         d.rotorW[i] = r.rotorW[i];
+        d.bladesLost[i] = r.blades >> (2 * i) & 3;
       }
+      d.armGone = r.flags >> 4;
       fpv::drawQuadModel(d);
+      fx.watch(r.id, *d.p, r.pos, r.q, {}, d.bladesLost, d.armGone, r.flags & 4 ? 1 : r.flags & 8 ? 2 : 0, false);
+    }
+    {
+      fpv::DrawQuad d;
+      d.p = p;
+      d.damage(*s);
+      fx.watch(-1, *p, pos, q, lastVel, d.bladesLost, d.armGone, s->fate, true);
+      fx.draw(*w, dt * (net ? 1 : st.simSpeed / 100.0));
+      lastVel = s->vel;
     }
     fpv::endScene();
+    if (st.scale < 100) rlDisableFramebuffer();
     fpv::OsdData o{};
     o.volts = (float)s->vbat;
     o.cells = p->cells;
@@ -734,10 +1445,35 @@ struct App {
     o.armed = armed;
     o.armSwitch = rc.arm;
     o.crashed = s->crashed;
+    fpv::osdDamage(o, *s);
+    if (outside) o.hullLoss = std::min(o.hullLoss, 0.29f);  // the outside view has no video link
+    o.noiseT = (float)std::fmod(wallT, 1000.0);
+    o.fovY = (float)cam.fovY;
+    o.warnCell = (float)st.warnCell;
+    o.imperial = st.imperial;
+    o.showSticks = st.sticks;
+    o.hide = st.osdHide;
+    o.noise = st.noise;
+    o.textSize = st.osdSize / 100.f;
+    o.stick[0] = rc.roll;
+    o.stick[1] = rc.pitch;
+    o.stick[2] = rc.throttle;
+    o.stick[3] = rc.yaw;
     o.mode = rc.mode;
     o.lap = lp->laps;
     o.gate = lp->next;
-    o.gates = (int)w->gates.size();
+    o.gates = (int)trial.gates.size();
+    o.style = st.osdStyle;
+    o.pointer = st.pointer;
+    o.horizon = st.horizon;
+    o.color = st.osdColor;
+    {
+      const auto& a = trial.pass;
+      o.cpAge = float(wallT - passT + 1e-3);
+      o.cpSpeed = a.speed, o.cpDelta = a.delta, o.cpMs = a.ms, o.cpTop = a.top;
+      o.cpLap = a.lap, o.cpHasDelta = a.hasDelta, o.cpRecord = a.record, o.cpGate = a.gate;
+      o.lastMs = trial.history.empty() ? 0 : trial.history.back().ms;
+    }
     o.lapMs = lp->start >= 0 ? float(tk - lp->start) : -1;
     o.bestMs = (float)lp->best;
     o.flightMs = (float)(flight * 1000);
@@ -750,18 +1486,50 @@ struct App {
       o.lq = 100;
     }
     fpv::beginOverlay(W, H);
-    fpv::drawOsd(o, W, H);
+    if (st.scale < 100) {  // stretch the smaller picture over the window
+      rlSetTexture(rt.texture.id);
+      rlBegin(RL_QUADS);
+      rlColor4ub(255, 255, 255, 255);
+      rlTexCoord2f(0, 1), rlVertex2f(0, 0);
+      rlTexCoord2f(0, 0), rlVertex2f(0, (float)H);
+      rlTexCoord2f(1, 0), rlVertex2f((float)W, (float)H);
+      rlTexCoord2f(1, 1), rlVertex2f((float)W, 0);
+      rlEnd();
+      rlDrawRenderBatchActive();
+      rlSetTexture(rlGetTextureIdDefault());
+    }
+    {
+      const double as = st.shape == 1 ? 4.0 / 3 : st.shape == 2 ? 16.0 / 9 : double(W) / H;
+      const int vw = std::min(W, (int)std::lround(H * as)), vh = std::min(H, (int)std::lround(W / as));
+      o.area = st.osdArea / 100.f;
+      rlPushMatrix();
+      rlTranslatef((W - vw) / 2.f, (H - vh) / 2.f, 0);
+      if (!paused) fpv::drawOsd(o, vw, vh);
+      rlPopMatrix();
+      if (vw < W)
+        fpv::drawRect(0, 0, (W - vw) / 2.f, (float)H, {0, 0, 0}),
+            fpv::drawRect((W + vw) / 2.f, 0, (W - vw) / 2.f + 1, (float)H, {0, 0, 0});
+      if (vh < H)
+        fpv::drawRect(0, 0, (float)W, (H - vh) / 2.f, {0, 0, 0}),
+            fpv::drawRect(0, (H + vh) / 2.f, (float)W, (H - vh) / 2.f + 1, {0, 0, 0});
+    }
+    if (st.showFps) fpv::drawText(W - u() * 9, H - u() * 1.6f, u(), TextFormat("%.0f FPS", fps), {220, 226, 230});
+    if (net && !net->lastError.empty() && (errT += dt) > 6) net->lastError.clear(), errT = 0;
     if (net && !net->lastError.empty()) fpv::drawText(u() * 4, H * 0.3f, u(), net->lastError, {255, 150, 120});
-    if (flight < 3 && !demo) {
-      std::string h = std::string("Controller: ") + (net ? net->fcName : fcName) + "   Esc: menu";
+    if (toastT > 0 && !paused) fpv::drawText((W - fpv::textWidth(toast, u())) / 2, H * 0.30f, u(), toast, {255, 224, 120});
+    if (flight < 3 && !demo && !paused && toastT <= 0) {
+      std::string h = std::string("Controller: ") + (net ? net->fcName : fcName) + "   Esc: menu   " +
+                      fpv::describe(binds.ch[fpv::kReset], false, pad.present) + ": reset";
       fpv::drawText((W - fpv::textWidth(h, u())) / 2, H * 0.22f, u(), h, {220, 226, 230});
     }
+    if (paused) pause();
     fpv::endOverlay();
-    if (IsKeyPressed(KEY_ESCAPE)) {
-      net.reset();
-      sitl.reset();
-      scr = Screen::Menu;
+    if (!paused && (IsKeyPressed(KEY_ESCAPE) || wantMenu)) {
+      wantMenu = false;
+      scr = Screen::Pause;
       sel = 0;
+      msg.clear();
+      quiet();
     }
     lastFrame = t0;
   }
@@ -818,7 +1586,9 @@ int main(int argc, char** argv) {
     }
   }
   SetTraceLogLevel(LOG_WARNING);
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | (uncapped ? 0 : FLAG_VSYNC_HINT));
+  a.st.load(configPath());
+  if (uncapped) a.st.vsync = false, a.st.fpsLimit = 0;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE | (a.st.msaa ? FLAG_MSAA_4X_HINT : 0) | (a.st.vsync ? FLAG_VSYNC_HINT : 0));
   InitWindow(ww, wh, "FPV Simulator");
   if (!IsWindowReady()) {
     fprintf(stderr, "cannot open a window (OpenGL 3.3 is required)\n");
@@ -830,7 +1600,9 @@ int main(int argc, char** argv) {
     a.data = findData();
     a.db.load(a.data);
     for (auto& [k, q] : a.db.quads) a.presets[k] = fpv::buildQuad(a.db, q);
-    a.st.load(configPath());
+    a.applyVideo();
+    a.applySound();
+    if (!a.demo) fpv::audioStart();  // carries on silently without a sound device
     if (local || online) {
       auto& s = a.st;
       s.quad = argc && over.quad != "freestyle5" ? over.quad : s.quad;
@@ -843,8 +1615,9 @@ int main(int argc, char** argv) {
         if (!over.token.empty()) s.token = over.token;
       }
     }
-    std::map<std::string, Screen> sc{
-        {"quad", Screen::Quad}, {"rates", Screen::Rates}, {"controls", Screen::Controls}, {"server", Screen::Server}};
+    std::map<std::string, Screen> sc{{"quad", Screen::Quad},     {"rates", Screen::Rates},       {"controls", Screen::Controls},
+                                     {"server", Screen::Server}, {"settings", Screen::Settings}, {"video", Screen::Video},
+                                     {"view", Screen::View},     {"sound", Screen::Sound},       {"flight", Screen::Flight}};
     if (sc.count(scrName)) a.scr = sc[scrName];
     double last = GetTime(), start = last;
     bool begun = false;
@@ -858,6 +1631,7 @@ int main(int argc, char** argv) {
       a.pad = fpv::readPad();
       a.loadBinds();
       frames++;
+      a.frameNo = frames;
       if (a.scr != Screen::Fly && frames > 5)
         a.menuFps = a.menuFps ? a.menuFps * 0.95 + 0.05 / std::max(dt, 1e-4) : 1 / std::max(dt, 1e-4);
       if (!begun && frames > 20) {
@@ -871,12 +1645,21 @@ int main(int argc, char** argv) {
         }
         last = GetTime();
       }
+      if (IsKeyPressed(KEY_F11)) a.st.fullscreen = !a.st.fullscreen, a.applyVideo();
+      a.fps = a.fps ? a.fps * 0.95 + 0.05 / std::max(dt, 1e-4) : 60;
       BeginDrawing();
-      bool flying = a.scr == Screen::Fly;
+      bool flying = a.scr == Screen::Fly || a.scr == Screen::Pause;
       if (flying)
         a.fly(dt);
       else {
-        a.rc = a.pilot.read(a.binds, a.pad, dt);
+        if (a.net) {
+          a.keepOnline();
+          if (!a.net->alive()) {
+            a.leave();
+            a.say("Connection to the server was lost.");
+          }
+        } else
+          a.rc = a.pilot.read(a.binds, a.pad, dt);
         rlClearColor(22, 29, 35, 255);
         rlClearScreenBuffers();
         fpv::beginOverlay(a.W, a.H);
@@ -895,6 +1678,24 @@ int main(int argc, char** argv) {
             break;
           case Screen::Server:
             a.server();
+            break;
+          case Screen::Calibrate:
+            a.calibrate();
+            break;
+          case Screen::Settings:
+            a.settings();
+            break;
+          case Screen::Video:
+            a.video();
+            break;
+          case Screen::View:
+            a.view();
+            break;
+          case Screen::Sound:
+            a.sound();
+            break;
+          case Screen::Flight:
+            a.flightOptions();
             break;
           default:
             break;
@@ -935,6 +1736,7 @@ int main(int argc, char** argv) {
   }
   a.net.reset();
   a.sitl.reset();
+  fpv::audioStop();
   CloseWindow();
   return 0;
 }

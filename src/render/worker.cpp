@@ -165,8 +165,10 @@ int main(int argc, char** argv) {
         ang[i][k] = std::fmod(ang[i][k] + s.w[k] / fps, 2 * kPi);
         d.rotorAngle[k] = ang[i][k];
         d.rotorW[k] = s.w[k];
+        d.bladesLost[k] = s.blades[k];
       }
       d.p = &P(s.preset);
+      d.armGone = s.armGone;
       drawGroundShadow(d.pos, d.p->radius * 0.8);
       drawQuadModel(d);
     }

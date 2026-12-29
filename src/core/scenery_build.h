@@ -19,6 +19,8 @@ struct Build {
   Quat q;
   double s;
   uint32_t k = 0;
+  uint8_t mat = 255;  // surface pattern of the next solids: 0 grass 1 dirt 2 rock 3 leaves 4 masonry 5 planks 6 tiles 7 brick 8
+                      // concrete 9 metal
   Build(World& w_, const PropDef& d_) : w(w_), d(d_), o(d_.pos), q(Quat::axis({0, 0, 1}, d_.yaw)), s(d_.scale) {}
   double rnd() { return hash01(d.seed, ++k, 91); }
   double rnd(double a, double b) { return a + (b - a) * rnd(); }
@@ -43,7 +45,7 @@ struct Build {
     c.push_back(side);
     p.push_back(b);
     c.push_back(vary(top, jitter));
-    w.addSolid(p, c, hard);
+    w.addSolid(p, c, hard, mat);
   }
   // Box centred at c with full size z and rotation r; taper shrinks the top.
   void box(V3 c, V3 z, C col, Quat r = {}, double taper = 1, bool hard = true) {
@@ -82,7 +84,10 @@ struct Build {
     }
     for (auto& v : a) v += c;
     for (auto& v : b) v += c;
+    uint8_t m = mat;
+    if (mat == 255) mat = 6;
     loft(a, b, col, col);
+    mat = m;
   }
   // Irregular faceted lump: a ball cut by random planes. Used for rocks and leaves.
   void lump(V3 c, V3 r, C col, int cuts = 14, double rough = 0.22, bool hard = true) {
@@ -118,7 +123,7 @@ struct Build {
       polys.push_back(p);
       cols.push_back(vary(col, 0.09));
     }
-    w.addSolid(polys, cols, hard);
+    w.addSolid(polys, cols, hard, mat != 255 ? mat : col.g > col.r * 1.02 || col.b < std::max(col.r, col.g) * 0.5 ? 3 : 2);
   }
   double groundAt(double x, double y) const {  // local height of the terrain below a local point
     V3 p = at({x, y, 0});

@@ -7,6 +7,7 @@ constexpr uint32_t kWorkerMagic = 0x52575646;
 constexpr int kWorkerQuads = 9;
 struct WorkerQuad {
   float pos[3], q[4], w[4];
+  uint8_t armGone, blades[4];
   char preset[20];
 };
 struct WorkerFrame {

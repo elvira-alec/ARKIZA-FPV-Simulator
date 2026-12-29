@@ -13,7 +13,8 @@ struct GLFWgamepadstate {
 int glfwGetGamepadState(int, GLFWgamepadstate*);
 }
 namespace fpv {
-const char* kChannelName[kChannels] = {"Roll", "Pitch", "Throttle", "Yaw", "Arm (AUX1)", "Mode (AUX2)", "Reset", "Change view"};
+const char* kChannelName[kChannels] = {"Roll",       "Pitch",       "Throttle",       "Yaw",       "Arm (AUX1)", "Mode (AUX2)",
+                                       "Reset quad", "Change view", "Set checkpoint", "Pause menu"};
 static std::string lower(std::string s) {
   for (char& c : s) c = (char)tolower((unsigned char)c);
   return s;
@@ -31,8 +32,16 @@ PadKind kindOf(const PadState& p) {
 Bindings defaultBindings(PadKind kind) {
   Bindings b;
   // Keys work next to every controller.
-  const int keys[kChannels][2] = {{KEY_RIGHT, KEY_LEFT}, {KEY_UP, KEY_DOWN}, {KEY_W, KEY_S}, {KEY_D, KEY_A},
-                                  {KEY_SPACE, 0},        {KEY_M, 0},         {KEY_R, 0},     {KEY_V, 0}};
+  const int keys[kChannels][2] = {{KEY_RIGHT, KEY_LEFT},
+                                  {KEY_UP, KEY_DOWN},
+                                  {KEY_W, KEY_S},
+                                  {KEY_D, KEY_A},
+                                  {KEY_SPACE, 0},
+                                  {KEY_M, 0},
+                                  {KEY_R, 0},
+                                  {KEY_V, 0},
+                                  {KEY_C, 0},
+                                  {KEY_P, 0}};
   for (int i = 0; i < kChannels; i++) b.ch[i] = {-1, false, -1, keys[i][0], keys[i][1]};
   auto axes = [&](std::initializer_list<int> a) {  // roll, pitch, throttle, yaw, arm, mode
     int i = 0;
@@ -60,6 +69,7 @@ Bindings defaultBindings(PadKind kind) {
 }
 json bindingsToJson(const Bindings& b) {
   json j = {{"throttle_from_centre", b.throttleFromCentre}, {"deadband", b.deadband}, {"key_rate", b.keyRate}};
+  for (auto& c : b.cal) j["calibration"].push_back({c.lo, c.mid, c.hi});
   for (int i = 0; i < kChannels; i++) {
     auto& c = b.ch[i];
     j["channels"].push_back(
@@ -71,6 +81,12 @@ Bindings bindingsFromJson(const json& j, Bindings b) {
   b.throttleFromCentre = j.value("throttle_from_centre", b.throttleFromCentre);
   b.deadband = j.value("deadband", b.deadband);
   b.keyRate = j.value("key_rate", b.keyRate);
+  b.cal.clear();
+  if (j.contains("calibration"))
+    for (auto& c : j["calibration"]) {
+      AxisCal k{c.at(0), c.at(1), c.at(2)};
+      b.cal.push_back(k.hi - k.lo > 0.1f && k.mid >= k.lo && k.mid <= k.hi ? k : AxisCal{});
+    }
   if (j.contains("channels"))
     for (size_t i = 0; i < j["channels"].size() && i < kChannels; i++) {
       auto& c = j["channels"][i];
@@ -111,11 +127,70 @@ PadState readPad() {
   }
   return best;
 }
+float AxisCal::apply(float v) const {
+  // 1% spare at the ends so that worn sticks still reach full travel.
+  float s = v < mid ? (mid - lo) * 0.99f : (hi - mid) * 0.99f;
+  return s < 0.02f ? (v < mid ? -1.f : 1.f) : clampv((v - mid) / s, -1.f, 1.f);
+}
+void Calibrator::start(const PadState& p) {
+  range.clear();
+  for (float v : p.axes) range.push_back({v, v, v});
+  sum_.assign(p.axes.size(), 0);
+  lo_ = hi_ = p.axes;
+  n_ = 0;
+}
+void Calibrator::sweep(const PadState& p) {
+  for (size_t i = 0; i < p.axes.size() && i < range.size(); i++) {
+    range[i].lo = std::min(range[i].lo, p.axes[i]);
+    range[i].hi = std::max(range[i].hi, p.axes[i]);
+  }
+}
+void Calibrator::rest(const PadState& p) {
+  if (!n_) lo_ = hi_ = p.axes;
+  n_++;
+  for (size_t i = 0; i < p.axes.size() && i < sum_.size(); i++) {
+    sum_[i] += p.axes[i];
+    lo_[i] = std::min(lo_[i], p.axes[i]);
+    hi_[i] = std::max(hi_[i], p.axes[i]);
+    if (hi_[i] - lo_[i] > 0.15f) {  // still moving: start again
+      std::fill(sum_.begin(), sum_.end(), 0.f);
+      n_ = 0;
+      return;
+    }
+  }
+}
+std::vector<int> Calibrator::unmoved(const Bindings& b) const {
+  std::vector<int> o;
+  for (int c = 0; c < 4; c++) {
+    int a = b.ch[c].axis;
+    if (a >= 0 && a < (int)range.size() && range[a].hi - range[a].lo < 1.0f) o.push_back(c);
+  }
+  return o;
+}
+void Calibrator::finish(Bindings& b) const {
+  b.cal.assign(range.size(), {});
+  double noise = 0;
+  for (size_t i = 0; i < range.size(); i++) {
+    if (range[i].hi - range[i].lo < 1.0f) continue;  // not moved, leave as it is
+    AxisCal c = range[i];
+    c.mid = (c.lo + c.hi) / 2;
+    for (int k = 0; k < 4; k++)  // sprung sticks: the true centre is where they come to rest
+      if (b.ch[k].axis == (int)i && (k != kThrottle || b.throttleFromCentre) && n_) {
+        float m = sum_[i] / n_;
+        if (m > c.lo + 0.3f && m < c.hi - 0.3f) c.mid = m;
+        noise = std::max(noise, (double)(hi_[i] - lo_[i]) / 2);
+      }
+    b.cal[i] = c;
+  }
+  b.deadband = clampv(std::max(b.deadband, noise * 1.3), 0.0, 0.1);  // sticks that jitter at rest need a little more
+}
 RcInput Pilot::read(const Bindings& b, const PadState& p, double dt) {
   auto axis = [&](int c, float& v) {
     auto& k = b.ch[c];
     if (k.axis < 0 || k.axis >= (int)p.axes.size()) return false;
-    v = clampv(p.axes[k.axis], -1.f, 1.f) * (k.invert ? -1 : 1);
+    v = clampv(p.axes[k.axis], -1.f, 1.f);
+    if (k.axis < (int)b.cal.size()) v = b.cal[k.axis].apply(v);
+    if (k.invert) v = -v;
     return true;
   };
   auto keys = [&](int c) {
@@ -157,16 +232,20 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt) {
   bool m = down(kMode);
   if (m && !pMode_) mode_ = (mode_ + 1) % 3;
   pMode_ = m;
-  reset = down(kReset);
-  if (axis(kReset, v) && v > 0.5f) reset = true;
+  auto pressed = [&](int c, bool& was) {  // buttons, keys and switches alike
+    bool n = down(c) || (axis(c, v) && v > 0.5f), hit = n && !was;
+    was = n;
+    return hit;
+  };
+  reset = pressed(kReset, pReset_);
   if (reset) {
     thr_ = 0;
     auto& k = b.ch[kArm];
-    if (k.axis < 0) arm_ = false;
+    if (k.axis < 0 && !keepArm) arm_ = false;
   }
-  bool w = down(kView);
-  viewPressed = w && !pView_;
-  pView_ = w;
+  viewPressed = pressed(kView, pView_);
+  markPressed = pressed(kMark, pMark_);
+  menuPressed = pressed(kMenu, pMenu_);
   r.arm = arm_;
   r.mode = (uint8_t)mode_;
   return r;

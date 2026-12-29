@@ -44,7 +44,7 @@ double Terrain::height(double x, double y, V3* nrm) const {
   return a + dx * u + dy * v;
 }
 
-void World::addSolid(const std::vector<std::vector<V3>>& polys, const std::vector<Color3>& cols, bool hard) {
+void World::addSolid(const std::vector<std::vector<V3>>& polys, const std::vector<Color3>& cols, bool hard, uint8_t mat) {
   Solid s;
   s.f0 = (uint32_t)faces.size();
   s.hard = hard;
@@ -73,7 +73,7 @@ void World::addSolid(const std::vector<std::vector<V3>>& polys, const std::vecto
       n = -n;
       std::reverse(p.begin(), p.end());
     }
-    faces.push_back({n, dot(n, c), (uint32_t)verts.size(), (uint16_t)p.size(), cols[i % cols.size()]});
+    faces.push_back({n, dot(n, c), (uint32_t)verts.size(), (uint16_t)p.size(), cols[i % cols.size()], mat});
     verts.insert(verts.end(), p.begin(), p.end());
   }
   s.nf = uint16_t(faces.size() - s.f0);
@@ -379,9 +379,9 @@ World World::load(const std::string& path) {
   w.buildGrid();
   return w;
 }
-void updateLap(const World& w, LapState& s, V3 a, V3 b, int64_t tick) {
-  if (w.gates.empty()) return;
-  const Gate& g = w.gates[s.next];
+void updateLap(const std::vector<Gate>& gates, LapState& s, V3 a, V3 b, int64_t tick) {
+  if (gates.empty()) return;
+  const Gate& g = gates[s.next];
   V3 f{std::cos(g.yaw), std::sin(g.yaw), 0}, side{-f.y, f.x, 0};
   double da = dot(a - g.c, f), db = dot(b - g.c, f);
   if (!(da < 0 && db >= 0)) return;
@@ -395,6 +395,6 @@ void updateLap(const World& w, LapState& s, V3 a, V3 b, int64_t tick) {
     }
     s.start = tick;
   }
-  s.next = (s.next + 1) % (int)w.gates.size();
+  s.next = (s.next + 1) % (int)gates.size();
 }
 }  // namespace fpv

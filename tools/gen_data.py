@@ -48,6 +48,7 @@ escs=[
 drag='x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL'
 frames=[
  dict(id='source_one_v5',name='TBS Source One V5',wheelbase_mm=226,mass_g=123.5,arm_thickness_mm=6,arm_width_mm=14,body_mm=[165,45,28],max_prop_mm=131,min_prop_mm=100,max_stator_mm=[25,9],max_battery_g=280,arm_angle_deg=45,ducted=False,props_out=False,battery_pos_mm=[-5,0,52],cda_m2=[0.0062,0.023,0.030],source='https://www.getfpv.com/tbs-source-one-v5-5-frame-kit.html ; '+drag,estimate=['arm_width_mm','body_mm','max_*','battery_pos_mm','cda_m2 z','arm_angle_deg']),
+ dict(id='source_one_v6',name='TBS Source One V6',wheelbase_mm=239.9,mass_g=128,arm_thickness_mm=6,arm_width_mm=14,body_mm=[165,45,28],max_prop_mm=135,min_prop_mm=100,max_stator_mm=[25,9],max_battery_g=280,arm_angle_deg=50,ducted=False,props_out=False,battery_pos_mm=[-5,0,48],cda_m2=[0.0062,0.023,0.030],source='https://github.com/tbs-trappy/source_one (So1-V6-2025-AUG-19.dxf: wheelbase, arm angle, plate thickness, standoffs) ; '+drag,estimate=['mass_g','arm_width_mm','max_*','battery_pos_mm','cda_m2 z']),
  dict(id='apex5',name='ImpulseRC Apex 5',wheelbase_mm=225,mass_g=125,arm_thickness_mm=5.5,arm_width_mm=13,body_mm=[160,42,28],max_prop_mm=132,min_prop_mm=100,max_stator_mm=[25,9],max_battery_g=280,arm_angle_deg=43,ducted=False,props_out=False,battery_pos_mm=[-5,0,52],cda_m2=[0.0062,0.023,0.030],source='https://www.getfpv.com/impulserc-apex-5-base-frame-kit.html ; '+drag,estimate=['arm_width_mm','body_mm','max_stator_mm','max_battery_g','battery_pos_mm','cda_m2 z','arm_angle_deg']),
  dict(id='air75ii',name='BETAFPV Air75 II frame',wheelbase_mm=75,mass_g=4.0,arm_thickness_mm=2,arm_width_mm=4,body_mm=[34,30,12],max_prop_mm=40.5,min_prop_mm=31,max_stator_mm=[8,3],max_battery_g=18,arm_angle_deg=45,ducted=True,props_out=True,battery_pos_mm=[0,0,-6],cda_m2=[0.0020,0.0020,0.0045],source='https://rcdrone.top/products/air75-ii-brushless-whoop-frame',estimate=['arm_*','body_mm','max_*','battery_pos_mm','cda_m2']),
  dict(id='generic3',name='Generic 3-inch toothpick',wheelbase_mm=140,mass_g=24,arm_thickness_mm=3,arm_width_mm=8,body_mm=[80,34,18],max_prop_mm=77,min_prop_mm=60,max_stator_mm=[16,5],max_battery_g=90,arm_angle_deg=45,ducted=False,props_out=False,battery_pos_mm=[0,0,30],cda_m2=[0.003,0.006,0.010],source=None,estimate=['all fields']),
@@ -55,7 +56,7 @@ frames=[
 json.dump(dict(motors=motors,props=props,batteries=batteries,escs=escs,frames=frames),open(root+'/components.json','w'),indent=1)
 X=lambda n,m,p,d:dict(name=n,mass_g=m,pos_mm=p,dims_mm=d)
 quads=[
- dict(id='freestyle5',name='5-inch Freestyle 6S',frame='source_one_v5',motor='f60prov_1950',prop='t5147',battery='cnhl_1300_6s',esc='speedybee_f405v4_55a',camera_tilt_deg=25,
+ dict(id='freestyle5',name='5-inch Freestyle 6S',frame='source_one_v6',motor='f60prov_1950',prop='t5147',battery='cnhl_1300_6s',esc='speedybee_f405v4_55a',camera_tilt_deg=25,
   extras=[X('camera',9,[68,0,16],[20,19,19]),X('vtx',12,[-45,0,14],[30,30,8]),X('antennas_receiver',8,[-85,0,20],[30,10,40]),X('capacitor_wires_screws',28,[-20,0,8],[60,30,12])],cli=[],
   estimate=['extras (masses and positions)','camera_tilt_deg']),
  dict(id='air75',name='BETAFPV Air75 II Freestyle',frame='air75ii',motor='bf0802_22000',prop='gf1614',battery='lava2_480_1s',esc='matrix_1s_ii',camera_tilt_deg=25,
@@ -110,13 +111,15 @@ park=dict(id='park',name='Castle Ruins',size=190,spawn=[-62,8],spawn_yaw_deg=2,w
   *[prop('crag',x,y,0,scale=s,variant=1,clear=5) for x,y,s in((70,60,1.3),(64,-34,1.2),(-30,96,1.5),(-92,-130,1.6),(70,-190,1.8))]],
  scatter=[dict(types=['ruin_house','gap_wall','ruin_house','lookout','frame_barn','henge'],count=26,gap=19,path_gap=8,footprint=5,radius=175),dict(types=['autumn','autumn','birch_gold'],count=380,gap=4.5,path_gap=4,cluster=.42,radius=240,min_up=.75),dict(types=['pine'],count=70,gap=4,path_gap=6,cluster=.4,radius=200),dict(types=['rock'],count=90,gap=3,radius=170,min_up=.6),dict(types=['stump'],count=18,radius=110),dict(types=['bush_autumn'],count=130,gap=2),dict(types=['grass_dry','grass_dry','grass','pebble'],count=2600,small=True,path_gap=.1)])
 
-# Lighthouse Island: long lines, beaches, a mountain and a fishing village
+# Lighthouse Island: long lines, beaches, a mountain and a fishing village. Its checkpoints are open air.
+air=[(-20,-15),(28,58),(95,92),(150,30),(172,-60),(150,-118),(62,-108),(-30,-88),(-105,-70),(-128,-10),(-80,30)]
+airyaw=loop(air)
 opn=dict(id='open',name='Lighthouse Island',size=420,spawn=[-20,-40],spawn_yaw_deg=60,water_z=0,
  theme=dict(sky_top=[40,120,200],sky_low=[178,222,240],fog=[186,220,236],water=[36,142,172],peak=[120,150,176],sun=[.5,-.4,.68],fog_dist=1000,peaks=0),
  terrain=dict(seed=5,cell=8,extent=640,amplitude=7,scale=120,base=9,edge_height=-60,sand_above=3,snow_z=95,features=
   [dict(type='hill',x=130,y=150,r=190,h=78),dict(type='hill',x=60,y=210,r=110,h=34),dict(type='hill',x=-170,y=140,r=130,h=30),dict(type='hill',x=60,y=-270,r=170,h=-34),dict(type='hill',x=-330,y=40,r=150,h=-26),dict(type='hill',x=330,y=-120,r=140,h=-28),
    flat(-20,-40,14,10,26),flat(-60,-130,42,6,40),flat(-250,-210,22,17,34),flat(170,-150,24,9,26)]),
- lines=[dict(type='path',points=[[-250,-205],[-190,-180],[-120,-150],[-60,-125],[-20,-40],[30,30],[60,90],[110,110]],width=9)],gates=[],
+ lines=[dict(type='path',points=[[-250,-205],[-190,-180],[-120,-150],[-60,-125],[-20,-40],[30,30],[60,90],[110,110]],width=9)],gates=[dict(type='air',at=list(air[i]),yaw_deg=airyaw[i],width=9,height=7,sill=2.5,clear=9) for i in range(len(air))],
  props=[prop('bando',-150,-60,30,scale=1.2,clear=22),prop('bando',240,30,-20,scale=1.2,clear=22),prop('abbey',-10,130,70,scale=1.2,clear=22),prop('shipwreck',-8,-214,25,z=-.4,clear=12),prop('aqueduct',60,-70,-40,length=14,scale=1.2,clear=24),prop('henge',-205,150,clear=11),prop('lighthouse',-250,-212,60,scale=1.5,clear=14),prop('house',-232,-196,30,variant=1,clear=9),*[prop('house',x,y,a,clear=9) for x,y,a in((-84,-112,190),(-68,-106,185),(-46,-104,170),(-88,-140,20),(-70,-146,5),(-52,-148,-5),(-32,-138,-20))],prop('windmill',-100,-92,240,clear=9),prop('well',-62,-126,clear=3),prop('water_tower',-34,-112,clear=5),
   prop('dock',-40,-176,-75,z=1.1,length=30,clear=6),prop('boat',-30,-200,20,z=0,clear=2),prop('boat',-18,-190,70,z=0,clear=2),prop('boat',-52,-206,120,z=0,scale=1.3,clear=2),prop('boat',40,-260,200,z=0,scale=1.6,clear=2),
   prop('rock_arch',60,-300,20,width=9,height=8,z=-3,scale=2.2,variant=1,clear=20),prop('rock_arch',370,-150,100,width=8,height=7,z=-3,scale=2.4,variant=1,clear=20),prop('rock_arch',30,60,45,width=9,height=8,scale=1.4,clear=16),

@@ -648,6 +648,47 @@
    ]
   },
   {
+   "id": "source_one_v6",
+   "name": "TBS Source One V6",
+   "wheelbase_mm": 239.9,
+   "mass_g": 128,
+   "arm_thickness_mm": 6,
+   "arm_width_mm": 14,
+   "body_mm": [
+    165,
+    45,
+    28
+   ],
+   "max_prop_mm": 135,
+   "min_prop_mm": 100,
+   "max_stator_mm": [
+    25,
+    9
+   ],
+   "max_battery_g": 280,
+   "arm_angle_deg": 50,
+   "ducted": false,
+   "props_out": false,
+   "battery_pos_mm": [
+    -5,
+    0,
+    48
+   ],
+   "cda_m2": [
+    0.0062,
+    0.023,
+    0.03
+   ],
+   "source": "https://github.com/tbs-trappy/source_one (So1-V6-2025-AUG-19.dxf: wheelbase, arm angle, plate thickness, standoffs) ; x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL",
+   "estimate": [
+    "mass_g",
+    "arm_width_mm",
+    "max_*",
+    "battery_pos_mm",
+    "cda_m2 z"
+   ]
+  },
+  {
    "id": "apex5",
    "name": "ImpulseRC Apex 5",
    "wheelbase_mm": 225,

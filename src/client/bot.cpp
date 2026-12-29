@@ -7,7 +7,7 @@ int main(int argc, char** argv) {
   std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*";
   int port = 7777, secs = 10;
   Impair im;
-  bool quiet = false;
+  bool quiet = false, crash = false;
   for (int i = 1; i + 1 < argc; i += 2) {
     std::string a = argv[i], v = argv[i + 1];
     if (a == "--host")
@@ -30,6 +30,8 @@ int main(int argc, char** argv) {
       im.loss = std::stod(v) / 100;
     else if (a == "--pin")
       pin = v;
+    else if (a == "--crash")  // dives into the ground at full throttle and reports the damage
+      crash = v == "1";
     else if (a == "--quiet")
       quiet = v == "1";
     else {
@@ -68,6 +70,7 @@ int main(int argc, char** argv) {
         r.roll = 0.5f * (float)std::sin(t * 2.1);
         r.pitch = 0.5f * (float)std::sin(t * 1.7 + 1);
         r.yaw = 0.3f * (float)std::sin(t);
+        if (crash && t > 4) r.throttle = 1, r.pitch = 1, r.roll = r.yaw = 0, r.mode = 0;
       }
       uint64_t a = nowUs();
       s.update(r, false);
@@ -82,6 +85,12 @@ int main(int argc, char** argv) {
       seen = std::max(seen, (int)s.remotes().size());
       if (!s.alive()) throw std::runtime_error("Connection lost. " + s.lastError);
       sleepUs(1000);
+    }
+    if (crash) {
+      auto& q = s.own().s;
+      printf("crash test: god_mode=%d crashed=%d fate=%d hull=%.2f props=%.2f/%.2f/%.2f/%.2f arms=%.2f/%.2f/%.2f/%.2f\n", s.rules().god,
+             q.crashed, (int)q.fate, q.hull, q.prop[0], q.prop[1], q.prop[2], q.prop[3], q.arm[0], q.arm[1], q.arm[2], q.arm[3]);
+      return 0;
     }
     auto& k = s.stats;
     printf(

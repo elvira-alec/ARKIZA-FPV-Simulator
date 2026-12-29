@@ -169,10 +169,17 @@ inline Rates ratesFromJson(const json& j) {
         o[i] = std::round(v * 100) / 100;
       }
   };
-  g("rc_rate", r.rcRate, 0.01f, 2.55f);
-  g("super", r.super, 0, 1.0f);
+  r.type = j.value("type", 0);
+  if (r.type < 0 || r.type >= kRatesTypes) throw std::runtime_error("unknown rates type");
+  float rc, su;
+  ratesLimits(r.type, rc, su);
+  g("rc_rate", r.rcRate, 0.01f, rc);
+  g("super", r.super, 0, su);
   g("expo", r.expo, 0, 1.0f);
+  g("limit", r.limit, 200, 1998);
+  r.thrMid = clampv(j.value("thr_mid", 0.5f), 0.f, 1.f);
+  r.thrExpo = clampv(j.value("thr_expo", 0.f), 0.f, 1.f);
   return r;
 }
-inline json ratesToJson(const Rates& r) { return {{"rc_rate", r.rcRate}, {"super", r.super}, {"expo", r.expo}}; }
+inline json ratesToJson(const Rates& r) { return {{"type", r.type}, {"rc_rate", r.rcRate}, {"super", r.super}, {"expo", r.expo}, {"limit", r.limit}, {"thr_mid", r.thrMid}, {"thr_expo", r.thrExpo}}; }
 }  // namespace fpv

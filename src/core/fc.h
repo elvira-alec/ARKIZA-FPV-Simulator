@@ -9,10 +9,20 @@ struct RcInput {
   float roll = 0, pitch = 0, yaw = 0, throttle = 0;
   uint8_t arm = 0, mode = 0;
 };  // mode: 0 acro, 1 angle, 2 horizon
+// A Betaflight rate profile. Numbers are the CLI values divided by 100, whatever the type means by them.
+enum RatesType { kRatesBetaflight, kRatesRaceflight, kRatesKiss, kRatesActual, kRatesQuick, kRatesTypes };
+extern const char* const kRatesTypeName[kRatesTypes];  // as in the CLI
 struct Rates {
-  float rcRate[3] = {1.0f, 1.0f, 1.0f}, super[3] = {0.70f, 0.70f, 0.70f}, expo[3] = {0, 0, 0};
+  int type = kRatesBetaflight;
+  float rcRate[3] = {1.0f, 1.0f, 1.0f}, super[3] = {0.70f, 0.70f, 0.70f}, expo[3] = {0, 0, 0}, limit[3] = {1998, 1998, 1998};
+  float thrMid = 0.5f, thrExpo = 0;
 };
-float betaflightRate(const Rates&, int axis, float stick);  // deg/s
+Rates betaflightDefaultRates();                           // what a freshly flashed 4.5 uses: ACTUAL 70 / 670
+void ratesLimits(int type, float& rcRate, float& super);  // highest values Betaflight accepts
+float throttleCurve(const Rates&, float throttle);
+bool ratesFromCli(const std::string& text, Rates&, std::string& nameOrError);  // reads diff, dump or single set lines
+std::string ratesToCliText(const Rates&, const std::string& name);             // to paste into the CLI
+float betaflightRate(const Rates&, int axis, float stick);                     // deg/s
 
 void trueTilt(Quat, float ang[2]);
 struct FcIn {

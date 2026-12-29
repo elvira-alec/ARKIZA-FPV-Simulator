@@ -3,7 +3,7 @@
   {
    "id": "freestyle5",
    "name": "5-inch Freestyle 6S",
-   "frame": "source_one_v5",
+   "frame": "source_one_v6",
    "motor": "f60prov_1950",
    "prop": "t5147",
    "battery": "cnhl_1300_6s",

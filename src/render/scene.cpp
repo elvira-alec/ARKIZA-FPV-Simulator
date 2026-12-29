@@ -1,6 +1,9 @@
+#include <chrono>
 #include "scene.h"
 #include "rlgl.h"
 #include "font8x8_basic.h"
+#include "quad_model.h"
+#include "textures.h"
 namespace fpv {
 static V3 gSun = norm(V3{0.45, 0.3, 0.85});
 static V3 gEye;
@@ -62,61 +65,91 @@ static void tube(const Frame3& f, V3 c, double r, double h, int n, Color3 k, boo
     }
   }
 }
-Camera fpvCamera(const V3& pos, Quat q, const QuadParams& p) {
-  double t = p.config.cameraTilt * kPi / 180;
+static RenderOptions gOpt;
+void setRenderOptions(const RenderOptions& o) { gOpt = o; }
+Camera fpvCamera(const V3& pos, Quat q, const QuadParams& p, double tilt, double fov) {
+  double t = (tilt < 0 ? p.config.cameraTilt : tilt) * kPi / 180;
   V3 off{p.frame.body.x * 0.42, 0, p.frame.body.z * 0.7};
   off = off - p.com;
-  return {pos + q.rot(off), q * Quat::axis({0, 1, 0}, -t), 95};
+  return {pos + q.rot(off), q * Quat::axis({0, 1, 0}, -t), fov};
 }
 
 // ---- static world mesh ----
 struct Mesh {
-  unsigned vao = 0, vbo[2] = {0, 0};
-  int count = 0;
-  std::vector<float> pos;
-  std::vector<uint8_t> col;
-  void add(V3 p, Color3 c, double k = 1, uint8_t a = 255) {
-    for (int i = 0; i < 3; i++) pos.push_back((float)p[i]);
-    col.insert(col.end(), {u8(c.r * k), u8(c.g * k), u8(c.b * k), a});
+  struct Vtx {
+    float p[3], uv[2];
+    uint8_t c[4], m[4];  // colour, and which texture channel carries the pattern
+  };
+  unsigned vao = 0, vbo = 0;
+  int count = 0, first[4] = {};
+  std::vector<Vtx> part[3];  // triangles per texture
+  uint8_t mat = kPlain;
+  double ov = 0;
+  V3 u, v;  // texture axes in world space, already divided by the tile size
+  void surface(Mat m, V3 n, V3 along = {}) {
+    mat = m;
+    ov = 0;
+    if (m == kPlain) return;
+    if (len(along) > 0)
+      u = norm(along), v = cross(n, u);
+    else if (std::fabs(n.z) > 0.985)
+      u = {1, 0, 0}, v = {0, 1, 0};
+    else
+      u = norm(cross({0, 0, 1}, n)), v = cross(n, u);
+    u = u * (1.0 / kTile[m]);
+    v = v * (1.0 / kTile[m]);
   }
-  void tri(V3 a, V3 b, V3 c, Color3 k, uint8_t al = 255) {
-    add(a, k, 1, al);
-    add(b, k, 1, al);
-    add(c, k, 1, al);
+  void tri(V3 a, V3 b, V3 c, Color3 k, uint8_t al = 255, const double* dark = nullptr) {
+    const V3* q[3] = {&a, &b, &c};
+    double U = std::floor(dot(a, u)), V = std::floor(dot(a, v));  // small numbers keep mediump GPUs sharp
+    auto& o = part[mat == kPlain ? 0 : mat / 4];
+    for (int i = 0; i < 3; i++) {
+      double f = dark ? dark[i] : 1;
+      Vtx x{{(float)q[i]->x, (float)q[i]->y, (float)q[i]->z},
+            {float(dot(*q[i], u) - U), float(dot(*q[i], v) - V + ov)},
+            {u8(k.r * f), u8(k.g * f), u8(k.b * f), al},
+            {0, 0, 0, 0}};
+      if (mat != kPlain) x.m[mat % 4] = 255;
+      o.push_back(x);
+    }
   }
+  bool empty() const { return part[0].empty() && part[1].empty() && part[2].empty(); }
   void bind() {
-    rlEnableVertexBuffer(vbo[0]);
-    rlSetVertexAttribute(0, 3, RL_FLOAT, false, 0, 0);
-    rlEnableVertexAttribute(0);
-    rlEnableVertexBuffer(vbo[1]);
-    rlSetVertexAttribute(3, 4, RL_UNSIGNED_BYTE, true, 0, 0);
-    rlEnableVertexAttribute(3);
+    rlEnableVertexBuffer(vbo);
+    const int st = sizeof(Vtx);
+    rlSetVertexAttribute(0, 3, RL_FLOAT, false, st, 0);
+    rlSetVertexAttribute(1, 2, RL_FLOAT, false, st, 12);
+    rlSetVertexAttribute(3, 4, RL_UNSIGNED_BYTE, true, st, 20);
+    rlSetVertexAttribute(2, 4, RL_UNSIGNED_BYTE, true, st, 24);
+    for (int i = 0; i < 4; i++) rlEnableVertexAttribute(i);
   }
   void free() {
-    if (!vbo[0]) return;
-    rlUnloadVertexBuffer(vbo[0]);
-    rlUnloadVertexBuffer(vbo[1]);
+    if (!vbo) return;
+    rlUnloadVertexBuffer(vbo);
     rlUnloadVertexArray(vao);
-    vbo[0] = vbo[1] = vao = 0;
+    vbo = vao = 0;
     count = 0;
   }
   void upload() {
     free();
-    count = int(pos.size() / 3);
+    std::vector<Vtx> all;
+    for (int t = 0; t < 3; t++) {
+      first[t] = (int)all.size();
+      all.insert(all.end(), part[t].begin(), part[t].end());
+      part[t] = {};
+    }
+    first[3] = count = (int)all.size();
     vao = rlLoadVertexArray();
     rlEnableVertexArray(vao);
-    vbo[0] = rlLoadVertexBuffer(pos.data(), int(pos.size() * 4), false);
-    vbo[1] = rlLoadVertexBuffer(col.data(), (int)col.size(), false);
+    vbo = rlLoadVertexBuffer(all.data(), int(all.size() * sizeof(Vtx)), false);
     bind();
     rlDisableVertexArray();
     rlDisableVertexBuffer();
-    pos = {};
-    col = {};
   }
-  void draw() {
-    if (!count) return;
+  void draw(int t) {  // the triangles that use texture t
+    if (first[t + 1] == first[t]) return;
     if (!rlEnableVertexArray(vao)) bind();  // OpenGL ES 2 without vertex array objects
-    rlDrawVertexArray(0, count);
+    rlDrawVertexArray(first[t], first[t + 1] - first[t]);
     rlDisableVertexArray();
     rlDisableVertexBuffer();
   }
@@ -142,13 +175,13 @@ struct Layer {
     lo.assign(m.size(), {1e9, 1e9, 1e9});
     hi.assign(m.size(), {-1e9, -1e9, -1e9});
     for (size_t i = 0; i < m.size(); i++) {
-      for (size_t k = 0; k < m[i].pos.size(); k++) {
-        double v = m[i].pos[k];
-        int a = int(k % 3);
-        lo[i][a] = std::min(lo[i][a], v);
-        hi[i][a] = std::max(hi[i][a], v);
-      }
-      if (!m[i].pos.empty()) m[i].upload();
+      for (auto& part : m[i].part)
+        for (auto& x : part)
+          for (int a = 0; a < 3; a++) {
+            lo[i][a] = std::min(lo[i][a], (double)x.p[a]);
+            hi[i][a] = std::max(hi[i][a], (double)x.p[a]);
+          }
+      if (!m[i].empty()) m[i].upload();
     }
   }
   int triangles() const {
@@ -159,7 +192,7 @@ struct Layer {
 };
 static struct {
   uint32_t uid = 0;
-  unsigned shader = 0;
+  unsigned shader = 0, tex[3] = {};
   int mvp, eye, fog, params, drawn = 0;
   Layer ground, props, detail, shadow, water;
   Mesh back;
@@ -168,17 +201,38 @@ static void loadShader() {
   bool es = rlGetVersion() == RL_OPENGL_ES_20 || rlGetVersion() == RL_OPENGL_ES_30;
   std::string v = es ? "#version 100\nprecision highp float;\n#define IN attribute\n#define OUT varying\n"
                      : "#version 330\n#define IN in\n#define OUT out\n";
-  std::string f = es ? "#version 100\nprecision mediump float;\n#define IN varying\n#define COL gl_FragColor\n"
+  std::string f = es ? "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump "
+                       "float;\n#endif\n#define IN varying\n#define COL gl_FragColor\n#define texture texture2D\n"
                      : "#version 330\n#define IN in\nout vec4 COL;\n";
-  v += "IN vec3 vertexPosition;IN vec4 vertexColor;uniform mat4 mvp;uniform vec3 eye;uniform vec4 params;OUT vec4 c;OUT float g;"
-       "void main(){c=vertexColor;vec3 d=vertexPosition-eye;float l=length(d)/params.x;g=(1.0-exp(-l*l))*params.y;"
+  v += "IN vec3 vertexPosition;IN vec4 vertexColor;IN vec2 vertexTexCoord;IN vec4 vertexNormal;uniform mat4 mvp;uniform vec3 "
+       "eye;uniform vec4 params;OUT vec4 c;OUT vec4 m;OUT vec2 t;OUT float g;"
+       "void main(){c=vertexColor;m=vertexNormal;t=vertexTexCoord+vec2(params.w,params.w*0.6);vec3 d=vertexPosition-eye;float "
+       "l=length(d)/params.x;g=(1.0-exp(-l*l))*params.y;"
        "gl_Position=mvp*vec4(d,1.0);gl_Position.z-=params.z*gl_Position.w;}";
-  f += "IN vec4 c;IN float g;uniform vec4 fog;void main(){COL=vec4(mix(c.rgb,fog.rgb,g),c.a);}";
+  f += "IN vec4 c;IN vec4 m;IN vec2 t;IN float g;uniform vec4 fog;uniform sampler2D texture0;"
+       "void main(){float k=dot(texture(texture0,t),m)-0.5*dot(m,vec4(1.0));"
+       "COL=vec4(mix(c.rgb*(1.0+k*fog.a),fog.rgb,g),c.a);}";
   gW.shader = rlLoadShaderCode(v.c_str(), f.c_str());
   gW.mvp = rlGetLocationUniform(gW.shader, "mvp");
   gW.eye = rlGetLocationUniform(gW.shader, "eye");
   gW.fog = rlGetLocationUniform(gW.shader, "fog");
   gW.params = rlGetLocationUniform(gW.shader, "params");
+  int zero = 0;
+  rlEnableShader(gW.shader);
+  rlSetUniform(rlGetLocationUniform(gW.shader, "texture0"), &zero, RL_SHADER_UNIFORM_INT, 1);
+  rlDisableShader();
+  std::vector<uint8_t> px;
+  for (int i = 0; i < 3; i++) {
+    materialTexture(i, px);
+    int n = Canvas::N, mips = 1;
+    gW.tex[i] = rlLoadTexture(px.data(), n, n, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+    rlGenTextureMipmaps(gW.tex[i], n, n, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, &mips);
+    rlTextureParameters(gW.tex[i], RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_REPEAT);
+    rlTextureParameters(gW.tex[i], RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_REPEAT);
+    rlTextureParameters(gW.tex[i], RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
+    rlTextureParameters(gW.tex[i], RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR);
+    if (!es) rlTextureParameters(gW.tex[i], RL_TEXTURE_FILTER_ANISOTROPIC, 8);
+  }
 }
 static std::vector<V3> clipHalf(const std::vector<V3>& p, double a, double b, double c) {  // keep a x + b y <= c
   std::vector<V3> o;
@@ -211,6 +265,13 @@ static void drape(const World& w, const std::vector<V3>& h, F f) {
       }
     }
 }
+static Mat groundMat(Color3 c, V3 n) {
+  int hi = std::max({c.r, c.g, c.b}), lo = std::min({c.r, c.g, c.b});
+  if (lo > 200) return kConcrete;  // snow
+  if (c.g * 1.1 >= c.r && c.g > c.b * 1.35) return kGrass;
+  return hi - lo < hi * 0.22 || n.z < 0.75 ? kRock : kDirt;
+}
+static Mat pathMat(Color3 c) { return std::max({c.r, c.g, c.b}) - std::min({c.r, c.g, c.b}) < 24 ? kCobble : kDirt; }
 static void emit(Mesh& m, const World& w, std::vector<V3> r, Color3 c, double lift) {
   for (auto& v : r) v.z = w.ground(v.x, v.y) + lift;
   for (size_t a = 1; a + 1 < r.size(); a++) m.tri(r[0], r[a], r[a + 1], c);
@@ -249,6 +310,7 @@ static void castShadow(const World& w, const Solid& s, Mesh& m) {
   if (k < 4) return;
   h.resize(k - 1);
   drape(w, h, [&](const std::vector<V3>& r, V3 n, Color3 c) {
+    m.surface(groundMat(c, n), {0, 0, 1});
     emit(m, w, r, lit(c, n, true), 0.012);
     for (auto& P : w.paths)  // where the shadow crosses a track it takes the colour of the track
       for (size_t i = 0; i + 3 < P.p.size(); i += 2) {
@@ -267,7 +329,9 @@ static void castShadow(const World& w, const Solid& s, Mesh& m) {
           V3 A = q[k], e = q[(k + 1) % 4] - A;
           cut = clipHalf(cut, -(-e.y), -(e.x), -(-e.y * A.x + e.x * A.y));
         }
-        if (cut.size() >= 3) emit(m, w, cut, lit(P.col, n, true), 0.016);
+        if (cut.size() < 3) continue;
+        m.surface(pathMat(P.col), {0, 0, 1});
+        emit(m, w, cut, lit(P.col, n, true), 0.016);
       }
   });
 }
@@ -285,7 +349,11 @@ static void buildWorld(const World& w) {
       V3 a{X, Y, t.at(i, j)}, b{X + t.cell, Y, t.at(i + 1, j)}, c{X, Y + t.cell, t.at(i, j + 1)},
           d{X + t.cell, Y + t.cell, t.at(i + 1, j + 1)};
       auto T = [&](V3 p, V3 q, V3 r, int k) {
-        gW.ground.at(X, Y).tri(p, q, r, lit(t.col[(size_t(j) * (t.n - 1) + i) * 2 + k], norm(cross(q - p, r - p))));
+        Color3 c = t.col[(size_t(j) * (t.n - 1) + i) * 2 + k];
+        V3 n = norm(cross(q - p, r - p));
+        Mesh& m = gW.ground.at(X, Y);
+        m.surface(groundMat(c, n), {0, 0, 1});
+        m.tri(p, q, r, lit(c, n));
       };
       T(a, b, d, 0);
       T(a, d, c, 1);
@@ -294,8 +362,11 @@ static void buildWorld(const World& w) {
     for (size_t i = 0; i + 3 < P.p.size(); i += 2) {
       double k = 0.95 + 0.1 * hash01((uint32_t)i, 7, 7);
       Color3 c{u8(P.col.r * k), u8(P.col.g * k), u8(P.col.b * k)};
-      drape(w, {P.p[i], P.p[i + 1], P.p[i + 3], P.p[i + 2]},
-            [&](const std::vector<V3>& r, V3 n, Color3) { emit(gW.shadow.at(r[0].x, r[0].y), w, r, lit(c, n), 0.008); });
+      drape(w, {P.p[i], P.p[i + 1], P.p[i + 3], P.p[i + 2]}, [&](const std::vector<V3>& r, V3 n, Color3) {
+        Mesh& m = gW.shadow.at(r[0].x, r[0].y);
+        m.surface(pathMat(P.col), {0, 0, 1});
+        emit(m, w, r, lit(c, n), 0.008);
+      });
     }
   for (auto& s : w.solids) {
     V3 mid = (s.lo + s.hi) * 0.5;
@@ -303,11 +374,35 @@ static void buildWorld(const World& w) {
     for (int f = 0; f < s.nf; f++) {
       auto& F = w.faces[s.f0 + f];
       Color3 c = lit(F.c, F.n);
-      auto V = [&](int k) {  // slightly darker close to the ground
+      Mat mt = s.hard ? materialOf(F) : kPlain;
+      V3 along;  // planks and floor patterns follow the longest edge, walls stay level
+      if (mt == kPlanks || std::fabs(F.n.z) > 0.985)
+        for (int k = 0; k < F.nv; k++) {
+          V3 e = w.verts[F.v0 + (k + 1) % F.nv] - w.verts[F.v0 + k];
+          if (dot(e, e) > dot(along, along) * 1.02) along = e;
+        }
+      M.surface(mt, F.n, along);
+      if (mt == kPlanks) {  // a thin beam is one plank, not a cut across several
+        double a = 1e9, b = -1e9;
+        for (int k = 0; k < F.nv; k++) {
+          double t = dot(w.verts[F.v0 + k], M.v);
+          a = std::min(a, t), b = std::max(b, t);
+        }
+        if (b - a < 0.16) {
+          double mid = (a + b) / 2;
+          M.ov = std::floor(mid * 6) / 6 + 1 / 12. - mid;
+          // tri() removes whole tiles afterwards, so the shift stays exact
+        }
+      }
+      double dark[256];  // slightly darker close to the ground
+      for (int k = 0; k < F.nv && k < 256; k++) {
         V3 v = w.verts[F.v0 + k];
-        M.add(v, c, s.hard ? 0.80 + 0.20 * clampv((v.z - w.ground(v.x, v.y)) / 1.6, 0.0, 1.0) : 1);
-      };
-      for (int k = 1; k + 1 < F.nv; k++) V(0), V(k), V(k + 1);
+        dark[k] = s.hard ? 0.80 + 0.20 * clampv((v.z - w.ground(v.x, v.y)) / 1.6, 0.0, 1.0) : 1;
+      }
+      for (int k = 1; k + 1 < F.nv && k < 255; k++) {
+        double q[3] = {dark[0], dark[k], dark[k + 1]};
+        M.tri(w.verts[F.v0], w.verts[F.v0 + k], w.verts[F.v0 + k + 1], c, 255, q);
+      }
     }
     V3 e = s.hi - s.lo;
     if (s.hard && std::max(e.x, std::max(e.y, e.z)) > 0.35) castShadow(w, s, gW.shadow.at(mid.x, mid.y));
@@ -325,11 +420,13 @@ static void buildWorld(const World& w) {
         for (int k = 0; k < 2; k++) {
           double f = 0.93 + 0.14 * hash01(i, j * 2 + k, 5);
           Color3 c{u8(w.theme.water.r * f), u8(w.theme.water.g * f), u8(w.theme.water.b * f)};
+          gW.water.at(X, Y).surface(kRipple, {0, 0, 1});
           k ? gW.water.at(X, Y).tri(P(0, 0), P(1, 1), P(0, 1), c, 205) : gW.water.at(X, Y).tri(P(0, 0), P(1, 0), P(1, 1), c, 205);
         }
       }
     if (w.ground(-E, -E) < w.waterZ) {  // open sea to the horizon
       double F = 1450;
+      gW.back.surface(kRipple, {0, 0, 1});
       V3 z{0, 0, w.waterZ};
       auto Q = [&](double x0, double y0, double x1, double y1) {
         V3 a = z + V3{x0, y0, 0}, b = z + V3{x1, y0, 0}, c = z + V3{x1, y1, 0}, d = z + V3{x0, y1, 0};
@@ -342,6 +439,7 @@ static void buildWorld(const World& w) {
       Q(E, -E, F, E);
     }
   }
+  gW.back.surface(kPlain, {});
   // Backdrop: two rows of distant peaks and a few clouds.
   if (w.theme.peaks > 0)
     for (int layer = 0; layer < 2; layer++) {
@@ -360,6 +458,8 @@ static void buildWorld(const World& w) {
           V3 n = norm(cross(y - x, z - x));
           if (dot(n, x) > 0) n = -n;
           double q = 0.88 + 0.22 * dot(n, gSun);
+          gW.back.surface(kRock, n);
+          gW.back.u = gW.back.u * 0.045, gW.back.v = gW.back.v * 0.045;  // whole cliffs, not pebbles
           gW.back.tri(x, y, z, {u8(c.r * q), u8(c.g * q), u8(c.b * q)});
         };
         T(a, b, m);
@@ -375,6 +475,7 @@ static void buildWorld(const World& w) {
         }
       }
     }
+  gW.back.surface(kPlain, {});
   World sky;
   for (int i = 0; i < 16; i++) {
     double a = i * 2.4 + 0.5, d = 260 + 420 * hash01(i, 1, 8);
@@ -444,16 +545,16 @@ void beginScene(const Camera& c, int w, int h, const World& world) {
       for (int k = 0; k < 4; k++) gMvp[i * 4 + j] += m[i * 4 + k] * p[k * 4 + j];
     }
 }
-static void setMaterial(double fogDist, double fogMax, double bias) {
+static void setMaterial(double fogDist, double fogMax, double bias, double drift = 0) {
   rlEnableShader(gW.shader);
   Matrix M{};
   float* d = gMvp;
   M.m0 = d[0], M.m1 = d[1], M.m2 = d[2], M.m3 = d[3], M.m4 = d[4], M.m5 = d[5], M.m6 = d[6], M.m7 = d[7];
   M.m8 = d[8], M.m9 = d[9], M.m10 = d[10], M.m11 = d[11], M.m12 = d[12], M.m13 = d[13], M.m14 = d[14], M.m15 = d[15];
   rlSetUniformMatrix(gW.mvp, M);
-  float e[3] = {(float)gEye.x, (float)gEye.y, (float)gEye.z}, p[4] = {(float)fogDist, (float)fogMax, (float)bias, 0};
+  float e[3] = {(float)gEye.x, (float)gEye.y, (float)gEye.z}, p[4] = {(float)fogDist, (float)fogMax, (float)bias, (float)drift};
   auto& F = gCur->theme.fog;
-  float f[4] = {F.r / 255.f, F.g / 255.f, F.b / 255.f, 1};
+  float f[4] = {F.r / 255.f, F.g / 255.f, F.b / 255.f, gOpt.textures ? 1.15f : 0.f};
   rlSetUniform(gW.eye, e, RL_SHADER_UNIFORM_VEC3, 1);
   rlSetUniform(gW.fog, f, RL_SHADER_UNIFORM_VEC4, 1);
   rlSetUniform(gW.params, p, RL_SHADER_UNIFORM_VEC4, 1);
@@ -473,15 +574,23 @@ static bool visible(V3 lo, V3 hi) {  // box against the view frustum, in camera-
   return w[0] * (w[0] > 0 ? hi.x : lo.x) + w[1] * (w[1] > 0 ? hi.y : lo.y) + w[2] * (w[2] > 0 ? hi.z : lo.z) > 0;
 }
 static void drawLayer(Layer& l, double range = 1e9) {
+  static std::vector<size_t> show;
+  show.clear();
   for (size_t i = 0; i < l.m.size(); i++) {
     if (!l.m[i].count || !visible(l.lo[i], l.hi[i])) continue;
     double dx = std::max({l.lo[i].x - gEye.x, gEye.x - l.hi[i].x, 0.0}),
            dy = std::max({l.lo[i].y - gEye.y, gEye.y - l.hi[i].y, 0.0});
     if (dx * dx + dy * dy > range * range) continue;
-    l.m[i].draw();
+    show.push_back(i);
     gW.drawn += l.m[i].count / 3;
   }
+  rlActiveTextureSlot(0);
+  for (int t = 0; t < 3; t++) {
+    rlEnableTexture(gW.tex[t]);
+    for (size_t i : show) l.m[i].draw(t);
+  }
 }
+static double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static void drawSky(const Theme& t) {
   auto mixc = [](Color3 a, Color3 b, double k) {
     return Color3{u8(a.r + (b.r - a.r) * k), u8(a.g + (b.g - a.g) * k), u8(a.b + (b.b - a.b) * k)};
@@ -515,6 +624,10 @@ static void drawSky(const Theme& t) {
 }
 void drawWorld(int next) {
   const World& w = *gCur;
+  drawWorld(next >= 0 && next < (int)w.gates.size() ? &w.gates[next] : nullptr);
+}
+void drawWorld(const Gate* gate) {
+  const World& w = *gCur;
   rlDisableDepthMask();
   rlDisableDepthTest();
   drawSky(w.theme);
@@ -524,18 +637,23 @@ void drawWorld(int next) {
   double fd = w.theme.fogDist;
   gW.drawn = 0;
   setMaterial(2500, 0.6, 0);
-  gW.back.draw();
+  rlActiveTextureSlot(0);
+  for (int t = 0; t < 3; t++) {
+    rlEnableTexture(gW.tex[t]);
+    gW.back.draw(t);
+  }
   setMaterial(fd, 0.92, 0);
-  drawLayer(gW.props);
-  drawLayer(gW.detail, 55);
+  drawLayer(gW.props, gOpt.range < 1 ? 700 * gOpt.range : 1e9);
+  if (gOpt.detail) drawLayer(gW.detail, 55 * gOpt.range);
   drawLayer(gW.ground);
   setMaterial(fd, 0.92, 2.5e-6);
-  drawLayer(gW.shadow, 330);
-  setMaterial(fd, 0.95, 0);
+  if (gOpt.shadows) drawLayer(gW.shadow, 330 * gOpt.range);
+  setMaterial(fd, 0.95, 0, w.waterZ > -1e8 ? std::fmod(seconds() * 0.012, 5.0) : 0);  // ripples drift slowly
   drawLayer(gW.water);
+  rlDisableTexture();
   rlDisableShader();
-  if (next >= 0 && next < (int)w.gates.size()) {  // corner brackets and an arrow mark the next opening
-    auto& g = w.gates[next];
+  if (gate) {  // corner brackets and an arrow mark the next opening
+    auto& g = *gate;
     Frame3 f{g.c, Quat::axis({0, 0, 1}, g.yaw)};
     const Color3 k{255, 214, 40};
     double L = std::min(0.8, g.w * 0.2), y = g.w / 2 - 0.1, z = g.h / 2 - 0.1;
@@ -571,7 +689,118 @@ void drawGroundShadow(const V3& p, double r) {  // small shadow below a quad, he
   rlDrawRenderBatchActive();
   rlEnableDepthMask();
 }
+static struct {
+  unsigned id = 0;
+  int mvp, model, sun, top, low, fog, scale;
+} gQ;
+static void loadQuadShader() {
+  bool es = rlGetVersion() == RL_OPENGL_ES_20 || rlGetVersion() == RL_OPENGL_ES_30;
+  std::string v = es ? "#version 100\nprecision highp float;\n#define IN attribute\n#define OUT varying\n"
+                     : "#version 330\n#define IN in\n#define OUT out\n";
+  std::string f = es ? "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump "
+                       "float;\n#endif\n#define IN varying\n#define COL gl_FragColor\n"
+                     : "#version 330\n#define IN in\nout vec4 COL;\n";
+  v += R"(IN vec3 vertexPosition;IN vec2 vertexTexCoord;IN vec3 vertexNormal;IN vec4 vertexColor;IN vec4 vertexTangent;
+uniform mat4 mvp;uniform mat4 model;OUT vec4 c;OUT vec4 m;OUT vec2 t;OUT vec3 n;OUT vec3 d;
+void main(){vec4 p=model*vec4(vertexPosition,1.0);d=p.xyz;n=(model*vec4(vertexNormal,0.0)).xyz;c=vertexColor;m=vertexTangent;
+t=vertexTexCoord*1000.0;gl_Position=mvp*p;})";
+  // Reflections come from the sky gradient and the sun, so parts light up as the quad turns.
+  f +=
+      R"(IN vec4 c;IN vec4 m;IN vec2 t;IN vec3 n;IN vec3 d;uniform vec3 sun;uniform vec3 top;uniform vec3 low;uniform vec4 fog;uniform float scale;
+vec3 sky(vec3 r,float g){float w=mix(0.55,0.06,g);vec3 up=mix(low,top,clamp(r.z*1.6,0.0,1.0));vec3 gr=vec3(0.23,0.25,0.17)+0.12*low;
+return mix(gr*(1.0+0.4*r.z),up,smoothstep(-w,w,r.z));}
+void main(){vec3 N=normalize(n),V=normalize(-d);if(dot(N,V)<0.0)N=-N;vec3 b=c.rgb;float me=m.x,g=m.y,dist=length(d);
+float fade=clamp(1.6-dist/scale,0.0,1.0);
+if(m.z>0.15&&m.z<0.35){vec2 q=t/1.5;float k=mod(floor(q.x)+floor(q.y),4.0);float w=k<2.0?1.0:0.0;vec2 e=fract(q)-0.5;
+float r=w>0.5?e.y:e.x;float s=w>0.5?abs(V.x+N.x*0.3):abs(V.y+N.y*0.3);b*=mix(1.0,(0.62+0.75*w)*(1.25-1.8*r*r)*(0.75+0.7*s),fade);g*=mix(1.0,0.9+0.1*w,fade);}
+else if(m.z>0.4&&m.z<0.6){float s=sin(t.x*3.0+t.y*2.0)*sin(t.y*3.0-t.x*2.0);b*=1.0+0.35*s*fade;}
+else if(m.z>0.7){b*=1.0+0.10*sin(d.z*9000.0)*fade;}
+vec3 R=reflect(-V,N);float nl=max(dot(N,sun),0.0),nv=max(dot(N,V),0.0),rl=max(dot(R,sun),0.0);
+vec3 amb=mix(vec3(0.30,0.31,0.28),low*0.45+top*0.35,0.5+0.5*N.z);
+vec3 F0=mix(vec3(0.045),b,me);vec3 F=F0+(vec3(1.0)-F0)*pow(1.0-nv,5.0)*g*0.8;
+float sh=mix(10.0,420.0,g*g*g);vec3 S=F*sky(R,g)*(0.35+0.95*g)+(F+0.05)*pow(rl,sh)*(0.4+5.0*g*g)*step(0.001,nl);
+vec3 o=b*(1.0-0.85*me)*(amb+vec3(1.02,0.96,0.86)*nl)+S*vec3(1.05,1.02,0.98);
+float x=dist/fog.w;x=(1.0-exp(-x*x))*0.92;
+COL=vec4(mix(o,fog.rgb,x),clamp(c.a+dot(S,vec3(0.4))*step(c.a,0.99),0.0,1.0));})";
+  gQ.id = rlLoadShaderCode(v.c_str(), f.c_str());
+  auto L = [](const char* n) { return rlGetLocationUniform(gQ.id, n); };
+  gQ.mvp = L("mvp"), gQ.model = L("model"), gQ.sun = L("sun"), gQ.top = L("top"), gQ.low = L("low"), gQ.fog = L("fog"),
+  gQ.scale = L("scale");
+}
+static Matrix toMatrix(const float* d) {
+  Matrix M{};
+  M.m0 = d[0], M.m1 = d[1], M.m2 = d[2], M.m3 = d[3], M.m4 = d[4], M.m5 = d[5], M.m6 = d[6], M.m7 = d[7];
+  M.m8 = d[8], M.m9 = d[9], M.m10 = d[10], M.m11 = d[11], M.m12 = d[12], M.m13 = d[13], M.m14 = d[14], M.m15 = d[15];
+  return M;
+}
+static void modelAt(V3 pos, Quat q) {
+  V3 x = q.rot({1, 0, 0}), y = q.rot({0, 1, 0}), z = q.rot({0, 0, 1}), p = pos - gEye;
+  float m[16] = {(float)x.x, (float)x.y, (float)x.z, 0, (float)y.x, (float)y.y, (float)y.z, 0,
+                 (float)z.x, (float)z.y, (float)z.z, 0, (float)p.x, (float)p.y, (float)p.z, 1};
+  rlSetUniformMatrix(gQ.model, toMatrix(m));
+}
+static void drawQuadSimple(const DrawQuad& d);
+static void rotorDiscs(const DrawQuad& d, double lift);
 void drawQuadModel(const DrawQuad& d) {
+  const QuadParams& p = *d.p;
+  if (len(d.pos - gEye) > p.radius * 55 || (!p.frame.ducted && p.propD < 0.1)) return drawQuadSimple(d);
+  static std::map<std::string, QuadModel> cache;
+  std::string key = p.config.frame + "/" + p.config.motor + "/" + p.config.prop + "/" + p.config.battery;
+  if (!gQ.id) loadQuadShader();
+  if (!cache.count(key)) {
+    if (cache.size() > 12) {
+      for (auto& [k, m] : cache)
+        for (auto* x : {&m.body, &m.arm[0], &m.arm[1], &m.bell, &m.blade[0], &m.blade[1], &m.hub}) x->free();
+      cache.clear();
+    }
+    buildModel(cache[key], p);
+  }
+  QuadModel& M = cache[key];
+  rlDrawRenderBatchActive();
+  rlEnableShader(gQ.id);
+  rlSetUniformMatrix(gQ.mvp, toMatrix(gMvp));
+  auto& th = gCur->theme;
+  auto rgb = [](int loc, Color3 c) {
+    float v[3] = {c.r / 255.f, c.g / 255.f, c.b / 255.f};
+    rlSetUniform(loc, v, RL_SHADER_UNIFORM_VEC3, 1);
+  };
+  float sun[3] = {(float)gSun.x, (float)gSun.y, (float)gSun.z},
+        fog[4] = {th.fog.r / 255.f, th.fog.g / 255.f, th.fog.b / 255.f, (float)th.fogDist}, sc = float(p.radius * 7);
+  rlSetUniform(gQ.sun, sun, RL_SHADER_UNIFORM_VEC3, 1);
+  rlSetUniform(gQ.fog, fog, RL_SHADER_UNIFORM_VEC4, 1);
+  rlSetUniform(gQ.scale, &sc, RL_SHADER_UNIFORM_FLOAT, 1);
+  rgb(gQ.top, th.skyTop), rgb(gQ.low, th.skyLow);
+  V3 o = -p.com;
+  V3 O = d.pos + d.q.rot(o);
+  modelAt(O, d.q);
+  M.body.draw();
+  Quat aq[4];
+  double D[4];
+  for (int i = 0; i < 4; i++) {
+    V3 m = p.motorPos[i];
+    D[i] = std::hypot(m.x - o.x, m.y - o.y);
+    aq[i] = d.q * Quat::axis({0, 0, 1}, std::atan2(m.y - o.y, m.x - o.x)) * Quat::axis({0, 1, 0}, -d.armBend[i] * 0.18);
+    if (d.armGone >> i & 1) continue;
+    modelAt(O, aq[i]);
+    M.arm[i == 1 || i == 2 ? 0 : 1].draw();  // the drawing's arm is the front right one; its opposite is the same part
+    modelAt(O + aq[i].rot({D[i], 0, M.bellZ}), aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i]));
+    M.bell.draw();
+  }
+  for (int i = 0; i < 4; i++) {
+    if (d.armGone >> i & 1) continue;
+    V3 c = O + aq[i].rot({D[i], 0, M.propZ});
+    Quat r = aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i]);
+    modelAt(c, r);
+    M.hub.draw();
+    for (int b = d.bladesLost[i]; b < p.blades; b++) {
+      modelAt(c, r * Quat::axis({0, 0, 1}, 2 * kPi * b / p.blades));
+      M.blade[p.spin[i] > 0 ? 0 : 1].draw();
+    }
+  }
+  rlDisableShader();
+  rotorDiscs(d, M.propZ + o.z);
+}
+static void drawQuadSimple(const DrawQuad& d) {
   const QuadParams& p = *d.p;
   Frame3 f{d.pos, d.q};
   V3 o = -p.com;
@@ -580,17 +809,24 @@ void drawQuadModel(const DrawQuad& d) {
       bell = fr.ducted ? Color3{180, 60, 160} : Color3{200, 60, 50}, tint = fr.ducted ? Color3{235, 235, 240} : carbon;
   double bz = fr.body.z, H = p.motor.statorH / 1000, R = p.motor.statorD / 2000 * 1.25, pr = p.propD / 2;
   for (int i = 0; i < 4; i++) {
+    if (d.armGone >> i & 1) continue;
     V3 m = p.motorPos[i];
     double mz = o.z + fr.armThick / 2, dist = std::hypot(m.x - o.x, m.y - o.y), a = std::atan2(m.y - o.y, m.x - o.x);
-    Frame3 arm{f.at(o.x, o.y, o.z), d.q * Quat::axis({0, 0, 1}, a)};
+    Frame3 arm{f.at(o.x, o.y, o.z), d.q * Quat::axis({0, 0, 1}, a) * Quat::axis({0, 1, 0}, -d.armBend[i] * 0.18)};
     box(arm, {dist / 2, 0, 0}, {dist / 2, fr.armWidth / 2, fr.armThick / 2}, tint);
     tube(f, {m.x, m.y, mz}, R, H * 0.5, 10, metal);
-    tube(f, {m.x, m.y, mz + H * 0.5}, R * 1.04, H * 1.3, 10, bell);
+    Frame3 turn{f.at(m.x, m.y, 0), d.q * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i])};
+    tube(turn, {0, 0, mz + H * 0.5}, R * 1.04, H * 1.3, 10, bell);
+    for (int k = 0; k < 5; k++) {  // magnets and cut-outs of the bell
+      Frame3 g{turn.at(0, 0, mz + H), turn.q * Quat::axis({0, 0, 1}, (k * 2 + 1) * kPi / 5)};
+      box(g, {R * 0.985, 0, 0}, {R * 0.05, R * 0.14, H * 0.55}, {40, 42, 48});
+      box(g, {R * 0.62, 0, H * 0.8}, {R * 0.26, R * 0.11, H * 0.03}, {40, 42, 48});
+    }
     tube(f, {m.x, m.y, mz + H * 1.8}, R * 0.3, H * 0.9, 6, gold);
     if (fr.ducted) tube(f, {m.x, m.y, o.z - 0.004}, pr * 1.09, 0.011, 18, tint, true, pr * 1.045);
     // Props: real blades while slow, a translucent disc plus blades when fast. Direction follows the motor.
     double z = m.z;
-    for (int b = 0; b < p.blades; b++) {
+    for (int b = d.bladesLost[i]; b < p.blades; b++) {
       double an = p.spin[i] * d.rotorAngle[i] + 2 * kPi * b / p.blades;
       Frame3 bl{f.at(m.x, m.y, z), d.q * Quat::axis({0, 0, 1}, an)};
       double pitch = -p.spin[i] * 0.35, c0 = pr * 0.17, c1 = pr * 0.10;
@@ -598,6 +834,10 @@ void drawQuadModel(const DrawQuad& d) {
       Color3 k = i & 1 ? Color3{60, 200, 220} : Color3{240, 150, 50};
       face(P(pr * 0.08, -c0), P(pr * 0.55, -c0), P(pr * 0.55, c0), P(pr * 0.08, c0), f.dir(0, 0, 1), k);
       face(P(pr * 0.55, -c0), P(pr, -c1), P(pr, c1 * 0.3), P(pr * 0.55, c0), f.dir(0, 0, 1), k);
+      auto L = [&](double x, double y) { return P(x, y) + f.dir(0, 0, pr * 0.006); };
+      const Color3 k2{u8(k.r * 1.12 + 12), u8(k.g * 1.12 + 12), u8(k.b * 1.12 + 12)}, tip{245, 245, 240};
+      face(L(pr * .12, -c0 * .15), L(pr * .84, -c1 * .5), L(pr * .84, -c1 * .1), L(pr * .12, c0 * .25), f.dir(0, 0, 1), k2);
+      face(L(pr * .90, -c1), L(pr * .97, -c1), L(pr * .97, c1 * .35), L(pr * .90, c1 * .45), f.dir(0, 0, 1), tip);
     }
   }
   if (fr.ducted) {  // whoop: canopy over the board, battery underneath
@@ -624,29 +864,62 @@ void drawQuadModel(const DrawQuad& d) {
     tube(ant, {}, 0.0018, 0.05, 6, {30, 30, 30});
     tube(ant, {0, 0, 0.05}, 0.0075, 0.012, 8, {220, 60, 60});
   }
+  if (!fr.ducted) {  // carbon weave on the top plate and arms
+    const Color3 w1{58, 61, 67};
+    auto weave = [&](const Frame3& g, double x0, double x1, double hw, double z) {
+      double st = std::max(0.006, hw * 0.7);
+      for (double x = x0; x + st * .5 < x1; x += st)
+        face(g.at(x, -hw, z), g.at(x + st * .32, -hw, z), g.at(std::min(x + st * .9, x1), hw, z),
+             g.at(std::min(x + st * .58, x1), hw, z), f.dir(0, 0, 1), w1);
+    };
+    weave(f, o.x - fr.body.x * .49, o.x + fr.body.x * .49, fr.body.y * .41, o.z + bz + .0018);
+    for (int i = 0; i < 4; i++) {
+      if (d.armGone >> i & 1) continue;
+      V3 m = p.motorPos[i];
+      double a = std::atan2(m.y - o.y, m.x - o.x), D = std::hypot(m.x - o.x, m.y - o.y);
+      Frame3 g{f.at(o.x, o.y, o.z), d.q * Quat::axis({0, 0, 1}, a) * Quat::axis({0, 1, 0}, -d.armBend[i] * 0.18)};
+      weave(g, D * .2, D * .86, fr.armWidth * .46, fr.armThick * .5 + .0003);
+    }
+  }
   V3 b = o + fr.batteryPos;
   box(f, b, p.battery.dims * 0.5, {50, 60, 90});
   box(f, b, {p.battery.dims.x * 0.12, p.battery.dims.y * 0.515, p.battery.dims.z * 0.53}, {220, 180, 40});
+  {  // battery label
+    V3 h = p.battery.dims * 0.5;
+    box(f, b + V3{h.x * .62, 0, 0}, {h.x * .16, h.y * 1.01, h.z * .55}, {235, 235, 240});
+    box(f, b + V3{h.x * .62, 0, 0}, {h.x * .10, h.y * 1.02, h.z * .12}, {200, 60, 50});
+    box(f, b + V3{-h.x * .62, 0, 0}, {h.x * .22, h.y * 1.01, h.z * .16}, {90, 150, 220});
+    box(f, b + V3{-h.x * .62, 0, h.z}, {h.x * .22, h.y * .5, h.z * .02}, {90, 150, 220});
+  }
+  rotorDiscs(d, p.motorPos[0].z);
+}
+static void rotorDiscs(const DrawQuad& d, double lift) {
+  const QuadParams& p = *d.p;
+  Frame3 f{d.pos, d.q};
+  double pr = p.propD / 2;
   rlDrawRenderBatchActive();
   rlDisableDepthMask();
   for (int i = 0; i < 4; i++) {
     double al = clampv((d.rotorW[i] - 150) / 900, 0.0, 1.0) * 0.20;
-    if (al <= 0.01) continue;
+    if (al <= 0.01 || d.armGone >> i & 1 || d.bladesLost[i] >= p.blades) continue;
     V3 m = p.motorPos[i];
-    Color3 k = lit(i & 1 ? Color3{60, 200, 220} : Color3{240, 150, 50}, {0, 0, 1});
+    Color3 k = lit(p.frame.ducted ? Color3{70, 150, 236} : Color3{250, 120, 34}, {0, 0, 1});
     rlCheckRenderBatchLimit(60);
     rlBegin(RL_TRIANGLES);
     col(k, (float)al);
     for (int s = 0; s < 20; s++) {
       double a = 2 * kPi * s / 20, c = 2 * kPi * (s + 1) / 20;
-      vtx(f.at(m.x, m.y, m.z));
-      vtx(f.at(m.x + pr * std::cos(a), m.y + pr * std::sin(a), m.z));
-      vtx(f.at(m.x + pr * std::cos(c), m.y + pr * std::sin(c), m.z));
+      vtx(f.at(m.x, m.y, lift));
+      vtx(f.at(m.x + pr * std::cos(a), m.y + pr * std::sin(a), lift));
+      vtx(f.at(m.x + pr * std::cos(c), m.y + pr * std::sin(c), lift));
     }
     rlEnd();
   }
   rlDrawRenderBatchActive();
   rlEnableDepthMask();
+}
+void drawBits(const std::vector<Bit>& v) {
+  for (auto& b : v) box(Frame3{b.p, b.q}, {}, b.size * 0.5, b.c);
 }
 void endScene() { rlDrawRenderBatchActive(); }
 void beginOverlay(int w, int h) {
@@ -705,36 +978,189 @@ void drawText(float x, float y, float size, const std::string& s, Color3 c, bool
     }
   }
 }
-void drawOsd(const OsdData& o, int w, int h) {
-  float g = std::min(w / 40.0f, h / 22.0f), cw = w / 30.0f, rh = h / 16.0f;
-  for (auto& c : layoutOsd(o)) drawText(c.col * cw, c.row * rh, g, c.text, c.warn ? Color3{255, 90, 70} : Color3{245, 245, 245});
-  float cx = w / 2.0f, cy = h / 2.0f, ppd = h / 95.0f, R = w * 0.11f;
-  float rr = o.roll * (float)kPi / 180, off = o.pitch * ppd, lim = h * 0.3f;
-  off = clampv(off, -lim, lim);
-  float ca = std::cos(rr), sa = std::sin(rr);
-  // Artificial horizon as a rotated dashed bar, crosshair fixed.
-  for (int i = -4; i <= 4; i++) {
-    if (!i) continue;
-    float x0 = (i - 0.35f) * R / 4, x1 = (i + 0.35f) * R / 4, t = std::max(1.5f, h / 360.0f);
-    auto P = [&](float x, float y, float& ox, float& oy) {
-      ox = cx + x * ca + (y + off) * sa;
-      oy = cy - x * sa + (y + off) * ca;
-    };
-    float a[2], b[2], c[2], d[2];
-    P(x0, -t, a[0], a[1]);
-    P(x0, t, b[0], b[1]);
-    P(x1, t, c[0], c[1]);
-    P(x1, -t, d[0], d[1]);
-    rlCheckRenderBatchLimit(6);
-    rlBegin(RL_TRIANGLES);
-    col({255, 255, 255}, 0.9f);
-    tri2(a[0], a[1], b[0], b[1], c[0], c[1]);
-    tri2(a[0], a[1], c[0], c[1], d[0], d[1]);
-    rlEnd();
+static void line2(float ax, float ay, float bx, float by, float t, Color3 c, float al = 1) {
+  float dx = bx - ax, dy = by - ay, l = std::hypot(dx, dy);
+  if (l < 1e-4f) return;
+  dx *= t / 2 / l, dy *= t / 2 / l;
+  rlCheckRenderBatchLimit(6);
+  rlBegin(RL_TRIANGLES);
+  col(c, al);
+  tri2(ax - dy, ay + dx, bx - dy, by + dx, bx + dy, by - dx);
+  tri2(ax - dy, ay + dx, bx + dy, by - dx, ax + dy, ay - dx);
+  rlEnd();
+}
+static void disc2(float x, float y, float r0, float r1, Color3 c, float al = 1, float from = 0, float part = 1) {
+  const int n = 24;
+  rlCheckRenderBatchLimit(n * 6);
+  rlBegin(RL_TRIANGLES);
+  col(c, al);
+  for (int i = 0; i < n * part - 0.01f; i++) {
+    float a = from + i * 6.28319f / n, b = from + (i + 1) * 6.28319f / n, ca = std::cos(a), sa = std::sin(a), cb = std::cos(b),
+          sb = std::sin(b);
+    tri2(x + r1 * ca, y + r1 * sa, x + r1 * cb, y + r1 * sb, x + r0 * cb, y + r0 * sb);
+    if (r0 > 0) tri2(x + r1 * ca, y + r1 * sa, x + r0 * cb, y + r0 * sb, x + r0 * ca, y + r0 * sa);
   }
-  float t = std::max(1.0f, h / 220.0f);
-  drawRect(cx - 8 * t, cy - t / 2, 5 * t, t, {255, 255, 255});
-  drawRect(cx + 3 * t, cy - t / 2, 5 * t, t, {255, 255, 255});
-  drawRect(cx - t / 2, cy - t / 2, t, t, {255, 255, 255});
+  rlEnd();
+}
+static Color3 damageTone(float l) {  // pale when whole, then yellow, orange and deeper and deeper red
+  static const float at[6] = {0, 0.04f, 0.25f, 0.5f, 0.8f, 1};
+  static const Color3 c[6] = {{214, 222, 226}, {250, 226, 110}, {255, 158, 52}, {250, 84, 40}, {216, 20, 24}, {130, 0, 10}};
+  l = clampv(l, 0.f, 1.f);
+  int i = 0;
+  while (i < 4 && l > at[i + 1]) i++;
+  float k = (l - at[i]) / (at[i + 1] - at[i]);
+  return {u8(c[i].r + (c[i + 1].r - c[i].r) * k), u8(c[i].g + (c[i + 1].g - c[i].g) * k), u8(c[i].b + (c[i + 1].b - c[i].b) * k)};
+}
+// Plan of the quad from above, nose up. Every part takes the colour of its own damage.
+static void damagePicture(const OsdData& o, float x, float y, float s) {
+  const Color3 edge{10, 12, 14};
+  for (int pass = 0; pass < 2; pass++)
+    for (int i = 0; i < 4; i++) {  // Betaflight order RR, FR, RL, FL
+      float dx = i < 2 ? 1.f : -1.f, dy = i & 1 ? -1.f : 1.f, mx = x + dx * s, my = y + dy * s * .86f;
+      if (o.armLoss[i] >= 1) {  // torn off: a stump and a faint outline of what is missing
+        if (pass) line2(x, y, x + dx * s * .34f, y + dy * s * .29f, s * .16f, damageTone(1));
+        if (pass)
+          for (int k = 0; k < 6; k++) disc2(mx, my, s * .52f, s * .57f, damageTone(1), .55f, k * 1.0472f, 1 / 12.f);
+        continue;
+      }
+      float a = damageTone(0).r ? o.armLoss[i] : 0, p = o.propLoss[i];
+      if (!pass) {
+        line2(x, y, mx, my, s * .29f, edge, .75f);
+        disc2(mx, my, 0, s * .27f, edge, .75f);
+        continue;
+      }
+      disc2(mx, my, 0, s * .58f, damageTone(p), .20f + .22f * p);  // swept area
+      int blades = 3, lost = p > .95f ? 3 : p > .6f ? 2 : p > .3f ? 1 : 0;
+      for (int b = lost; b < blades; b++) {
+        float t = b * 2.0944f + i * .7f;
+        line2(mx, my, mx + std::cos(t) * s * .56f, my + std::sin(t) * s * .56f, s * .13f, damageTone(p));
+      }
+      line2(x, y, mx, my, s * .19f, damageTone(a));
+      if (a > .4f) {  // crack across the arm
+        float cx = x + dx * s * .55f, cy = y + dy * s * .47f;
+        line2(cx - dy * s * .14f, cy + dx * s * .14f, cx + dy * s * .02f, cy, s * .05f, edge);
+        line2(cx + dy * s * .02f, cy, cx + dy * s * .12f, cy - dx * s * .15f, s * .05f, edge);
+      }
+      disc2(mx, my, 0, s * .19f, damageTone(std::max(a, p * .6f)));
+      disc2(mx, my, 0, s * .07f, edge);
+    }
+  Color3 b = damageTone(o.hullLoss);
+  drawRect(x - s * .27f, y - s * .66f, s * .54f, s * 1.32f, edge, .8f);
+  drawRect(x - s * .21f, y - s * .60f, s * .42f, s * 1.20f, b);
+  drawRect(x - s * .12f, y - s * .52f, s * .24f, s * .16f, edge, .85f);  // camera
+  drawRect(x - s * .15f, y - s * .20f, s * .30f, s * .56f, edge, .35f);  // battery
+}
+void drawOsd(const OsdData& o, int w, int h) {
+  // Broken video: a damaged quad drops lines, a drowned one ends in snow.
+  float lvl = o.noise == 1 ? 0 : o.fate == 2 ? 1 : o.fate == 3 ? 0.9f : clampv((o.hullLoss - 0.3f) * 0.7f, 0.f, 0.6f);
+  if (o.noise == 2) lvl = std::max(lvl, 0.14f + 0.3f * clampv(1 - o.lq / 100, 0.f, 1.f));  // analogue video is never quite clean
+  if (o.noise == 2 && o.fate != 2)
+    for (int y = 0; y < h; y += std::max(3, h / 180)) drawRect(0, (float)y, (float)w, 1, {0, 0, 0}, 0.10f);
+  if (lvl > 0) {
+    uint32_t t = (uint32_t)(o.flightMs / 45 + o.noiseT * 22);
+    if (lvl >= 0.9f) drawRect(0, 0, (float)w, (float)h, {52, 54, 58}, 0.93f);
+    int n = int(260 * lvl * lvl);
+    for (int i = 0; i < n; i++) {
+      float k = (float)hash01(i, t, 5), len = (float)hash01(i, t, 6);
+      drawRect((float)hash01(i, t, 7) * w * 1.1f - w * 0.1f, std::floor(k * 180) * h / 180.f,
+               len * len * w * (lvl > .8f ? .12f : .5f), h / 180.f, i & 1 ? Color3{230, 232, 236} : Color3{20, 22, 26}, 0.75f);
+    }
+  }
+  if (o.hide & kHideAll) return;
+  static const Color3 tones[4] = {{245, 245, 245}, {120, 255, 140}, {255, 200, 80}, {130, 230, 255}};
+  const Color3 ink = tones[clampv(o.color, 0, 3)], red{255, 84, 64};
+  const float g = std::min(w / 64.f, h / 36.f) * (o.textSize > 0 ? o.textSize : 1), lh = g * 1.45f,
+              area = o.area > 0 ? o.area : 1;
+  const float mx = w * (1 - area) / 2 + std::min(w, h) * 0.035f, my = h * (1 - area) / 2 + std::min(w, h) * 0.035f, cx = w / 2.f,
+              cy = h / 2.f;
+  for (auto& c : layoutOsd(o)) {
+    float tw = textWidth(c.text, g), x = 0, y = 0;
+    switch (c.at) {
+      case kTopLeft:
+        x = mx, y = my + c.line * lh;
+        break;
+      case kTopRight:
+        x = w - mx - tw, y = my + c.line * lh;
+        break;
+      case kTopMid:
+        x = cx - tw / 2, y = my + c.line * lh;
+        break;
+      case kLowLeft:
+        x = mx, y = h - my - g - c.line * lh;
+        break;
+      case kLowRight:
+        x = w - mx - tw, y = h - my - g - c.line * lh;
+        break;
+      case kLowMid:
+        x = cx - tw / 2, y = h - my - g - c.line * lh;
+        break;
+      case kMiddle:
+        x = cx - tw / 2, y = h * 0.64f + c.line * lh;
+        break;
+    }
+    drawText(std::round(x), std::round(y), g, c.text, c.warn ? red : c.good ? Color3{120, 255, 140} : ink);
+  }
+  if (!(o.hide & kHideDamage)) {
+    float any = o.hullLoss, s = g * 2.1f;
+    for (int i = 0; i < 4; i++) any = std::max({any, o.propLoss[i], o.armLoss[i]});
+    if (any > 0.01f || o.fate == 1) damagePicture(o, w - mx - s * 1.65f, cy + s * .2f, s);
+  }
+  if (o.showSticks) {
+    float s = g * 1.8f, y = h - my - lh * 2.2f - s;
+    for (int k = 0; k < 2; k++) {
+      float x = cx + (k ? 1 : -1) * s * 1.4f, a = k ? o.stick[0] : o.stick[3], b2 = k ? o.stick[1] : o.stick[2] * 2 - 1;
+      drawRect(x - s, y - s, 2 * s, 2 * s, {0, 0, 0}, 0.30f);
+      drawRect(x - s, y - .5f, 2 * s, 1, ink, 0.4f);
+      drawRect(x - .5f, y - s, 1, 2 * s, ink, 0.4f);
+      disc2(x + a * s, y - b2 * s, 0, g * .28f, ink);
+    }
+  }
+  // Artificial horizon: turns and moves with the quad. The pointer in the centre stands still.
+  const float t = std::max(1.f, std::round(h / 420.f));
+  if (!(o.hide & kHideHorizon) && o.style != 1) {
+    float ppd = h / (o.fovY > 0 ? o.fovY : 95.0f), rr = o.roll * (float)kPi / 180,
+          off = clampv(o.pitch * ppd, -h * .28f, h * .28f), ca = std::cos(rr), sa = std::sin(rr),
+          R = h * (o.horizon == 1 ? .24f : .085f);
+    auto dash = [&](float x0, float x1) {
+      line2(cx + x0 * ca + off * sa, cy - x0 * sa + off * ca, cx + x1 * ca + off * sa, cy - x1 * sa + off * ca, t * 1.4f, ink,
+            .9f);
+    };
+    if (o.horizon == 2)  // two solid wings
+      dash(-R, -R * .35f), dash(R * .35f, R);
+    else
+      for (int i = -4; i <= 4; i++)
+        if (i) dash((i - .28f) * R / 4, (i + .28f) * R / 4);
+  }
+  const float k = h / 90.f;  // pointer size
+  auto L = [&](float ax, float ay, float bx, float by) {
+    line2(cx + ax * k, cy + ay * k, cx + bx * k, cy + by * k, t * 1.4f + 2, {0, 0, 0}, .45f);
+    line2(cx + ax * k, cy + ay * k, cx + bx * k, cy + by * k, t * 1.4f, ink);
+  };
+  switch (o.pointer) {
+    case 0:  // classic Betaflight: dash, plus, dash
+      L(-1.9f, 0, -1.0f, 0), L(1.0f, 0, 1.9f, 0), L(-.45f, 0, .45f, 0), L(0, -.45f, 0, .45f);
+      break;
+    case 1:  // dot
+      disc2(cx, cy, 0, k * .32f + 1, {0, 0, 0}, .45f), disc2(cx, cy, 0, k * .32f, ink);
+      break;
+    case 2:  // plain cross
+      L(-.9f, 0, .9f, 0), L(0, -.9f, 0, .9f);
+      break;
+    case 3:  // gap cross
+      L(-1.2f, 0, -.45f, 0), L(.45f, 0, 1.2f, 0), L(0, -1.2f, 0, -.45f), L(0, .45f, 0, 1.2f);
+      break;
+    case 4:  // aircraft wings
+      L(-2.2f, 0, -.9f, 0), L(-.9f, 0, -.45f, .55f), L(-.45f, .55f, 0, 0), L(0, 0, .45f, .55f), L(.45f, .55f, .9f, 0),
+          L(.9f, 0, 2.2f, 0);
+      break;
+    case 5:  // circle
+      disc2(cx, cy, k * .95f, k * .95f + t * 1.4f, ink), disc2(cx, cy, 0, t, ink);
+      break;
+    case 6:  // chevron
+      L(-.9f, .8f, 0, 0), L(0, 0, .9f, .8f);
+      break;
+    default:
+      break;
+  }
 }
 }  // namespace fpv

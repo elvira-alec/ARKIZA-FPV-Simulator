@@ -15,14 +15,36 @@ struct DrawQuad {
   double rotorAngle[4] = {}, rotorW[4] = {};
   const QuadParams* p = nullptr;
   bool own = false;
+  uint8_t armGone = 0, bladesLost[4] = {};  // damage: one bit per arm, blades per prop
+  float armBend[4] = {};
+  void damage(const QuadState& s) {
+    for (int i = 0; i < 4; i++) {
+      if (s.arm[i] <= 0) armGone |= 1 << i;
+      bladesLost[i] = (uint8_t)fpv::bladesLost(s.prop[i], p->blades);
+      armBend[i] = s.arm[i] < 0.6 ? float(1 - s.arm[i]) : 0;
+    }
+  }
 };
-Camera fpvCamera(const V3& pos, Quat q, const QuadParams&);
+struct Bit {  // debris, fire, smoke, spray
+  V3 p;
+  Quat q;
+  V3 size;
+  Color3 c;
+};
+struct RenderOptions {
+  double range = 1;  // view distance multiplier
+  bool shadows = true, detail = true, textures = true;
+};
+void setRenderOptions(const RenderOptions&);
+void drawBits(const std::vector<Bit>&);
+Camera fpvCamera(const V3& pos, Quat q, const QuadParams&, double tiltDeg = -1, double fovY = 95);  // tilt < 0: the quad's own
 struct WorldStats {
   int ground, props, shadow, drawn;
 };  // triangles; drawn = in the last frame
 WorldStats worldStats();
 void beginScene(const Camera&, int w, int h, const World&);
 void drawWorld(int nextGate);
+void drawWorld(const Gate*);  // marks this opening, or none
 void drawGroundShadow(const V3& pos, double radius);
 void drawQuadModel(const DrawQuad&);
 void endScene();

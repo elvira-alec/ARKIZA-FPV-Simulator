@@ -128,6 +128,7 @@ struct Server {
   explicit Server(const ServerConfig& c) : cfg(c), tokens(c.stateDir + "/tokens.json") {
     db.load(cfg.dataDir);
     dhash = dataHash(cfg.dataDir);
+    opt.rules = cfg.rules;
     setMap(cfg.map);
   }
   void setMap(const std::string& m) {
@@ -870,7 +871,12 @@ struct Server {
       q.q[1] = (float)s.q.x;
       q.q[2] = (float)s.q.y;
       q.q[3] = (float)s.q.z;
-      for (int i = 0; i < 4; i++) q.w[i] = (float)s.motorW[i];
+      q.armGone = 0;
+      for (int i = 0; i < 4; i++) {
+        q.w[i] = (float)s.motorW[i];
+        q.blades[i] = (uint8_t)bladesLost(s.prop[i], p.params.blades);
+        if (s.arm[i] <= 0) q.armGone |= 1 << i;
+      }
       snprintf(q.preset, sizeof q.preset, "%s", p.cfg.preset.c_str());
     };
     add(me);
@@ -887,6 +893,8 @@ struct Server {
     o.armed = me.craft.out.armed;
     o.armSwitch = me.held.flags & 1;
     o.crashed = s.crashed;
+    osdDamage(o, s);
+    o.noiseT = tick * 1e-3f;
     o.mode = unpackRc(me.held).mode;
     double r, pi, y;
     toEuler(s.q, r, pi, y);
@@ -960,6 +968,7 @@ static int bench(const ServerConfig& c, int players, int seconds) {
   db.load(c.dataDir);
   World w = World::load(c.dataDir + "/maps/" + c.map + ".json");
   SimOptions o;
+  o.rules = c.rules;
   std::vector<QuadParams> prm;
   for (auto& [k, q] : db.quads) prm.push_back(buildQuad(db, q));
 #ifdef __linux__
