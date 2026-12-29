@@ -1,3 +1,5 @@
 build/
 *.token
 __pycache__/
+dist/
+relay.secret

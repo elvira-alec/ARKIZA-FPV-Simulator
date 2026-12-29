@@ -1,0 +1,41 @@
+name: build
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake g++ zip squashfs-tools python3-venv pkg-config libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libegl-dev libgles-dev libavcodec-dev libavutil-dev libswscale-dev g++-mingw-w64-x86-64 g++-aarch64-linux-gnu qemu-user-static
+      - run: tools/package.sh all
+      - run: |
+          build/pkg-linux/test_damage data build/sitl-x86_64/betaflight_sitl
+          build/pkg-linux/test_net
+          build/pkg-linux/test_input
+          tests/net_test.sh build/pkg-linux "$PWD/build/sitl-x86_64/betaflight_sitl"
+      - uses: actions/upload-artifact@v4
+        with: { name: packages, path: dist }
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build/mac && cmake --build build/mac -j4
+      - run: build/mac/test_core data && build/mac/test_damage data && build/mac/test_net && build/mac/test_input
+      - run: |
+          mkdir -p dist/fpvsim-macos-arm64
+          cp build/mac/fpv_client build/mac/fpv_server LICENSE dist/fpvsim-macos-arm64/
+          cp -r data web dist/fpvsim-macos-arm64/
+          tar -C dist -czf fpvsim-macos-arm64.tar.gz fpvsim-macos-arm64
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: fpvsim-macos-arm64.tar.gz }
+  windows:
+    runs-on: windows-2022
+    needs: linux
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: dist }
+      - shell: pwsh
+        run: Expand-Archive dist/fpvsim-windows-x86_64.zip out
+      - shell: bash
+        run: cd out/fpvsim-windows-x86_64 && ./fpv_server.exe --bench 1 --bench-seconds 5

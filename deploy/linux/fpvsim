@@ -1,0 +1,4 @@
+#!/bin/sh
+# Starts the simulator from wherever it was unpacked.
+d=$(dirname "$(readlink -f "$0")")
+exec "$d/fpv_client" "$@"

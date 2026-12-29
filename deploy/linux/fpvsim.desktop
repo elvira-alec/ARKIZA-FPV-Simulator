@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FPV Simulator
+Comment=Fly FPV quads with Betaflight
+Exec=fpvsim
+Icon=fpvsim
+Categories=Game;Simulation;
+Terminal=false

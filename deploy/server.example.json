@@ -1,0 +1,21 @@
+{
+  "port": 7777,
+  "state_hz": 200,
+  "max_players": 8,
+  "map": "race",
+  "data_dir": "/opt/fpvsim/data",
+  "web_dir": "/opt/fpvsim/web",
+  "state_dir": "/var/lib/fpvsim",
+  "flight_controller": "sitl",
+  "sitl_path": "/opt/fpvsim/betaflight_sitl",
+  "sim_core": -1,
+  "realtime_priority": true,
+  "rules": { "damage": 1, "god_mode": false, "battery_drain": 1, "battery_sag": true, "wind_ms": 0 },
+  "modes": { "client_render": true, "host_render": false },
+  "host_render": {
+    "worker_path": "/opt/fpvsim/fpv_render_worker",
+    "width": 854, "height": 480, "fps": 60, "kbps": 4000,
+    "encoder": "libx264", "gl": "auto", "max_viewers": 1
+  },
+  "relay": { "host": "", "port": 7778, "secret_file": "/var/lib/fpvsim/relay.secret" }
+}

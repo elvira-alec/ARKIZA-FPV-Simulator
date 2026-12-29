@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Installs or updates the server on the board.   sudo ./install_server.sh
+# Settings in /etc/fpvsim and tokens in /var/lib/fpvsim are never overwritten.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run with sudo."; exit 1; }
+here=$(cd "$(dirname "$0")" && pwd)
+id fpvsim >/dev/null 2>&1 || useradd --system --home-dir /var/lib/fpvsim --shell /usr/sbin/nologin fpvsim
+systemctl stop fpvsim-server 2>/dev/null || true
+install -d /opt/fpvsim /etc/fpvsim; install -d -o fpvsim -g fpvsim -m 700 /var/lib/fpvsim
+for f in fpv_server fpv_relay fpv_bot fpv_render_worker betaflight_sitl; do
+  if [ -f "$here/$f" ]; then install -m 755 "$here/$f" /opt/fpvsim/; fi; done
+rm -rf /opt/fpvsim/data /opt/fpvsim/web; cp -r "$here/data" "$here/web" /opt/fpvsim/
+chmod -R a+rX /opt/fpvsim
+if [ ! -f /etc/fpvsim/server.json ]; then
+  install -m 644 "$here/server.example.json" /etc/fpvsim/server.json
+  # The physics thread belongs on the fastest core. Take the last core with the highest clock.
+  best=-1; top=0
+  for c in /sys/devices/system/cpu/cpu[0-9]*; do
+    f=$(cat "$c/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0); n=${c##*cpu}
+    if [ "$f" -gt "$top" ] || { [ "$f" = "$top" ] && [ "$f" -gt 0 ] && [ "$n" -gt "$best" ]; }; then top=$f; best=$n; fi
+  done
+  if [ "$best" -ge 0 ]; then
+    sed -i "s/\"sim_core\": -1/\"sim_core\": $best/" /etc/fpvsim/server.json
+    echo "Physics thread on core $best ($((top / 1000)) MHz)."; fi
+fi
+install -m 644 "$here/fpvsim-server.service" /etc/systemd/system/
+systemctl daemon-reload; systemctl enable --now fpvsim-server
+for _ in $(seq 20); do [ -s /var/lib/fpvsim/owner.token ] && break; sleep 0.5; done
+systemctl --no-pager --lines 5 status fpvsim-server || true
+echo; echo "Owner token (enter it in the client under \"Server and name\", never share it):"
+cat /var/lib/fpvsim/owner.token
+echo; echo "Only port 7777 (TCP and UDP) has to be reachable. Never forward SSH."

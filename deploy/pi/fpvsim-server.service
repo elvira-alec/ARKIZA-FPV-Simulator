@@ -1,0 +1,35 @@
+[Unit]
+Description=FPV simulator server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=fpvsim
+Group=fpvsim
+WorkingDirectory=/var/lib/fpvsim
+StateDirectory=fpvsim
+StateDirectoryMode=0700
+ExecStart=/opt/fpvsim/fpv_server --config /etc/fpvsim/server.json
+Restart=on-failure
+RestartSec=3
+# The 1 kHz thread asks for SCHED_FIFO priority 20 and locked memory.
+LimitRTPRIO=20
+LimitMEMLOCK=infinity
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+UMask=0077
+# For HOST_RENDER on a GPU:
+#SupplementaryGroups=video render
+
+[Install]
+WantedBy=multi-user.target

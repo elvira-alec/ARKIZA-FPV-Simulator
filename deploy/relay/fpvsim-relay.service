@@ -1,0 +1,32 @@
+[Unit]
+Description=FPV simulator relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=fpvsim-relay
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/fpvsim-relay
+ExecStart=/opt/fpvsim/fpv_relay --public-port 7777 --tunnel-port 7778 --secret-file relay.secret
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=256M
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
