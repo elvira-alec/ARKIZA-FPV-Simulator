@@ -78,7 +78,9 @@ struct QuadParams {
   std::array<V3, 4> motorPos;  // relative to the centre of mass; Betaflight order RR, FR, RL, FL
   std::array<double, 4> spin;  // +1 = counter-clockwise seen from above
   double ke, rEff, i0, iMax, jRotor, escAmp;
-  double ct0, cp0, j0, propD, inflowSpan = 0.15;
+  double rBench;  // hot motor on a long bench run; rEff is what it has in flight
+  double ct0, cp0, j0, propD;
+  double inflow = 0.1, bladeGain = 1.7, inducedShare = 0.7;  // see rotorAir()
   double installed = 1;  // installed: thrust on the quad compared with the test bench
   int blades;
   int cells;

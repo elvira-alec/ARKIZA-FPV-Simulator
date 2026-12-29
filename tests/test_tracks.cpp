@@ -63,8 +63,11 @@ static Flown fly(const World& w, const Track& t, const Way& y, const QuadParams&
   c.s.vel = y.t[0] * y.v[0];
   c.s.q = Quat::axis(z0, t.gates[0].yaw);
   std::vector<double> duty, thrust;
+  QuadParams air = p;
+  air.rBench = p.rEff;  // the pilot knows his motors as they are in flight
   for (int i = 0; i <= 40; i++)
-    duty.push_back(i / 40.0), thrust.push_back(4 * p.installed * thrustBench(p, escDuty(i / 40.0), 3.75 * p.cells).thrustG * kG / 1000);
+    duty.push_back(i / 40.0),
+        thrust.push_back(4 * p.installed * thrustBench(air, escDuty(i / 40.0), 3.75 * p.cells).thrustG * kG / 1000);
   RcInput r;
   uint64_t tick = 0;
   LapState lap;

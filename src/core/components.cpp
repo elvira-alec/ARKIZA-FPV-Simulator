@@ -258,20 +258,29 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   double propZ = mz + m.statorH / 1000 * 1.5;
   for (int i = 0; i < 4; i++) o.motorPos[i] = V3{mp[i].x, mp[i].y, propZ} - o.com;
   o.ke = 60 / (2 * kPi * m.kv);
-  o.rEff = m.rEff;
+  // Benches run the motor until it is hot. In flight it keeps more speed: 0.7 fits the logs of two 6S quads best. No log of
+  // a 1S whoop was found, so that one stays as on the bench.
+  const double flight = b.cells > 1 ? 0.7 : 1;
+  o.rBench = m.rEff;
+  o.rEff = m.rEff * flight;
   o.i0 = m.i0;
   o.iMax = m.iMax;
   o.escAmp = esc.ampPerMotor * 1.3;
   double rb = m.statorD / 2000 * 1.15;  // bell: about 45% of motor mass on a ring just outside the stator
-  o.jRotor = 0.45 * m.mass * rb * rb + 0.10 * p.mass * p.diameter * p.diameter / 4;
+  // Logs with RPM give resistance times inertia; this sum fits them with the resistance of the bench.
+  o.jRotor = (0.45 * m.mass * rb * rb + 0.10 * p.mass * p.diameter * p.diameter / 4) / flight;
   if (m.jRotor > 0) o.jRotor = m.jRotor;
   o.ct0 = p.ct0;
   o.cp0 = p.cp0;
   o.j0 = p.j0;
   o.propD = p.diameter;
-  // Inflow over tip speed that takes the static thrust to zero: from the zero-thrust advance ratio, at least what the
-  // lift slope of the blades allows (UIUC DA4052 5x3.75x3).
-  o.inflowSpan = std::max(p.j0 / kPi - std::sqrt(2 * p.ct0 / (kPi * kPi * kPi)), p.ct0 * 4 / (kPi * kPi * kPi) / 0.185);
+  {  // hover inflow over tip speed; share of the torque that moves air, the rest is blade drag
+    const double ct = p.ct0 * 4 / (kPi * kPi * kPi);
+    o.inflow = std::sqrt(ct / 2);
+    const double r = std::max(p.j0 / kPi / o.inflow, 1.35);
+    o.bladeGain = r / (r - 1);
+    o.inducedShare = clampv(1.15 * ct * o.inflow / (p.cp0 * 4 / (kPi * kPi * kPi * kPi)), 0.3, 0.85);
+  }
   o.blades = p.blades;
   o.cells = b.cells;
   o.capacityAh = b.mah / 1000;

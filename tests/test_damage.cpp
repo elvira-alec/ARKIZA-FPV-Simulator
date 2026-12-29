@@ -58,7 +58,10 @@ int main(int argc, char** argv) {
   auto &big = P.at("freestyle5"), &whoop = P.at("air75");
   CHECK(worst(hit(big, 2)) > 0.9 && !hit(big, 2).crashed, "a tap does not break the 5-inch");
   CHECK(worst(hit(big, 14)) < worst(hit(whoop, 14)) - 0.2, "the 5-inch takes more damage than the Air75");
-  CHECK(!hit(whoop, 15).crashed && worst(hit(whoop, 15)) > 0.6, "the Air75 survives a 15 m/s hit");
+  // Mean of a few speeds: where in a millisecond the contact starts moves a single hit by 0.05.
+  double left = 0;
+  for (double v = 14.5; v < 15.6; v += 0.25) left += hit(whoop, v).crashed ? -9 : worst(hit(whoop, v)) / 5;
+  CHECK(left > 0.6, "the Air75 survives a 15 m/s hit: %.2f", left);
   CHECK(hit(big, 32).fate == kExploded, "the 5-inch explodes at 32 m/s");
   Rules god, off;
   god.god = true;
