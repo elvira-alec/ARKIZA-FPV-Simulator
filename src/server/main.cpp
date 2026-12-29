@@ -528,7 +528,6 @@ struct Server {
     p->peer.set = true;
     p->rxCount++;
     if (p->rx.lastSeq < p->rx.top) return;  // late duplicate
-    p->lastRxUs = now;
     p->echoUs = ip.clientUs;
     uint32_t cur = tick / kBlock;
     if (ip.newestBlock > cur + 200) {  // too far ahead to be kept, but say so: silence reads as "late" and drives it further
@@ -544,6 +543,7 @@ struct Server {
         e.s = ip.samples[i];
       }
     }
+    p->lastRxUs = now;           // only for input that counts, so that the failsafe works when all of it is refused
     p->newest = ip.newestBlock;  // of the newest packet, not the highest ever: a client may step back
     if (now - p->lossT > 1000000) {
       uint64_t ex = p->rx.top - p->lossTop, got = p->rxCount - p->lossRx;

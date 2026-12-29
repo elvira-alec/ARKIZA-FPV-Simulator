@@ -309,7 +309,9 @@ void NetSession::reconcile(const StatePacket& p) {
 }
 void NetSession::onState(const StatePacket& p, uint64_t at) {
   double rtt = (uint32_t(at) - p.echoUs - p.echoHoldUs) / 1000.0;
-  if (p.echoUs && rtt >= 0 && rtt < 5000) stats.rttMs = stats.rttMs == 0 ? rtt : stats.rttMs + (rtt - stats.rttMs) * 0.05;
+  // A full hold counter means that the server waited longer for our next packet than it can say, that is no delay of the link.
+  if (p.echoUs && p.echoHoldUs < 65535 && rtt >= 0 && rtt < 5000)
+    stats.rttMs = stats.rttMs == 0 ? rtt : stats.rttMs + (rtt - stats.rttMs) * 0.05;
   double off = p.tick - at / 1000.0;
   if (!haveOffset_) {
     srvOffset_ = off;
@@ -395,7 +397,13 @@ void NetSession::update(const RcInput& rc, bool reset, int track) {
     tickF_ = std::min(tickF_, (double)lastState_ + kMaxAhead);
     if (tickF_ + 1 < tick_) {  // went back: what was flown ahead of that is void
       tick_ = std::max((uint32_t)tickF_, lastState_);
-      if (hist_[tick_ & 2047].tick == tick_) craft_ = hist_[tick_ & 2047].c;
+      if (hist_[tick_ & 2047].tick == tick_) {
+        const V3 seen = craft_.s.pos + errPos_;
+        const Quat turned = errQ_ * craft_.s.q;
+        craft_ = hist_[tick_ & 2047].c;
+        errPos_ = seen - craft_.s.pos, errQ_ = (turned * craft_.s.q.conj()).normalized();  // blend, do not jump
+        if (len(errPos_) > 2) errPos_ = {}, errQ_ = {};
+      }
       newestBlock_ = std::min(newestBlock_, tick_ / kBlock);
     }
   }
@@ -432,7 +440,7 @@ V3 NetSession::viewPos() const { return craft_.s.pos + errPos_ + craft_.s.vel * 
 Quat NetSession::viewQuat() const { return errQ_ * craft_.s.q * Quat::rotvec(craft_.s.w * ((tickF_ - tick_) * 1e-3)); }
 std::vector<RemoteQuad> NetSession::remotes() {
   std::vector<RemoteQuad> v;
-  double want = 2000.0 / stateHz_ + 3 * jit_ + 2;
+  double want = 2000.0 / stateHz_ + std::min(3 * jit_, 250.0) + 2;
   interpDelay_ += (want - interpDelay_) * 0.02;
   double t = nowUs() / 1000.0 + srvOffset_ - interpDelay_;
   for (auto& [id, q] : snaps_) {
