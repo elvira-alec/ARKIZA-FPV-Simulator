@@ -6,18 +6,32 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  linux:
+  linux: # these three do not wait for each other
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y cmake g++ zip nsis squashfs-tools python3-venv pkg-config libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libegl-dev libgles-dev libavcodec-dev libavutil-dev libswscale-dev g++-mingw-w64-x86-64 g++-aarch64-linux-gnu qemu-user-static
-      - run: tools/package.sh all
+      - run: sudo apt-get update && sudo apt-get install -y cmake g++ zip squashfs-tools python3-venv pkg-config libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libegl-dev libgles-dev libavcodec-dev libavutil-dev libswscale-dev
+      - run: tools/package.sh linux
       - run: |
           build/pkg-linux/test_damage data build/sitl-x86_64/betaflight_sitl
           build/pkg-linux/test_net
           build/pkg-linux/test_input
           tests/net_test.sh build/pkg-linux "$PWD/build/sitl-x86_64/betaflight_sitl"
+  board:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake g++ zip python3-venv libgl-dev libx11-dev g++-aarch64-linux-gnu qemu-user-static
+      - run: tools/package.sh pi
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake g++ zip nsis python3-venv g++-mingw-w64-x86-64
+      - run: tools/package.sh windows
       - run: mkdir tests-win && cp build/win/test_*.exe tests-win/
       - uses: actions/upload-artifact@v4
         with:
@@ -32,7 +46,7 @@ jobs:
   windows:
     runs-on: windows-2022
     timeout-minutes: 15
-    needs: linux
+    needs: build
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -46,7 +60,7 @@ jobs:
         run: tests/installer_test.ps1
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [linux, windows]
+    needs: [linux, board, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
