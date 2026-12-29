@@ -54,6 +54,7 @@ class Calibrator {
 // WASD is the right stick, the mouse turns, its left button is the throttle.
 struct MouseFly {
   bool on = false, up = false, cut = false;
+  bool sink = false;      // let go: false cuts the throttle, true keeps a little less than hovering
   float dx = 0;           // points moved to the right since the last read
   float degrees = 0.12f;  // turn for one point
   float hover = 0.2f;     // throttle that holds this quad in the air
@@ -67,7 +68,7 @@ class Pilot {
        trackPressed = false;   // true for one read per press
   bool camKeys = false;        // up and down arrows tilt the camera, so they do not fly
   bool keepArm = false;        // a reset leaves the arm switch alone
-  void level() { mode_ = 1; }  // start in angle mode
+  void setMode(int m) { mode_ = m; }  // 0 acro, 1 angle, 2 horizon
   void disarm() {
     arm_ = false;
     thr_ = mouseThr_ = turn_ = 0;

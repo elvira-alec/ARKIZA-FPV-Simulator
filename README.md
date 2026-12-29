@@ -80,7 +80,7 @@ Every function can be changed under "Controls", to keys, sticks, switches or but
 | Full screen | F11 | |
 | Camera tilt | Page Up/Down, or Up/Down arrows while a controller flies | |
 
-- **WASD and mouse:** Settings, Controls, "Keyboard flying". WASD tilts like the right stick, moving the mouse left and right turns, the left button is the throttle, the right button cuts it. Let go of the left button and the quad sinks slowly.
+- **WASD and mouse:** Settings, Controls, "Keyboard flying". WASD tilts like the right stick, moving the mouse left and right turns, the left button is the throttle, letting go cuts it. "Letting go of left click" can also be set to sink slowly, which is easier.
 - **Camera tilt** is saved for each quad.
 - **Reset** can be put on a switch or button. "Arm again after reset" (Settings, Flight and damage) puts you back in the air at once.
 

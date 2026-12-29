@@ -272,13 +272,13 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
     }
     if (want > 0.5f) r.yaw = clampv(r.yaw + std::copysign(hi, turn_), -1.f, 1.f);
     turn_ -= std::copysign(std::min(want * (float)dt, std::fabs(turn_)), turn_);
-    // Held: more and more thrust. Released: a little less than hovering, so the quad sinks gently. Right button: none.
     if (!arm_ || mouse.cut || reset)
       mouseThr_ = 0;
     else if (mouse.up)
       mouseThr_ = std::min(1.f, std::max(mouseThr_, mouse.hover) * std::exp(1.9f * (float)std::min(dt, 0.1)));
     else if (mouseThr_ > 0)
-      mouseThr_ += (mouse.hover * 0.95f - mouseThr_) * (float)std::min(1.0, dt * 9);
+      mouseThr_ += ((mouse.sink ? mouse.hover * 0.95f : 0) - mouseThr_) * (float)std::min(1.0, dt * (mouse.sink ? 9 : 25));
+    if (mouseThr_ < 0.004f) mouseThr_ = 0;
     r.throttle = std::max(r.throttle, mouseThr_);
   }
   r.arm = arm_;

@@ -71,6 +71,8 @@ struct Settings {
   std::string skipVersion, lastVersion;
   std::vector<std::string> news;  // what the version being installed brings
   bool mouseFly = kWeb;
+  bool mouseSink = false;
+  int mouseMode = 1;  // the flight mode used last; angle is easier without sticks
   int mouseSpeed = 100;
   int lastCourse = 0;
   int course = 0;  // 0 map gates, 1 own checkpoints, 2 none
@@ -108,9 +110,9 @@ struct Settings {
   int simSpeed = 100, autoReset = 0;
   template <class F>
   void prefs(F f) {  // one list for loading and saving
-    f("mouse_and_wasd", mouseFly), f("mouse_speed", mouseSpeed), f("updates", updates), f("fullscreen", fullscreen),
-        f("vsync", vsync), f("msaa", msaa), f("shadows", shadows), f("grass", detail), f("textures", textures),
-        f("show_fps", showFps);
+    f("mouse_and_wasd", mouseFly), f("mouse_speed", mouseSpeed), f("mouse_soft_sink", mouseSink),
+        f("mouse_flight_mode", mouseMode), f("updates", updates), f("fullscreen", fullscreen), f("vsync", vsync), f("msaa", msaa),
+        f("shadows", shadows), f("grass", detail), f("textures", textures), f("show_fps", showFps);
     f("fps_limit", fpsLimit), f("render_scale", scale), f("view_distance", range), f("fov_deg", fov);
     f("camera_shake", shake), f("osd_hide", osdHide), f("video_static", noise), f("picture_shape", shape),
         f("osd_text_size", osdSize), f("osd_area", osdArea), f("osd_style", osdStyle), f("osd_pointer", pointer),
@@ -129,10 +131,10 @@ struct Settings {
   }
   void clampAll() {
     auto c = [](int& v, int lo, int hi) { v = fpv::clampv(v, lo, hi); };
-    c(mouseSpeed, 10, 500), c(updates, 0, 2), c(fpsLimit, 0, 1000), c(scale, 25, 200), c(range, 30, 100), c(fov, 50, 130),
-        c(shake, 0, 200), c(noise, 0, 2), c(shape, 0, 2), c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7),
-        c(horizon, 0, 2), c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1),
-        c(osdArea, 60, 100), c(simSpeed, 10, 100), c(autoReset, 0, 10);
+    c(mouseMode, 0, 2), c(mouseSpeed, 10, 500), c(updates, 0, 2), c(fpsLimit, 0, 1000), c(scale, 25, 200), c(range, 30, 100),
+        c(fov, 50, 130), c(shake, 0, 200), c(noise, 0, 2), c(shape, 0, 2), c(osdSize, 50, 200), c(osdStyle, 0, 3),
+        c(pointer, 0, 7), c(horizon, 0, 2), c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3),
+        c(versus, 0, 1), c(osdArea, 60, 100), c(simSpeed, 10, 100), c(autoReset, 0, 10);
     c(gfx, 0, 4), c(hd.shadows, 0, 3), c(hd.reflections, 0, 2), c(hd.ao, 0, 3), c(hd.gi, 0, 2), c(hd.rays, 0, 3),
         c(hd.displacement, 0, 2), c(hd.trees, 0, 2), c(hd.grass, 0, 4), c(hd.water, 0, 2), c(hd.clouds, 0, 2),
         c(hd.particles, 0, 3), c(hd.bloom, 0, 200), c(hd.exposure, 50, 200), c(hd.sharpen, 0, 100), c(hd.blur, 0, 100),
@@ -499,7 +501,7 @@ struct App {
     flight = 0;
     msg.clear();
     rrot.clear();
-    if (st.mouseFly) hover = fpv::hoverThrottle(net ? net->params() : prm), pilot.level();  // easier without sticks
+    if (st.mouseFly) hover = fpv::hoverThrottle(net ? net->params() : prm), pilot.setMode(st.mouseMode);
     mouseSkip = 2;
   }
   double hover = 0.2;
@@ -1115,7 +1117,7 @@ struct App {
     footer("Shift: bigger steps. Each quad keeps its own profile.");
   }
   void controls() {
-    float s = u(), y = s * 7.2f, d = std::min(s * 2.12f, (H - s * 11.5f) / 19);
+    float s = u(), y = s * 7.2f, d = std::min(s * 2.12f, (H - s * 11.5f) / 20);
     title("CONTROLS");
     fpv::drawText(s * 24, s * 3.5f, s, bindKey.substr(0, 40), {160, 205, 225}, false);
     if (bindCh >= 0) {
@@ -1208,6 +1210,8 @@ struct App {
     }
     if (int r = row(i++, y += d, "Mouse speed", TextFormat("%d%%", st.mouseSpeed), true, st.mouseFly))
       st.mouseSpeed = fpv::clampv(st.mouseSpeed + r * 10, 10, 500), st.save();
+    if (row(i++, y += d, "Letting go of left click", st.mouseSink ? "sinks slowly" : "cuts the throttle", true, st.mouseFly))
+      st.mouseSink = !st.mouseSink, st.save();
     if (row(i++, y += d, "Calibrate sticks",
             !pad.present        ? "connect a controller first"
             : binds.cal.empty() ? "not calibrated"
@@ -1741,7 +1745,7 @@ struct App {
         st.save(), tiltDirty = false;
       fpv::MouseFly mf;
       if (st.mouseFly) {
-        mf.on = true;
+        mf.on = true, mf.sink = st.mouseSink;
         mf.dx = mouseSkip > 0 ? 0 : GetMouseDelta().x;
         mouseSkip = std::max(0, mouseSkip - 1);
         mf.up = IsMouseButtonDown(MOUSE_BUTTON_LEFT) && mouseHeld;
@@ -1752,6 +1756,7 @@ struct App {
         pilot.camKeys = true;
       }
       rc = pilot.read(st.mouseFly ? fpv::mouseBindings(binds) : binds, pad, dt, mf);
+      if (st.mouseFly && rc.mode != st.mouseMode) st.mouseMode = rc.mode, st.save();
       rst = pilot.reset || askReset;
       if (rst && st.rearm && !askReset && rc.arm) rearmT = 0;
       if (pilot.menuPressed) wantMenu = true;

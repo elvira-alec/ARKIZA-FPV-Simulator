@@ -124,6 +124,22 @@ int main() {
       }
       printf("mouse: 30 deg asked, %.1f deg turned\n", turned);
       CHECK(std::fabs(turned - 30) < 1.5);
+      for (bool sink : {false, true}) {  // letting go drops the quad, or keeps a bit less than hovering
+        Pilot q;
+        MouseFly t;
+        t.on = t.up = true, t.sink = sink, t.hover = 0.2f, t.rates = &rt;
+        PadState arm;
+        arm.present = true;
+        arm.buttons = {1};
+        Bindings c = b;
+        c.ch[kArm].button = 0;
+        RcInput r;
+        for (int i = 0; i < 100; i++) r = q.read(c, arm, 0.005, t);
+        CHECK(r.arm && r.throttle > 0.4f);
+        t.up = false;
+        for (int i = 0; i < 200; i++) r = q.read(c, arm, 0.005, t);
+        CHECK(sink ? isNear(r.throttle, 0.19f) : r.throttle == 0);
+      }
     }
   }
   {  // --- updates
