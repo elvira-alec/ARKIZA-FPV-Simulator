@@ -34,7 +34,7 @@ There is no public download of the server. `tools/package.sh pi` builds `dist/ar
 sudo bash arkiza-server-install.run
 ```
 
-It prints the address and the owner token. Enter both in the game under "Online", then choose "Connect".
+It prints the address and the owner token. Enter both in the game under "Online", then choose "Show lobbies".
 
 - **Updates** come from a private repository. Store a GitHub token that may only read it, once: `sudo arkiza-update --token`. Then `sudo arkiza-update` installs a new version, and `sudo arkiza-update --auto on` does that every night.
 - For play from outside your home, see the section about the server below.
@@ -58,9 +58,18 @@ fpvsim-linux-x86_64/fpvsim
 ### First flight
 
 1. Plug in your controller and choose "FLY". Without a controller, first change "Fly with".
-2. Arm with your arm switch or button, then raise the throttle. The landing screen shows which one it is.
+2. Pull the throttle all the way down. After 3, 2, 1 the motors run and you can go. There is no arm switch.
 3. The mode switch, or M on the keyboard, changes the flight mode. Angle mode levels itself and is the easiest start.
 4. Press R for a new quad.
+
+### Flying with others
+
+"Online" on the first screen shows the lobbies of your server. Up to 10 pilots share a lobby and its map.
+
+- **Quick join** goes where most people are. When every lobby is full, a new one opens.
+- **Start my own lobby** opens one on the map you chose. Others see it in their list. Only you can move it to another map.
+- Change the lobby in flight with Esc, Lobbies.
+- Every pilot has a colour, on the quad, on the faint trail behind it and on the leaderboard. **Tab** makes the leaderboard small or large. Trails, names and leaderboard can be turned off under Settings, Online, More options.
 
 ## Controls
 
@@ -71,7 +80,6 @@ The flying keys below work only while "Fly with" is set to "keyboard only" and n
 |---|---|---|
 | Roll, pitch | Arrow keys | Right stick |
 | Throttle, yaw | W/S, A/D | Left stick |
-| Arm | SPACE | Button 0 |
 | Flight mode | M | Button 1 |
 | Reset (new quad) | R | Button 2 |
 | Change view | V | Button 3 |
@@ -81,19 +89,20 @@ The flying keys below work only while "Fly with" is set to "keyboard only" and n
 | Full screen | F11 | |
 | Camera tilt | Page Up/Down, or Up/Down arrows while a controller flies | |
 
-- **WASD and mouse:** change "Fly with" on the first screen or under Settings, Controls. WASD tilts like the right stick, moving the mouse left and right turns, SPACE is the throttle and E arms. Letting go of SPACE cuts the throttle. "Letting go of throttle" can also be set to sink slowly, which is easier.
-- **Your own keys:** Settings, Controls. Choose a line, press Enter, then the new key or mouse button. Each controller and each keyboard style keeps its own set.
+- **WASD and mouse:** change "Fly with" on the first screen or under Settings, Controls. WASD tilts like the right stick, moving the mouse left and right turns, SPACE is the throttle. Letting go of SPACE cuts the throttle. "Letting go of throttle" can also be set to sink slowly, which is easier.
+- **Your own keys:** Settings, Controls, Assign keys. Click a line, then press the new key, button or switch: it replaces what was there. The small **+** adds one more instead. Delete removes them. Each controller and each keyboard style keeps its own set.
 - **Camera tilt** is saved for each quad.
-- **Reset** can be put on a switch or button. "Arm again after reset" (Settings, Flight and damage) puts you back in the air at once.
+- **Reset** can be put on a switch or button. To be back in the air at once, turn off "Countdown after a reset" (Settings, Damage, battery, wind, More options).
+- **Drift:** during the countdown the game learns where your sticks rest, so leave them alone until GO.
 
 ### RadioMaster Pocket and other EdgeTX radios, by USB
 
 1. Turn the radio on and connect it by USB.
 2. Choose **USB Joystick** on the radio.
-3. Open "Controls" in the simulator. Channels 1 to 4 are roll, pitch, throttle, yaw; channel 5 arms; channel 6 changes the mode.
-4. If a stick does the wrong thing, choose "Set up radio or gamepad" and follow the text for each channel.
+3. Open "Controls" in the simulator. Channels 1 to 4 are roll, pitch, throttle, yaw; channel 6 changes the mode.
+4. If a stick does the wrong thing, choose "Set up step by step" and follow the text for each channel.
 
-If a switch does nothing, check that it is assigned to channel 5 or 6 in the radio's mixer.
+If a switch does nothing, check that it is assigned to a channel in the radio's mixer.
 
 ### ExpressLRS by Bluetooth
 
@@ -199,7 +208,7 @@ sudo ./install_server.sh
 
 - The benchmark comes first, because it needs the board idle. It tells you whether the board keeps up at 1 kHz.
 - The installer creates a service, puts the physics on the fastest core and prints the **owner token**.
-- In the client, open "Online", enter address, port 7777 and token, then choose "Connect".
+- In the client, open "Online", enter address, port 7777 and token, then choose "Show lobbies".
 - On the first connection the client shows the server's fingerprint. Compare it with the one in the server log.
 
 Useful commands on the board:
@@ -263,7 +272,7 @@ The relay cannot read the traffic. Login and flight data stay encrypted between 
 
 To try it on the board: run `./build_worker.sh`, then `sudo ./install_server.sh`, set `modes.host_render` to `true` and restart. Then open `https://<server>:7777` in a browser. The browser warns about the self-signed certificate; compare the fingerprint before you continue.
 
-"Online mode: Automatic" picks HOST_RENDER only if your PC is too slow and the connection is good enough.
+"Picture is drawn by: automatic" picks HOST_RENDER only if your PC is too slow and the connection is good enough.
 
 ## Latency, honestly
 
@@ -314,6 +323,7 @@ build/x64/test_core data build/betaflight_sitl
 
 ```bash
 tests/net_test.sh build/x64
+tests/lobby_test.sh build/x64
 ```
 
 To make it fly more like another simulator or your real quad, see [docs/tuning.md](docs/tuning.md).

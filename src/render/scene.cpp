@@ -813,6 +813,53 @@ void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, doub
     rlEnableDepthTest();
   }
 }
+void drawTrail(const std::deque<TrailPoint>& v, float now, float life, double width, Color3 k) {
+  if (v.size() < 2) return;
+  rlDrawRenderBatchActive();
+  rlDisableTexture();
+  rlSetTexture(rlGetTextureIdDefault());
+  rlDisableDepthMask();
+  rlDisableBackfaceCulling();
+  V3 pl, pr;
+  float pa = 0;
+  bool have = false;
+  for (size_t i = 0; i < v.size(); i++) {
+    const V3 d = v[std::min(i + 1, v.size() - 1)].p - v[i ? i - 1 : 0].p, e = v[i].p - gEye;
+    const double away = len(e);
+    V3 side = cross(d, e);
+    const double l = len(side);
+    if (l < 1e-6 * std::max(1.0, away) || len(d) > 20) {  // seen end on, or a new start
+      have = false;
+      continue;
+    }
+    // Never thinner than about a pixel and a half, so that it can be followed from afar.
+    side = side * (std::max(width, away * 0.0016) / l);
+    const float age = clampv((now - v[i].t) / life, 0.f, 1.f);
+    const float a = 0.42f * (1 - age) * (1 - age) * (float)clampv((away - 0.8) / 2, 0.0, 1.0);
+    const V3 L = v[i].p + side, R = v[i].p - side;
+    if (have) {
+      rlCheckRenderBatchLimit(6);
+      rlBegin(RL_TRIANGLES);
+      col(k, pa), vtx(pl), vtx(pr);
+      col(k, a), vtx(L);
+      vtx(L);
+      col(k, pa), vtx(pr);
+      col(k, a), vtx(R);
+      rlEnd();
+    }
+    pl = L, pr = R, pa = a, have = true;
+  }
+  rlDrawRenderBatchActive();
+  rlEnableBackfaceCulling();
+  rlEnableDepthMask();
+}
+bool toScreen(const Camera& c, const V3& p, int w, int h, float& x, float& y) {
+  const V3 r = c.q.conj().rot(p - c.pos);
+  if (r.x < 0.05) return false;
+  const double f = h / 2.0 / std::tan(c.fovY * kPi / 360);
+  x = float(w / 2.0 - r.y / r.x * f), y = float(h / 2.0 - r.z / r.x * f);
+  return x > -w && x < 2 * w && y > -h && y < 2 * h;
+}
 void drawGroundShadow(const V3& p, double r) {  // small shadow below a quad, helps to judge height
   const World& w = *gCur;
   double g = w.ground(p.x, p.y), h = p.z - g;

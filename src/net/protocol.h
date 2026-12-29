@@ -3,8 +3,11 @@
 #include "net.h"
 #include "physics.h"
 namespace fpv {
-constexpr int kProto = 4, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
+constexpr int kProto = 5, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
+constexpr int kLobbySize = 10;         // most pilots on one map, one colour for each
 enum : uint8_t { kInput = 1, kState = 2 };
+// Paint numbers (kPaint) of the pilots of a lobby, told apart even when far away.
+constexpr int kPilotPaint[kLobbySize] = {5, 9, 13, 7, 6, 10, 4, 1, 12, 8};
 struct InputSample {
   int16_t roll = 0, pitch = 0, yaw = 0;
   uint16_t throttle = 0;
@@ -73,6 +76,8 @@ struct OwnState {
   bool armed = false;
   uint8_t epoch = 0;
   LapState lap;
+  uint32_t best = 0;  // on this map since joining the lobby, a reset does not clear them
+  uint16_t laps = 0;
 };
 struct OtherState {
   uint8_t id = 0;
@@ -81,6 +86,8 @@ struct OtherState {
   uint8_t rpm[4] = {};
   uint8_t flags = 0;   // 1 crashed, 2 armed, 4 exploded, 8 in water, 16-128 arm 0-3 missing
   uint8_t blades = 0;  // blades lost, two bits per prop
+  uint32_t best = 0;   // best lap in ms, 0 = none
+  uint16_t laps = 0;
 };  // rpm in units of 25 rad/s
 struct StatePacket {
   uint32_t tick = 0, echoUs = 0, lastBlock = 0;
@@ -131,6 +138,8 @@ inline Bytes encode(const StatePacket& p) {
   w.put((int32_t)(o.lap.start));
   w.put((uint32_t)o.lap.last);
   w.put((uint32_t)o.lap.best);
+  w.put(o.best);
+  w.put(o.laps);
   w.put((uint8_t)p.others.size());
   for (auto& t : p.others) {
     w.put(t.id);
@@ -140,6 +149,8 @@ inline Bytes encode(const StatePacket& p) {
     w.raw(t.rpm, 4);
     w.put(t.flags);
     w.put(t.blades);
+    w.put(t.best);
+    w.put(t.laps);
   }
   return w.b;
 }
@@ -185,6 +196,8 @@ inline bool decode(const Bytes& b, StatePacket& p) {
   o.lap.start = r.get<int32_t>();
   o.lap.last = r.get<uint32_t>();
   o.lap.best = r.get<uint32_t>();
+  o.best = r.get<uint32_t>();
+  o.laps = r.get<uint16_t>();
   int n = r.get<uint8_t>();
   p.others.clear();
   for (int i = 0; i < n && r.ok; i++) {
@@ -199,6 +212,8 @@ inline bool decode(const Bytes& b, StatePacket& p) {
     for (auto& m : t.rpm) m = r.get<uint8_t>();
     t.flags = r.get<uint8_t>();
     t.blades = r.get<uint8_t>();
+    t.best = r.get<uint32_t>();
+    t.laps = r.get<uint16_t>();
     p.others.push_back(t);
   }
   return r.ok;

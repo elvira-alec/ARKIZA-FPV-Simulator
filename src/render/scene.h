@@ -1,6 +1,7 @@
 // Flat-shaded scene drawing on top of rlgl only, so the desktop client and the headless
 // HOST_RENDER worker share exactly the same code.
 #pragma once
+#include <deque>
 #include "osd.h"
 #include "physics.h"
 namespace fpv {
@@ -63,6 +64,13 @@ void drawWorld(int nextGate);
 void drawWorld(const Gate*);  // marks this opening, or none
 void drawCheckpoint(const Gate&, float strength, float grow = 0);
 void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, double reach, double gate, double scale);
+struct TrailPoint {
+  V3 p;
+  float t;  // seconds, any clock
+};
+// A faint ribbon along the way somebody flew, fading out towards its end.
+void drawTrail(const std::deque<TrailPoint>&, float now, float life, double width, Color3);
+bool toScreen(const Camera&, const V3&, int w, int h, float& x, float& y);  // false when behind the camera
 void drawGroundShadow(const V3& pos, double radius);
 void drawQuadModel(const DrawQuad&);
 void endScene();

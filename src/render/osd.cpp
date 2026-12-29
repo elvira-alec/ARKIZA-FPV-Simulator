@@ -83,7 +83,7 @@ std::vector<OsdCell> layoutOsd(const OsdData& o) {
     m = "TURN BACK";
   else if (!o.armed && o.armSwitch)
     m = "THROTTLE DOWN, RE-ARM";  // Betaflight refuses to arm with throttle up
-  else if (!o.armed)
+  else if (!o.armed && !o.waiting)
     m = "DISARMED";
   else if (cell < warn - 0.2f)
     m = "LAND NOW";

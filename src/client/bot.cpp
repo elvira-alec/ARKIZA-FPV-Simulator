@@ -4,10 +4,10 @@
 #include "session.h"
 using namespace fpv;
 int main(int argc, char** argv) {
-  std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*", build = "{}";
+  std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*", build = "{}", lobby, name = "bot";
   int port = 7777, secs = 10;
   Impair im;
-  bool quiet = false, crash = false;
+  bool quiet = false, crash = false, list = false;
   for (int i = 1; i + 1 < argc; i += 2) {
     std::string a = argv[i], v = argv[i + 1];
     if (a == "--host")
@@ -32,6 +32,12 @@ int main(int argc, char** argv) {
       build = v;
     else if (a == "--pin")
       pin = v;
+    else if (a == "--lobby")  // a number, or name:map to open one
+      lobby = v;
+    else if (a == "--name")
+      name = v;
+    else if (a == "--list")  // print the lobbies and leave
+      list = v == "1";
     else if (a == "--crash")  // dives into the ground at full throttle and reports the damage
       crash = v == "1";
     else if (a == "--quiet")
@@ -55,7 +61,19 @@ int main(int argc, char** argv) {
     if (!quiet) printf("probe: tls rtt %.2f ms, %.0f Mbit/s\n", p.rttMs, p.mbps);
     json q = json::parse(build);
     q["quad"] = quad;
-    s.join("bot", q);
+    if (list) {
+      s.askLobbies();
+      for (auto& l : s.lobbies)
+        printf("lobby %d \"%s\" map=%s players=%d/%d\n", l.id, l.name.c_str(), l.map.c_str(), l.players, l.max);
+      return 0;
+    }
+    if (size_t c = lobby.find(':'); c != std::string::npos)
+      q["create"] = {{"name", lobby.substr(0, c)}, {"map", lobby.substr(c + 1)}};
+    else if (!lobby.empty())
+      q["lobby"] = std::stoi(lobby);
+    s.join(name, q);
+    printf("in lobby %d \"%s\" on %s, colour %d\n", s.lobby.id, s.lobby.name.c_str(), s.mapId.c_str(), s.colour());
+    fflush(stdout);
     uint64_t t0 = nowUs(), sum = 0, n = 0, worst = 0;
     bool flew = false;
     double maxZ = 0;

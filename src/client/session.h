@@ -9,9 +9,20 @@ namespace fpv {
 struct Impair {
   double delayMs = 0, jitterMs = 0, loss = 0;
 };  // each direction, for tests
+struct LobbyInfo {
+  int id = 0, players = 0, max = 0, owner = 0;
+  std::string name, map;
+};
+struct Score {  // one line of the leaderboard
+  int id = 0, colour = 0, laps = 0;
+  uint32_t best = 0;  // ms, 0 = no lap yet
+  std::string name;
+  bool me = false;
+};
 struct RemoteQuad {
-  int id;
-  std::string name, preset;
+  int id, colour = 0;
+  std::string name;
+  const QuadParams* p = nullptr;
   V3 pos;
   Quat q;
   double rotorW[4];
@@ -38,7 +49,16 @@ class NetSession {
                std::string& seen);  // throws
   ProbeResult probe();
   json info;
+  // Quick join, or with {"lobby": id} or {"create": {"name", "map"}} in the setup.
   void join(const std::string& name, const json& setup);
+  void askLobbies();  // the answer ends up in lobbies; waits for it before joining, comes later in flight
+  std::vector<LobbyInfo> lobbies;
+  bool moreLobbies = true;  // the server allows another one
+  LobbyInfo lobby;          // the one we are in
+  bool joined() const { return session_ != 0; }
+  bool mayChangeMap() const { return admin || lobby.owner == id_; }
+  int colour() const { return colour_; }
+  std::vector<Score> scores() const;  // best lap first
   void sendControl(const json&);
   void update(const RcInput&, bool reset);  // call every frame, or faster
   const Craft& own() const { return craft_; }
@@ -60,6 +80,7 @@ class NetSession {
 
  private:
   void handleControl(const json&);
+  void readLobbies(const json&);
   void onState(const StatePacket&, uint64_t at);
   void rxLoop();
   void ctlLoop();
@@ -116,9 +137,16 @@ class NetSession {
   uint64_t lossTop_ = 0, lossRx_ = 0, rxN_ = 0, lossT_ = 0;
   double margin_ = 0;
   struct Meta {
-    std::string name, preset;
+    std::string name;
+    int colour = 0;
+    std::string build;  // as sent, to notice a change
+    QuadParams p;
   };
   std::map<int, Meta> meta_;
+  int colour_ = 0;
+  uint32_t best_ = 0;
+  int laps_ = 0;
+  std::string ownBuild_;
   struct Snap {
     double tick;
     OtherState s;

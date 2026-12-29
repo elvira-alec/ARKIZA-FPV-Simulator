@@ -2,6 +2,16 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.6
+- No arm switch any more. Pull the throttle all the way down, wait for 3, 2, 1, and fly.
+- No more slow turning by itself: during the countdown the game learns where your sticks rest.
+- Assigning a key, button or switch replaces what was there. The small + next to it adds one more, Delete removes them.
+- Settings are tidied up: the usual ones first, the rest under "More options". Esc goes back to the line you came from.
+- The pause menu is short. Everything about gates, guide arrows, own courses and lap records is under "Track and laps".
+- Online: a list of lobbies with up to 10 pilots each. Join one, or start your own on any map.
+- Online: every pilot has a colour, a faint trail and a name. The leaderboard shows the best laps, Tab makes it small.
+- Online needs a server of the same version.
+
 ## 1.0.5
 - A controller that was plugged in before the game started is found.
 - Arming with the controller alone: flip any free switch and it becomes the arm switch, or hold the left stick down and to the right.

@@ -52,6 +52,41 @@ ProbeResult NetSession::probe() {
   }
   return r;
 }
+static LobbyInfo lobbyFrom(const json& j) {
+  LobbyInfo l;
+  l.id = j.value("id", 0), l.players = j.value("players", 0), l.max = j.value("max", 0), l.owner = j.value("owner", 0);
+  l.name = j.value("name", ""), l.map = j.value("map", "");
+  return l;
+}
+void NetSession::readLobbies(const json& j) {
+  lobbies.clear();
+  for (auto& l : j.at("lobbies")) lobbies.push_back(lobbyFrom(l));
+  moreLobbies = j.value("more", true);
+}
+void NetSession::askLobbies() {
+  ctl_->sendMsg("{\"type\":\"lobbies\"}");
+  if (joined()) return;
+  std::string m;
+  if (!ctl_->recvMsg(m, 5000, 65536)) throw std::runtime_error("The server did not answer.");
+  readLobbies(json::parse(m));
+}
+std::vector<Score> NetSession::scores() const {
+  std::vector<Score> v;
+  for (auto& [id, m] : meta_) {
+    Score s;
+    s.id = id, s.name = m.name, s.colour = m.colour, s.me = id == id_;
+    if (s.me)
+      s.best = best_, s.laps = laps_;
+    else if (auto it = snaps_.find(id); it != snaps_.end() && !it->second.empty())
+      s.best = it->second.back().s.best, s.laps = it->second.back().s.laps;
+    v.push_back(s);
+  }
+  std::stable_sort(v.begin(), v.end(), [](const Score& a, const Score& b) {
+    if (!a.best != !b.best) return a.best > 0;
+    return a.best != b.best ? a.best < b.best : a.laps > b.laps;
+  });
+  return v;
+}
 void NetSession::join(const std::string& name, const json& setup) {
   json q = setup;
   q["type"] = "join";
@@ -59,8 +94,11 @@ void NetSession::join(const std::string& name, const json& setup) {
   q["data_hash"] = dataHash(dataDir_);
   ctl_->sendMsg(q.dump());
   std::string m;
-  if (!ctl_->recvMsg(m, 15000)) throw std::runtime_error("The server did not answer.");
-  json j = json::parse(m);
+  json j;
+  do {  // news about the others can overtake the answer
+    if (!ctl_->recvMsg(m, 15000)) throw std::runtime_error("The server did not answer.");
+    j = json::parse(m);
+  } while (j.value("type", "") == "roster" || j.value("type", "") == "lobbies");
   if (j.value("type", "") != "joined") throw std::runtime_error(j.value("error", "Joining failed."));
   id_ = j["id"];
   session_ = j["session"];
@@ -75,6 +113,8 @@ void NetSession::join(const std::string& name, const json& setup) {
   admin = j["admin"];
   fcName = j["fc"];
   mapId = j["map"];
+  if (j.contains("lobby")) lobby = lobbyFrom(j["lobby"]);
+  colour_ = j.value("colour", 0);
   world = World::load(dataDir_ + "/maps/" + mapId + ".json");
   QuadConfig c = db_.quads.at(setup.value("quad", "freestyle5"));
   buildFromJson(setup, c);
@@ -118,16 +158,36 @@ void NetSession::handleControl(const json& j) {
     lastError = j.value("error", "");
     return;
   }
+  if (t == "lobbies") return readLobbies(j);
   if (t != "roster") return;
+  if (j.contains("lobby")) {
+    LobbyInfo l = lobbyFrom(j["lobby"]);
+    if (l.id != lobby.id || l.map != lobby.map) snaps_.clear();
+    lobby = l;
+  }
   if (j["map"] != mapId) {
     mapId = j["map"];
     world = World::load(dataDir_ + "/maps/" + mapId + ".json");
   }
-  meta_.clear();
+  std::map<int, Meta> was;
+  was.swap(meta_);
   for (auto& p : j["players"]) {
     int id = p["id"];
-    meta_[id] = {p["name"], p["quad"]};
-    if (id == id_) {
+    Meta& m = meta_[id];
+    const std::string build = p.dump();
+    if (auto it = was.find(id); it != was.end() && it->second.build == build)
+      m = std::move(it->second);
+    else {
+      m.name = p["name"], m.colour = p.value("colour", 0), m.build = build;
+      QuadConfig c = db_.quads.at(p["quad"]);
+      buildFromJson(p, c);
+      // Everybody flies in the colours of the leaderboard, with the frame as they painted it.
+      c.paint[1] = c.paint[3] = kPilotPaint[m.colour % kLobbySize];
+      m.p = buildQuad(db_, c);
+    }
+    if (id == id_) colour_ = m.colour;
+    if (id == id_ && build != ownBuild_) {  // otherwise somebody else came or went
+      ownBuild_ = build;
       fcName = p["fc"];
       QuadConfig c = db_.quads.at(p["quad"]);
       buildFromJson(p, c);
@@ -162,6 +222,7 @@ void NetSession::simTo(uint32_t target) {
 }
 void NetSession::reconcile(const StatePacket& p) {
   lap_ = p.own.lap;
+  best_ = p.own.best, laps_ = p.own.laps;
   auto adopt = [&](Craft& c) {
     QuadState k = c.s;
     c.s = p.own.s;
@@ -352,8 +413,8 @@ std::vector<RemoteQuad> NetSession::remotes() {
     const Snap &a = q[0], &b = q.size() > 1 ? q[1] : q[0];
     RemoteQuad r;
     r.id = id;
-    r.name = meta_[id].name;
-    r.preset = meta_[id].preset;
+    const Meta& m = meta_[id];
+    r.name = m.name, r.colour = m.colour, r.p = &m.p;
     double f = b.tick > a.tick ? clampv((t - a.tick) / (b.tick - a.tick), 0.0, 1.0) : 0, h = (b.tick - a.tick) * 1e-3;
     double f2 = f * f, f3 = f2 * f;
     r.pos = a.s.pos * (2 * f3 - 3 * f2 + 1) + a.s.vel * (h * (f3 - 2 * f2 + f)) + b.s.pos * (3 * f2 - 2 * f3) +

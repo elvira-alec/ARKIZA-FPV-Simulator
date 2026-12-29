@@ -4,6 +4,7 @@
 #include "config.h"
 namespace fpv {
 // Channels in Betaflight order: AETR sticks, then AUX switches and simulator actions.
+// kArm is not used any more: the throttle arms. It keeps the places of the others in saved files.
 enum Channel { kRoll, kPitch, kThrottle, kYaw, kArm, kMode, kReset, kView, kMark, kMenu, kTrack, kChannels };
 extern const char* kChannelName[kChannels];
 struct Binding {
@@ -11,6 +12,8 @@ struct Binding {
   bool invert = false;
   int button = -1;
   int keyPos = 0, keyNeg = 0;
+  std::vector<Binding> also;  // more ways to do the same, one level deep
+  bool empty() const { return axis < 0 && button < 0 && !keyPos && !keyNeg; }
 };
 struct AxisCal {
   float lo = -1, mid = 0, hi = 1;
@@ -64,31 +67,33 @@ struct MouseFly {
   const Rates* rates = nullptr;
 };
 constexpr int kMouseKey = 1000;  // key codes from here on are mouse buttons
-Bindings mouseBindings();        // WASD, space for throttle, E to arm
+Bindings mouseBindings();        // WASD, space for throttle
 class Pilot {
  public:
   RcInput read(const Bindings&, const PadState&, double dt, const MouseFly& = {});
   bool reset = false, viewPressed = false, markPressed = false, menuPressed = false,
        trackPressed = false;          // true for one read per press
   bool camKeys = false;               // up and down arrows tilt the camera, so they do not fly
-  bool keepArm = false;               // a reset leaves the arm switch alone
   void setMode(int m) { mode_ = m; }  // 0 acro, 1 angle, 2 horizon
-  // A radio whose channel has no switch in its mixer sends the middle for ever.
-  bool armSwitch() const { return live_[0]; }
-  int learned = -1;  // for one read: the axis (or 100 + button) that the pilot flipped while no switch arms the quad
-  void disarm() {
-    arm_ = false;
-    thr_ = mouseThr_ = turn_ = 0;
-  }
+  // There is no arm switch. With the throttle all the way down a short countdown runs, then the quad is armed until it
+  // breaks or is reset. The caller tells every frame how the flight controller sees it.
+  bool fcArmed = false, broken = false;
+  bool skipCount = false;                                     // a reset puts the quad back in the air at once
+  static constexpr float kCount = 0.6f, kReady = 3 * kCount;  // seconds for one number, and for all three
+  void restart(bool now = false);
+  int count() const { return on_ || t_ <= 0 ? 0 : 3 - std::min(2, int(t_ / kCount)); }  // 3, 2, 1, or 0
+  bool on() const { return on_; }
+  bool goes() const { return on_ && t_ < kReady + 0.7f; }  // just started
 
  private:
-  bool arm_ = false, live_[2] = {}, byStick_ = false;
-  float stickT_ = 0, armT_ = 0, wait_ = 0;
-  std::vector<float> was_;
-  std::vector<unsigned char> wasB_;  // the arm and mode axes have shown a switch position
+  void launch(bool low, double dt);
+  bool on_ = false, force_ = false, live_ = false;  // live_: the mode channel has shown a switch position
+  float t_ = 0, off_ = 0;
+  float rest_[4] = {}, lo_[4] = {}, hi_[4] = {}, sum_[4] = {};  // where the sticks are when nobody touches them
+  int n_ = 0;
   int mode_ = 0;
   float thr_ = 0, mouseThr_ = 0, turn_ = 0;
-  bool pArm_ = false, pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false;
+  bool pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false;
   float key_[4] = {};
 };
 std::string describe(const Binding&, bool stick, bool pad);

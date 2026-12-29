@@ -4,7 +4,7 @@
 namespace fpv {
 struct OsdData {
   float volts, amps, mah, throttle, roll, pitch, alt, speed, rtt, loss, lq, lapMs, bestMs, flightMs;
-  int cells, armed, armSwitch, edge, crashed, mode, lap, gate, gates;
+  int cells, armed, armSwitch, waiting, edge, crashed, mode, lap, gate, gates;
   // Zero means default everywhere below, so older callers need not care.
   float propLoss[4], armLoss[4], hullLoss, fovY, warnCell, stick[4];  // losses 0..1; stick roll, pitch, throttle, yaw
   float noiseT, textSize, area;                                       // text size 0.7 and area 1 when zero

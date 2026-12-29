@@ -18,6 +18,7 @@ jobs:
           build/pkg-linux/test_net
           build/pkg-linux/test_input
           tests/net_test.sh build/pkg-linux "$PWD/build/sitl-x86_64/betaflight_sitl"
+          tests/lobby_test.sh build/pkg-linux
   board:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

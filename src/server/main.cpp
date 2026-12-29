@@ -60,8 +60,18 @@ struct Peer {
   Addr a;
   bool set = false;
 };
+// Pilots on one map. The first one belongs to the server and always exists, the others end with their last pilot.
+struct Lobby {
+  int id = 0, owner = 0;  // owner: the player who may change its map, 0 = only an admin
+  std::string name, map;
+  std::shared_ptr<const World> world;
+};
 struct Player {
   int id = 0;
+  std::shared_ptr<Lobby> lobby;
+  uint32_t best = 0;
+  uint16_t laps = 0;
+  uint64_t lobbyUs = 0;
   std::string name, ip, tokenName;
   bool admin = false, host = false;
   uint32_t session = 0;
@@ -101,8 +111,9 @@ using PlayerPtr = std::shared_ptr<Player>;
 struct Server {
   ServerConfig cfg;
   Database db;
-  World world;
-  std::string mapId;
+  std::mutex worldMu;
+  std::map<std::string, std::shared_ptr<const World>> worlds;  // read once, shared by all lobbies
+  std::map<int, std::shared_ptr<Lobby>> lobbies;
   TokenStore tokens;
   std::unique_ptr<TlsServer> tls;
   SimOptions opt;
@@ -129,15 +140,129 @@ struct Server {
     db.load(cfg.dataDir);
     dhash = dataHash(cfg.dataDir);
     opt.rules = cfg.rules;
-    setMap(cfg.map);
+    auto l = std::make_shared<Lobby>();
+    l->id = 1, l->name = "Main lobby", l->map = cfg.map, l->world = worldOf(cfg.map);
+    lobbies[1] = l;
   }
-  void setMap(const std::string& m) {
-    if (m.empty() || m.find_first_of("/.\\") != std::string::npos) throw std::runtime_error("bad map name");
-    World w = World::load(cfg.dataDir + "/maps/" + m + ".json");
-    std::lock_guard<std::mutex> l(mu);
-    std::swap(world, w);
-    mapId = m;
-    for (auto& [s, p] : players) respawn(*p);
+  std::shared_ptr<const World> worldOf(const std::string& m) {
+    if (m.empty() || m.size() > 32 || m.find_first_of("/.\\") != std::string::npos) throw std::runtime_error("bad map name");
+    std::lock_guard<std::mutex> l(worldMu);
+    auto& w = worlds[m];
+    if (!w) try {
+        w = std::make_shared<const World>(World::load(cfg.dataDir + "/maps/" + m + ".json"));
+      } catch (std::exception&) {
+        worlds.erase(m);
+        throw std::runtime_error("There is no map called '" + clean(m, 32) + "'.");
+      }
+    return w;
+  }
+  // ---- lobbies; these want mu to be held ----
+  int countIn(const Lobby& l) const {
+    int n = 0;
+    for (auto& [s, p] : players) n += p->lobby.get() == &l;
+    return n;
+  }
+  std::shared_ptr<Lobby> newLobby(std::string name, const std::string& map, std::shared_ptr<const World> w, int owner) {
+    if ((int)lobbies.size() >= cfg.maxLobbies) throw std::runtime_error("There are too many lobbies. Join one of them.");
+    int id = 1;
+    while (lobbies.count(id)) id++;
+    auto l = std::make_shared<Lobby>();
+    l->id = id, l->owner = owner, l->map = map, l->world = w;
+    l->name = name.empty() ? "Lobby " + std::to_string(id) : name;
+    lobbies[id] = l;
+    logf("lobby %d open name=\"%s\" map=%s", id, l->name.c_str(), map.c_str());
+    return l;
+  }
+  // The lobby that q asks for: "create" {name, map}, "lobby" id, or nothing: the fullest one with a free place, so that
+  // people meet, and a new one when all are full.
+  std::shared_ptr<Lobby> choose(const Player& p, const json& q, const std::string& map, std::shared_ptr<const World> w) {
+    if (q.contains("create")) {
+      const std::string n = q["create"].value("name", "");
+      return newLobby(n.empty() ? p.name + "'s lobby" : clean(n, 24), map, w, p.id);
+    }
+    if (int id = q.value("lobby", 0)) {
+      auto it = lobbies.find(id);
+      if (it == lobbies.end()) throw std::runtime_error("That lobby has closed.");
+      if (it->second != p.lobby && countIn(*it->second) >= cfg.lobbySize) throw std::runtime_error("That lobby is full.");
+      return it->second;
+    }
+    std::shared_ptr<Lobby> best;
+    int most = -1;
+    for (auto& [id, l] : lobbies)
+      if (int n = countIn(*l); n < cfg.lobbySize && n > most) most = n, best = l;
+    return best ? best : newLobby("", map, w, 0);
+  }
+  void enter(Player& p, std::shared_ptr<Lobby> l) {
+    p.lobby = l;
+    p.lobbyUs = nowUs();
+    std::set<int> used;
+    for (auto& [s, o] : players)
+      if (o.get() != &p && o->lobby == l) used.insert(o->slot);
+    p.slot = 0;
+    while (used.count(p.slot)) p.slot++;
+    p.best = 0, p.laps = 0;
+    respawn(p);
+  }
+  void tidy(std::shared_ptr<Lobby> l) {  // somebody left l
+    if (!l || l->id == 1) return;
+    const Player* next = nullptr;
+    bool here = false;
+    for (auto& [s, o] : players)
+      if (o->lobby == l) {
+        here |= o->id == l->owner;
+        if (!next || o->lobbyUs < next->lobbyUs) next = o.get();
+      }
+    if (!next) {
+      logf("lobby %d closed", l->id);
+      lobbies.erase(l->id);
+    } else if (l->owner && !here)
+      l->owner = next->id;  // whoever is there longest takes over
+  }
+  json lobbyJson(const Lobby& l) const {
+    return {{"id", l.id}, {"name", l.name}, {"map", l.map}, {"players", countIn(l)}, {"max", cfg.lobbySize}, {"owner", l.owner}};
+  }
+  json lobbyList() {
+    std::lock_guard<std::mutex> g(mu);
+    json a = json::array();
+    for (auto& [id, l] : lobbies) a.push_back(lobbyJson(*l));
+    return {{"type", "lobbies"},
+            {"lobbies", a},
+            {"players", players.size()},
+            {"max", cfg.maxPlayers},
+            {"more", (int)lobbies.size() < cfg.maxLobbies}};
+  }
+  void moveTo(PlayerPtr p, const json& q) {
+    const std::string map = q.contains("create") ? q["create"].value("map", cfg.map) : cfg.map;
+    auto w = worldOf(map);
+    std::shared_ptr<Lobby> from, to;
+    {
+      std::lock_guard<std::mutex> l(mu);
+      if (nowUs() - p->lobbyUs < 1000000) throw std::runtime_error("Please wait a moment before changing the lobby again.");
+      from = p->lobby;
+      to = choose(*p, q, map, w);
+      if (to == from) return;
+      enter(*p, to);
+      tidy(from);
+    }
+    logf("lobby id=%d from=%d to=%d", p->id, from->id, to->id);
+    broadcastRoster(from);
+    broadcastRoster(to);
+  }
+  void setMap(Player& p, const std::string& m) {
+    auto w = worldOf(m);
+    std::shared_ptr<Lobby> b;
+    {
+      std::lock_guard<std::mutex> l(mu);
+      b = p.lobby;
+      if (!p.admin && b->owner != p.id) throw std::runtime_error("Only the pilot who opened this lobby can change its map.");
+      b->map = m, b->world = w;
+      for (auto& [s, o] : players)
+        if (o->lobby == b) {
+          o->best = 0, o->laps = 0;
+          respawn(*o);
+        }
+    }
+    broadcastRoster(b);
   }
   void respawn(Player& p) {
     double used = 0;
@@ -149,7 +274,7 @@ struct Server {
     p.craft = Craft{};
     p.craft.seed = sd;
     p.craft.fc.rates = r;
-    resetQuad(p.craft.s, p.params, world, p.slot);
+    resetQuad(p.craft.s, p.params, *p.lobby->world, p.slot);
     p.epoch++;
     p.flightTicks = 0;
     p.lap = {};
@@ -243,13 +368,14 @@ struct Server {
   }
   void stepAll() {
     tick++;
-    FcIn in[33];
-    Player* ps[33];
-    FcOut out[33];
-    bool sent[33];
+    static std::vector<FcIn> in;  // only the simulation thread comes here
+    static std::vector<Player*> ps;
+    static std::vector<FcOut> out;
+    static std::vector<char> sent;
+    if (in.size() < players.size())
+      in.resize(players.size()), ps.resize(in.size()), out.resize(in.size()), sent.resize(in.size());
     int n = 0;
     for (auto& [s, p] : players) {
-      if (n >= 33) break;
       ps[n] = p.get();
       RcInput rc = inputFor(*p);
       in[n] = p->craft.sense(p->params, rc, tick / kBlock, opt, tick);
@@ -274,9 +400,15 @@ struct Server {
     for (int i = 0; i < n; i++) {
       Player& p = *ps[i];
       V3 a = p.craft.s.pos;
-      p.craft.apply(p.params, world, out[i], opt, tick);
+      const World& w = *p.lobby->world;
+      p.craft.apply(p.params, w, out[i], opt, tick);
       if (p.craft.out.armed) p.flightTicks++;
-      if (!p.craft.s.crashed) updateLap(world, p.lap, a, p.craft.s.pos, tick);
+      const int laps = p.lap.laps;
+      if (!p.craft.s.crashed) updateLap(w, p.lap, a, p.craft.s.pos, tick);
+      if (p.lap.laps > laps) {
+        p.laps++;
+        if (!p.best || p.lap.last < p.best) p.best = (uint32_t)p.lap.last;
+      }
     }
   }
   void sitlDied(Player& p) {
@@ -356,10 +488,11 @@ struct Server {
       if (s.arm[i] <= 0) o.flags |= 16 << i;
       o.blades |= std::min(3, bladesLost(s.prop[i], p.params.blades)) << (2 * i);
     }
+    o.best = p.best, o.laps = p.laps;
     return o;
   }
   void txLoop() {
-    uint32_t seen = 0;
+    uint32_t seen = 0, round = 0;
     struct Out {
       PlayerPtr p;
       StatePacket s;
@@ -375,8 +508,9 @@ struct Server {
       {
         std::lock_guard<std::mutex> l(mu);
         uint64_t now = nowUs();
-        std::vector<OtherState> all;
-        for (auto& [s, p] : players) all.push_back(other(*p));
+        round++;
+        std::map<const Lobby*, std::vector<OtherState>> all;
+        for (auto& [s, p] : players) all[p->lobby.get()].push_back(other(*p));
         for (auto& [s, p] : players) {
           if (!p->peer.set || p->host) continue;
           StatePacket k;
@@ -392,8 +526,13 @@ struct Server {
           for (int i = 0; i < 2; i++) k.own.attErr[i] = p->craft.out.attErr[i];
           k.own.epoch = p->epoch;
           k.own.lap = p->lap;
-          for (auto& t : all)
-            if (t.id != p->id) k.others.push_back(t);
+          k.own.best = p->best, k.own.laps = p->laps;
+          // In a full lobby each of the others comes in every second or fourth packet, or a server with several would need more
+          // than the upload of a home connection. The clients draw the way between two reports.
+          auto& v = all[p->lobby.get()];
+          const unsigned part = v.size() <= 7 ? 1 : v.size() <= 12 ? 2 : 4;
+          for (size_t i = 0; i < v.size(); i++)
+            if (v[i].id != p->id && (i + round) % part == 0) k.others.push_back(v[i]);
           o.push_back({p, k, p->peer});
         }
       }
@@ -464,36 +603,49 @@ struct Server {
     QuadParams np = buildQuad(db, c);
     Rates r = q.contains("rates") ? ratesFromJson(q["rates"]) : p.rates;
     std::unique_ptr<SitlFc> f;
-    if (cfg.fc == "sitl") f = std::make_unique<SitlFc>(cfg.sitlPath, cfg.dataDir + "/betaflight_base.cli", c.cli, r);
+    bool real = cfg.fc == "sitl";
+    if (real) {  // every one is a process of its own, so only the first pilots get one; the built-in one flies the same
+      std::lock_guard<std::mutex> l(mu);
+      int n = 0;
+      for (auto& [s, o] : players) n += o->sitl && o.get() != &p;
+      real = n < cfg.sitlPlayers;
+    }
+    if (real) f = std::make_unique<SitlFc>(cfg.sitlPath, cfg.dataDir + "/betaflight_base.cli", c.cli, r);
     std::lock_guard<std::mutex> l(mu);
     p.cfg = c;
     p.params = np;
     p.rates = r;
     p.sitl.swap(f);
     p.sitlFailed = false;
-    respawn(p);
+    if (p.lobby) respawn(p);
   }
   uint64_t idleUs(Player& p) {
     std::lock_guard<std::mutex> l(mu);
     return nowUs() - p.lastRxUs;
   }
-  json roster() {
+  json roster(const Lobby& l) {
     json a = json::array();
     for (auto& [s, p] : players) {
+      if (p->lobby.get() != &l) continue;
       json e = buildToJson(p->cfg);
-      e.update({{"id", p->id}, {"name", p->name}, {"rates", ratesToJson(p->rates)}, {"fc", p->sitl ? "betaflight" : "builtin"}});
+      e.update({{"id", p->id},
+                {"name", p->name},
+                {"colour", p->slot},
+                {"rates", ratesToJson(p->rates)},
+                {"fc", p->sitl ? "betaflight" : "builtin"}});
       a.push_back(e);
     }
-    return {{"type", "roster"}, {"map", mapId}, {"players", a}};
+    return {{"type", "roster"}, {"map", l.map}, {"lobby", lobbyJson(l)}, {"players", a}};
   }
-  void broadcastRoster() {
+  void broadcastRoster(std::shared_ptr<Lobby> b) {
+    if (!b) return;
     std::string m;
     std::vector<std::shared_ptr<TlsStream>> v;
     {
       std::lock_guard<std::mutex> l(mu);
-      m = roster().dump();
+      m = roster(*b).dump();
       for (auto& [s, p] : players)
-        if (!p->host) v.push_back(p->ctl);
+        if (!p->host && p->lobby == b) v.push_back(p->ctl);
     }
     for (auto& c : v) c->sendMsg(m);
   }
@@ -506,15 +658,8 @@ struct Server {
     p->ctl = t;
     p->host = host;
     p->name = clean(q.value("name", tn), 20);
-    {
-      std::lock_guard<std::mutex> l(mu);
-      if ((int)players.size() >= cfg.maxPlayers) throw std::runtime_error("The server is full.");
-      p->id = nextId++;
-      if (nextId > 250) nextId = 1;
-      std::set<int> used;
-      for (auto& [s, o] : players) used.insert(o->slot);
-      while (used.count(p->slot)) p->slot++;
-    }
+    const std::string map = q.contains("create") ? q["create"].value("map", cfg.map) : cfg.map;
+    auto w = worldOf(map);
     randomBytes(&p->session, 4);
     p->tx.key.resize(32);
     p->rx.key.resize(32);
@@ -526,19 +671,28 @@ struct Server {
     {
       std::lock_guard<std::mutex> l(mu);
       if (players.count(p->session) || (int)players.size() >= cfg.maxPlayers) throw std::runtime_error("The server is full.");
+      for (bool taken = true; taken;) {
+        p->id = nextId++;
+        if (nextId > 250) nextId = 1;
+        taken = false;
+        for (auto& [s, o] : players) taken |= o->id == p->id;
+      }
+      auto l2 = choose(*p, q, map, w);  // may refuse
       players[p->session] = p;
+      enter(*p, l2);
     }
-    logf("join id=%d name=\"%s\" token=%s ip=%s quad=%s mode=%s", p->id, p->name.c_str(), tn.c_str(), ip.c_str(),
-         p->cfg.preset.c_str(), host ? "host_render" : "client_render");
+    logf("join id=%d name=\"%s\" token=%s ip=%s quad=%s lobby=%d mode=%s", p->id, p->name.c_str(), tn.c_str(), ip.c_str(),
+         p->cfg.preset.c_str(), p->lobby->id, host ? "host_render" : "client_render");
     return p;
   }
   void leave(PlayerPtr p) {
     {
       std::lock_guard<std::mutex> l(mu);
       players.erase(p->session);
+      tidy(p->lobby);
     }
     logf("leave id=%d name=\"%s\"", p->id, p->name.c_str());
-    broadcastRoster();
+    broadcastRoster(p->lobby);
   }
   bool login(const std::string& ip, const std::string& token, std::string& name, bool& admin) {
     bool ok = tokens.check(token, name, admin);
@@ -582,6 +736,7 @@ struct Server {
     info["ok"] = true;
     t->sendMsg(info.dump());
     PlayerPtr p;
+    uint64_t heard = nowUs();
     while (!g_stop) {  // one loop handles probing, joining and later changes
       if (!t->recvMsg(m, 500, 16384)) {
         if (!t->alive()) break;
@@ -589,8 +744,10 @@ struct Server {
           logf("timeout id=%d", p->id);
           break;
         }
+        if (!p && nowUs() - heard > 60000000) break;  // logged in, but not even looking at the lobbies
         continue;
       }
+      heard = nowUs();
       try {
         q = json::parse(m);
         std::string ty = q.value("type", "");
@@ -600,6 +757,10 @@ struct Server {
           uint32_t k = htonl((uint32_t)blob.size());
           std::string o((char*)&k, 4);
           t->writeAll((o + blob).data(), 4 + blob.size());
+        } else if (ty == "lobbies") {
+          t->sendMsg(lobbyList().dump());
+        } else if (ty == "lobby" && p) {
+          moveTo(p, q);
         } else if (ty == "join" && !p) {
           if (!cfg.clientRender) throw std::runtime_error("This server only offers host rendering.");
           if (q.value("data_hash", "") != dhash)
@@ -616,23 +777,23 @@ struct Server {
                     {"state_hz", cfg.stateHz},
                     {"radio_latency_ms", cfg.radioLatencyMs},
                     {"rules", rulesToJson(cfg.rules)},
-                    {"map", mapId},
+                    {"map", p->lobby->map},
+                    {"colour", p->slot},
+                    {"lobby", lobbyJson(*p->lobby)},
                     {"fc", p->sitl ? "betaflight" : "builtin"},
                     {"admin", admin}};
           l.unlock();
           t->sendMsg(o.dump());
-          broadcastRoster();
+          broadcastRoster(p->lobby);
         } else if (ty == "setup" && p) {
           {
             std::lock_guard<std::mutex> l(mu);
             if (p->craft.out.armed) throw std::runtime_error("Disarm before changing the quad or rates.");
           }
           applySetup(*p, q);
-          broadcastRoster();
+          broadcastRoster(p->lobby);
         } else if (ty == "map" && p) {
-          if (!p->admin) throw std::runtime_error("Only an admin token can change the map.");
-          setMap(q.value("map", ""));
-          broadcastRoster();
+          setMap(*p, q.value("map", ""));
         } else if (ty == "bye")
           break;
       } catch (std::exception& e) { t->sendMsg(json{{"type", "error"}, {"error", clean(e.what(), 300)}}.dump()); }
@@ -751,7 +912,7 @@ struct Server {
       fail(e.what());
       return;
     }
-    broadcastRoster();
+    broadcastRoster(p->lobby);
     try {
       hostSession(*t, *p);
     } catch (std::exception& e) {
@@ -855,7 +1016,7 @@ struct Server {
     f.magic = kWorkerMagic;
     f.inputId = me.appliedInputId;
     f.tick = tick;
-    snprintf(f.map, sizeof f.map, "%s", mapId.c_str());
+    snprintf(f.map, sizeof f.map, "%s", me.lobby->map.c_str());
     int n = 0;
     auto add = [&](Player& p) {
       auto& q = f.quads[n++];
@@ -875,10 +1036,11 @@ struct Server {
     };
     add(me);
     for (auto& [s, p] : players)
-      if (p.get() != &me && n < kWorkerQuads) add(*p);
+      if (p.get() != &me && p->lobby == me.lobby && n < kWorkerQuads) add(*p);
     f.count = n;
     auto& s = me.craft.s;
     auto& o = f.osd;
+    const World& world = *me.lobby->world;
     o.volts = (float)s.vbat;
     o.cells = me.params.cells;
     o.amps = (float)s.amps;

@@ -111,3 +111,9 @@ It prints round trip, jitter, loss, input margin and corrections. Run it once by
 | Maximum rates of all five rates types against SITL, 15 points | all within 2°/s |
 
 Flight numbers for all three quads are in [tuning.md](tuning.md).
+
+## Full lobbies
+
+Measured on the build machine, not on the Pi: 10 players take 0.9 % of the time budget with the built-in controller and
+19 % with one Betaflight process each. The server therefore gives the first `sitl_players` (4) pilots Betaflight and the
+others the built-in controller. Ten pilots in one lobby receive about 640 kbit/s each.

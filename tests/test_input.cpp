@@ -11,12 +11,21 @@ static int n = 0, bad = 0;
     if (!(x)) bad++, printf("FAIL line %d %s\\n", __LINE__, #x); \
   } while (0)
 static bool isNear(float a, float b) { return std::fabs(a - b) < 0.002f; }
+// The sticks as they are for some seconds, with a flight controller that does as it is told.
+static bool start(Pilot& pl, const Bindings& b, const PadState& p, double s) {
+  bool arm = false;
+  for (double t = 0; t < s; t += .01) arm = pl.read(b, p, .01).arm, pl.fcArmed = arm;
+  return arm;
+}
 int main() {
   // channels: roll .5, pitch -.25, throttle 75%, yaw -1, arm on, mode low
   const float ch[8] = {0.5f, -0.25f, 0.5f, -1, 1, -1, 0, 0};
   auto fly = [&](PadState p, const char* what) {
     Bindings b = defaultBindings(kindOf(p));
     Pilot pl;
+    p.axes[b.ch[kThrottle].axis] = -1;
+    CHECK(!start(pl, b, p, 1.7) && start(pl, b, p, .2));
+    p.axes[b.ch[kThrottle].axis] = ch[2];
     RcInput r = pl.read(b, p, 0.004);
     printf("%s: roll %.2f pitch %.2f throttle %.2f yaw %.2f arm %d mode %d\n", what, r.roll, r.pitch, r.throttle, r.yaw, r.arm,
            r.mode);
@@ -34,54 +43,79 @@ int main() {
   fly(usb, "RadioMaster Pocket, USB");
   usb.mapped = true;  // even if a controller database claims it is a gamepad
   fly(usb, "same, listed as gamepad");
-  {  // a new EdgeTX model has only the four sticks: CH5 and CH6 stay in the middle
+  {  // the throttle arms: down, three numbers, off you go
     PadState four = usb;
-    four.axes[4] = four.axes[5] = 0;
-    Pilot pl;
-    Bindings b = defaultBindings(kindOf(four));
-    RcInput r = pl.read(b, four, .004);
-    CHECK(!r.arm && r.mode == 0 && !pl.armSwitch());
-    four.axes[4] = 1;
-    CHECK(pl.read(b, four, .004).arm && pl.armSwitch());
-    four.axes[4] = 0;  // from now on it is a switch, the middle is off
-    CHECK(!pl.read(b, four, .004).arm);
-  }
-  {  // arming without an arm channel: by the sticks, or by the first free switch that is flipped
-    PadState four = usb;
-    four.axes = {0, 0, -1, 0, 0, 0, -1, 0};
+    four.axes = {0, 0, -.2f, 0, 0, 0, -1, 0};
     Pilot pl;
     Bindings b = defaultBindings(PadKind::Radio);
-    auto run = [&](double s) {
-      RcInput r;
-      for (double t = 0; t < s; t += .01) r = pl.read(b, four, .01);
-      return r.arm;
-    };
-    CHECK(!run(1.5) && pl.learned < 0);
-    four.axes[3] = 1;
-    CHECK(!run(.3) && run(.4));
-    four.axes[3] = 0;
-    CHECK(run(2));
-    four.axes[3] = -1, four.axes[2] = 0;
-    CHECK(run(3));  // not with throttle up
+    CHECK(b.ch[kArm].empty());
+    CHECK(!start(pl, b, four, 5) && pl.count() == 0);  // not with throttle up
     four.axes[2] = -1;
-    CHECK(run(.8) && !run(.4));
-    four.axes[3] = 0, run(1.5);
-    four.axes[6] = 1;
-    pl.read(b, four, .01);
-    CHECK(pl.learned == 6);
-    four.axes[6] = -1, run(.1);
-    four.buttons[3] = 1;
-    pl.read(b, four, .01);
-    CHECK(pl.learned == 103);
-    b.ch[kArm].axis = -1, b.ch[kArm].button = 3;
-    four.buttons[3] = 0, run(.1);
-    pl.disarm();
-    four.buttons[3] = 1;
-    CHECK(run(1));
+    CHECK(!start(pl, b, four, .3) && pl.count() == 3);
+    CHECK(!start(pl, b, four, .6) && pl.count() == 2);
+    CHECK(!start(pl, b, four, .6) && pl.count() == 1);
+    four.axes[2] = 0;
+    CHECK(!start(pl, b, four, .1) && pl.count() == 0);  // too early: from the beginning
+    four.axes[2] = -1;
+    CHECK(!start(pl, b, four, 1.7) && start(pl, b, four, .2));
+    four.axes[2] = 1;
+    CHECK(start(pl, b, four, 5) && pl.read(b, four, .01).throttle == 1);
+    pl.broken = true;
+    CHECK(!start(pl, b, four, 1));
+    pl.broken = false, four.axes[2] = -1;
+    CHECK(start(pl, b, four, 2));
+    b.ch[kReset].button = 3, four.buttons[3] = 1;  // a reset counts again, or not
+    CHECK(!start(pl, b, four, 1));
     four.buttons[3] = 0;
-    CHECK(!run(.1));  // a switch that is put back
-    four.buttons[3] = 1, run(.2), four.buttons[3] = 0;
-    CHECK(run(1));  // a sprung one
+    CHECK(start(pl, b, four, 1));
+    pl.skipCount = true, four.axes[2] = 0, four.buttons[3] = 1;
+    CHECK(!pl.read(b, four, .01).arm && start(pl, b, four, .3));
+    // A flight controller that missed the command gets it again.
+    pl.fcArmed = false;
+    bool off = false;
+    for (int i = 0; i < 100; i++) {
+      RcInput r = pl.read(b, four, .01);
+      off |= !r.arm;
+      CHECK(r.throttle == 0);
+    }
+    CHECK(off);
+  }
+  {  // sticks that do not rest in the middle must not turn the quad
+    PadState p = usb;
+    p.axes = {.02f, -.03f, -1, -.05f, 0, 0, 0, 0};
+    Pilot pl;
+    Bindings b = defaultBindings(PadKind::Radio);
+    CHECK(start(pl, b, p, 2));
+    RcInput r = pl.read(b, p, .01);
+    CHECK(isNear(r.roll, 0) && isNear(r.pitch, 0) && isNear(r.yaw, 0));
+    p.axes[3] = -1;
+    CHECK(pl.read(b, p, .01).yaw == -1);
+    p.axes[3] = 1;
+    CHECK(pl.read(b, p, .01).yaw == 1);
+    Pilot q;  // a stick that is held on purpose is not a rest position
+    p.axes[3] = .5f;
+    start(q, b, p, 2);
+    CHECK(isNear(q.read(b, p, .01).yaw, .5f));
+  }
+  {  // several inputs for one thing
+    PadState p = usb;
+    p.axes[2] = -1;
+    Bindings b = defaultBindings(PadKind::Radio);
+    b.ch[kReset] = {}, b.ch[kReset].button = 1;
+    Binding k;
+    k.axis = 6;
+    b.ch[kReset].also.push_back(k);
+    b = bindingsFromJson(bindingsToJson(b), Bindings{});
+    CHECK(b.ch[kReset].also.size() == 1 && describe(b.ch[kReset], false, true) == "BUTTON 1, AXIS 6");
+    Pilot pl;
+    pl.read(b, p, .01);
+    CHECK(!pl.reset);
+    p.buttons[1] = 1, pl.read(b, p, .01);
+    CHECK(pl.reset);
+    p.buttons[1] = 0, pl.read(b, p, .01);
+    CHECK(!pl.reset);
+    p.axes[6] = 1, pl.read(b, p, .01);
+    CHECK(pl.reset);
   }
   {  // which of several devices flies
     PadState odd = usb, pad = usb, mouse = usb;
@@ -101,7 +135,7 @@ int main() {
   for (int i : {0, 1, 4, 5, 2, 3, 6, 7}) ble.axes.push_back(ch[i]);
   ble.buttons.assign(8, 0);
   fly(ble, "ExpressLRS, Bluetooth");
-  {  // three-position mode switch, arm switch follows its position
+  {  // three-position mode switch
     Pilot pl;
     Bindings b = defaultBindings(kindOf(usb));
     int want[3] = {0, 2, 1}, i = 0;
@@ -109,8 +143,6 @@ int main() {
       usb.axes[5] = v;
       CHECK(pl.read(b, usb, .004).mode == want[i++]);
     }
-    usb.axes[4] = -1;
-    CHECK(!pl.read(b, usb, .004).arm);
     usb.axes[2] = -1;
     CHECK(pl.read(b, usb, .004).throttle == 0);
   }
@@ -123,9 +155,6 @@ int main() {
   Bindings b = defaultBindings(kindOf(gp));
   RcInput r = pl.read(b, gp, .004);
   CHECK(r.roll == 1 && r.pitch == 1 && r.throttle == 0 && !r.arm);
-  gp.buttons[0] = 1;
-  CHECK(pl.read(b, gp, .004).arm);
-  CHECK(pl.read(b, gp, .004).arm);  // held, not toggled again
   Bindings c = bindingsFromJson(bindingsToJson(b), Bindings{});
   CHECK(c.ch[kPitch].invert && c.ch[kThrottle].axis == 1 && c.throttleFromCentre);
   {  // calibration of a worn radio: short travel, off centre, jitter
@@ -163,6 +192,9 @@ int main() {
       p.axes[0] = r;
       p.axes[2] = t;
       Pilot z;
+      PadState low = p;
+      low.axes[0] = .06f, low.axes[2] = -.8f;
+      start(z, q, low, 2);
       return z.read(q, p, .004);
     };
     CHECK(at(.06f, -.8f).roll == 0 && at(.06f, -.8f).throttle == 0);
@@ -173,7 +205,7 @@ int main() {
     for (Rates rt : {betaflightDefaultRates(), Rates{}}) {
       Pilot pl;
       Bindings b = mouseBindings();
-      CHECK(b.ch[kThrottle].keyPos == KEY_SPACE && b.ch[kArm].keyPos == KEY_E && b.ch[kPitch].keyPos == KEY_W &&
+      CHECK(b.ch[kThrottle].keyPos == KEY_SPACE && b.ch[kArm].empty() && b.ch[kPitch].keyPos == KEY_W &&
             b.ch[kRoll].keyPos == KEY_D);
       MouseFly m;
       m.on = true, m.rates = &rt, m.dx = 300, m.degrees = 0.1f;
@@ -181,7 +213,7 @@ int main() {
       for (int i = 0; i < 800; i++) {
         RcInput r = pl.read(b, {}, 0.002, m);
         turned += betaflightRate(rt, 2, r.yaw) * 0.002;
-        CHECK(r.throttle == 0);  // not armed
+        CHECK(r.throttle == 0);  // nobody presses the key
         m.dx = 0;
       }
       printf("mouse: 30 deg asked, %.1f deg turned\n", turned);
@@ -192,10 +224,12 @@ int main() {
         t.on = true, t.sink = sink, t.hover = 0.2f, t.rates = &rt;
         PadState arm;
         arm.present = true;
-        arm.buttons = {1, 1};
+        arm.buttons = {1, 0};
         Bindings c = b;
-        c.ch[kArm].button = 0, c.ch[kThrottle].button = 1;
+        c.ch[kThrottle].button = 1;
         RcInput r;
+        for (int i = 0; i < 400; i++) r = q.read(c, arm, 0.005, t), q.fcArmed = r.arm;
+        arm.buttons[1] = 1;
         for (int i = 0; i < 100; i++) r = q.read(c, arm, 0.005, t);
         CHECK(r.arm && r.throttle > 0.4f);
         arm.buttons[1] = 0;

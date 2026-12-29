@@ -14,7 +14,7 @@ struct GLFWgamepadstate {
 int glfwGetGamepadState(int, GLFWgamepadstate*);
 }
 namespace fpv {
-const char* kChannelName[kChannels] = {"Roll",       "Pitch",       "Throttle",       "Yaw",        "Arm (AUX1)",  "Mode (AUX2)",
+const char* kChannelName[kChannels] = {"Roll",       "Pitch",       "Throttle",       "Yaw",        "(not used)",  "Flight mode",
                                        "Reset quad", "Change view", "Set checkpoint", "Pause menu", "Track on/off"};
 static std::string lower(std::string s) {
   for (char& c : s) c = (char)tolower((unsigned char)c);
@@ -37,14 +37,14 @@ Bindings defaultBindings(PadKind kind) {
                                   {KEY_UP, KEY_DOWN},
                                   {KEY_W, KEY_S},
                                   {KEY_D, KEY_A},
-                                  {KEY_SPACE, 0},
+                                  {0, 0},
                                   {KEY_M, 0},
                                   {KEY_R, 0},
                                   {KEY_V, 0},
                                   {KEY_C, 0},
                                   {KEY_P, 0},
                                   {KEY_T, 0}};
-  for (int i = 0; i < kChannels; i++) b.ch[i] = {-1, false, -1, keys[i][0], keys[i][1]};
+  for (int i = 0; i < kChannels; i++) b.ch[i] = {-1, false, -1, keys[i][0], keys[i][1], {}};
   auto axes = [&](std::initializer_list<int> a) {  // roll, pitch, throttle, yaw, arm, mode
     int i = 0;
     for (int x : a) b.ch[i++].axis = x;
@@ -67,6 +67,7 @@ Bindings defaultBindings(PadKind kind) {
       b.deadband = 0;
       break;
   }
+  b.ch[kArm] = {};
   return b;
 }
 json bindingsToJson(const Bindings& b) {
@@ -74,8 +75,12 @@ json bindingsToJson(const Bindings& b) {
   for (auto& c : b.cal) j["calibration"].push_back({c.lo, c.mid, c.hi});
   for (int i = 0; i < kChannels; i++) {
     auto& c = b.ch[i];
-    j["channels"].push_back(
-        {{"axis", c.axis}, {"invert", c.invert}, {"button", c.button}, {"key_pos", c.keyPos}, {"key_neg", c.keyNeg}});
+    auto one = [](const Binding& k) {
+      return json{{"axis", k.axis}, {"invert", k.invert}, {"button", k.button}, {"key_pos", k.keyPos}, {"key_neg", k.keyNeg}};
+    };
+    json e = one(c);
+    for (auto& k : c.also) e["also"].push_back(one(k));
+    j["channels"].push_back(e);
   }
   return j;
 }
@@ -92,13 +97,21 @@ Bindings bindingsFromJson(const json& j, Bindings b) {
   if (j.contains("channels"))
     for (size_t i = 0; i < j["channels"].size() && i < kChannels; i++) {
       auto& c = j["channels"][i];
-      auto& o = b.ch[i];
-      o.axis = c.value("axis", -1);
-      o.invert = c.value("invert", false);
-      o.button = c.value("button", -1);
-      o.keyPos = c.value("key_pos", 0);
-      o.keyNeg = c.value("key_neg", 0);
+      auto one = [](const json& k) {
+        Binding o;
+        o.axis = k.value("axis", -1);
+        o.invert = k.value("invert", false);
+        o.button = k.value("button", -1);
+        o.keyPos = k.value("key_pos", 0);
+        o.keyNeg = k.value("key_neg", 0);
+        return o;
+      };
+      b.ch[i] = one(c);
+      if (c.contains("also"))
+        for (auto& k : c["also"])
+          if (b.ch[i].also.size() < 3) b.ch[i].also.push_back(one(k));
     }
+  b.ch[kArm] = {};
   return b;
 }
 int padRank(const PadState& p, const std::string& guid) {
@@ -207,36 +220,88 @@ void Calibrator::finish(Bindings& b) const {
 }
 Bindings mouseBindings() {
   Bindings b = defaultBindings(PadKind::Keyboard);
-  const int k[5][2] = {{KEY_D, KEY_A}, {KEY_W, KEY_S}, {KEY_SPACE, kMouseKey + MOUSE_BUTTON_RIGHT}, {0, 0}, {KEY_E, 0}};
-  for (int i = 0; i < 5; i++) b.ch[i].keyPos = k[i][0], b.ch[i].keyNeg = k[i][1];
+  const int k[4][2] = {{KEY_D, KEY_A}, {KEY_W, KEY_S}, {KEY_SPACE, kMouseKey + MOUSE_BUTTON_RIGHT}, {0, 0}};
+  for (int i = 0; i < 4; i++) b.ch[i].keyPos = k[i][0], b.ch[i].keyNeg = k[i][1];
   return b;
 }
+void Pilot::restart(bool now) {
+  on_ = false;
+  force_ = now;
+  // The flight controller has to see the quad disarmed for a moment, or it does not arm.
+  t_ = now ? kReady - 0.12f : 0;
+  off_ = 0, n_ = 0;
+  thr_ = mouseThr_ = turn_ = 0;
+}
+void Pilot::launch(bool low, double dt) {
+  dt = std::min(dt, 0.08);  // a slow picture must not swallow the countdown
+  if (broken && !force_) {
+    if (on_) restart();
+    return;
+  }
+  if (on_) {
+    t_ += (float)dt;
+    off_ = fcArmed ? 0 : off_ + (float)dt;
+    if (off_ > 0.5f) restart(true);  // it did not take the command: once more
+    return;
+  }
+  if (!low && !force_) {
+    t_ = 0, n_ = 0;
+    return;
+  }
+  t_ += (float)dt;
+  if (t_ >= kReady) on_ = true, force_ = false, off_ = 0;
+}
 RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const MouseFly& mouse) {
-  auto axis = [&](int c, float& v) {
-    auto& k = b.ch[c];
+  auto value = [&](const Binding& k, float& v) {
     if (k.axis < 0 || k.axis >= (int)p.axes.size()) return false;
     v = clampv(p.axes[k.axis], -1.f, 1.f);
     if (k.axis < (int)b.cal.size()) v = b.cal[k.axis].apply(v);
     if (k.invert) v = -v;
     return true;
   };
+  auto each = [&](int c, auto f) {
+    f(b.ch[c]);
+    for (auto& k : b.ch[c].also) f(k);
+  };
+  auto axis = [&](int c, float& v) {  // of several sticks the one that is moved most counts
+    bool any = false;
+    float x = 0;
+    each(c, [&](const Binding& k) {
+      if (value(k, x) && (!any || (c == kThrottle ? x > v : std::fabs(x) > std::fabs(v)))) v = x, any = true;
+    });
+    return any;
+  };
   auto IsDown = [&](int k) {
     return k && !(camKeys && (k == KEY_UP || k == KEY_DOWN)) &&
            (k >= kMouseKey ? IsMouseButtonDown(k - kMouseKey) : IsKeyDown(k));
   };
   auto keys = [&](int c) {
-    auto& k = b.ch[c];
-    return (IsDown(k.keyPos) ? 1.f : 0.f) - (IsDown(k.keyNeg) ? 1.f : 0.f);
+    float v = 0;
+    each(c, [&](const Binding& k) { v += (IsDown(k.keyPos) ? 1.f : 0.f) - (IsDown(k.keyNeg) ? 1.f : 0.f); });
+    return clampv(v, -1.f, 1.f);
   };
   auto down = [&](int c) {
-    auto& k = b.ch[c];
-    return (k.button >= 0 && k.button < (int)p.buttons.size() && p.buttons[k.button]) || IsDown(k.keyPos);
+    bool d = false;
+    each(c, [&](const Binding& k) {
+      d |= (k.button >= 0 && k.button < (int)p.buttons.size() && p.buttons[k.button]) || IsDown(k.keyPos);
+    });
+    return d;
+  };
+  auto less = [&](int c) {
+    bool d = false;
+    each(c, [&](const Binding& k) { d |= IsDown(k.keyNeg); });
+    return d;
   };
   RcInput r;
   float* out[4] = {&r.roll, &r.pitch, nullptr, &r.yaw};
+  float raw[4] = {};
   for (int c : {kRoll, kPitch, kYaw}) {
     float v = 0;
-    if (axis(c, v)) v = std::fabs(v) < b.deadband ? 0 : (v - std::copysign((float)b.deadband, v)) / (1 - (float)b.deadband);
+    if (axis(c, v)) {
+      raw[c] = v;
+      v = clampv(v > rest_[c] ? (v - rest_[c]) / (1 - rest_[c]) : (v - rest_[c]) / (1 + rest_[c]), -1.f, 1.f);
+      v = std::fabs(v) < b.deadband ? 0 : (v - std::copysign((float)b.deadband, v)) / (1 - (float)b.deadband);
+    }
     float t = keys(c) * (float)b.keyRate;
     key_[c] += (t - key_[c]) * (float)std::min(1.0, dt * 14);
     if (std::fabs(key_[c]) < 0.004f) key_[c] = 0;
@@ -244,69 +309,44 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   }
   float v = 0;
   bool stick = axis(kThrottle, v);
-  if (!mouse.on) thr_ = clampv(thr_ + keys(kThrottle) * (float)dt * 0.6f, 0.f, 1.f);
+  if (!mouse.on) thr_ = on_ ? clampv(thr_ + keys(kThrottle) * (float)dt * 0.6f, 0.f, 1.f) : 0;
   float t = 0;
   if (stick) {
     t = b.throttleFromCentre ? std::max(0.f, (v - (float)b.deadband) / (1 - (float)b.deadband)) : (v + 1) / 2;
     if (!b.throttleFromCentre && t < 0.01f) t = 0;
   }
   r.throttle = std::max(t, thr_);
-  // A switch on an axis follows its position; buttons and keys toggle.
-  // A channel without a switch in the radio's mixer stays in the middle: then the key arms and the mode is left alone.
-  if (!axis(kArm, v))
-    live_[0] = false;
-  else if (live_[0] = live_[0] || std::fabs(v) > 0.5f; live_[0])
-    arm_ = v > 0.2f;
-  bool a = down(kArm);
-  if (a && !pArm_ && !live_[0]) {
-    arm_ = !arm_;
-    armT_ = 0;
-    if (arm_) thr_ = 0;
-  }
-  const PadKind kind = kindOf(p);
-  const bool radio = p.present && kind != PadKind::Gamepad;
-  armT_ += (float)dt;
-  // A button of a radio is a switch: put back, it disarms. A short press of a sprung switch does not.
-  if (!a && pArm_ && radio && b.ch[kArm].button >= 0 && armT_ > 0.6f) arm_ = false;
-  pArm_ = a;
-  if (p.present && !live_[0]) {  // sticks alone, as in Betaflight: throttle down, yaw to the right arms, to the left disarms
-    const bool calm = r.throttle < 0.05f && std::fabs(r.roll) < 0.4f && std::fabs(r.pitch) < 0.4f;
-    stickT_ = calm && (arm_ ? r.yaw < -0.9f && byStick_ : r.yaw > 0.9f) ? stickT_ + (float)dt : 0;
-    if (stickT_ > (arm_ ? 1.0f : 0.5f)) arm_ = byStick_ = !arm_, stickT_ = 0;
-  }
-  if (!arm_) byStick_ = false;
-  learned = -1;
-  if (radio && !live_[0] && !arm_ && b.ch[kArm].button < 0) {  // the first free switch that is flipped becomes the arm switch
-    auto free = [&](int axis, int button) {
-      for (auto& c : b.ch)
-        if ((axis >= 0 && c.axis == axis) || (button >= 0 && c.button == button)) return false;
-      return true;
-    };
-    if (was_.size() != p.axes.size() || wasB_.size() != p.buttons.size()) was_ = p.axes, wasB_ = p.buttons, wait_ = 0;
-    wait_ += (float)dt;
-    for (int i = 0; i < (int)p.axes.size(); i++) {
-      if (wait_ > 1 && std::fabs(p.axes[i] - was_[i]) > 0.7f && std::fabs(p.axes[i]) > 0.8f && free(i, -1)) learned = i;
-      if (std::fabs(p.axes[i] - was_[i]) > 0.7f) was_[i] = p.axes[i];
-    }
-    for (int i = 0; i < (int)p.buttons.size(); i++)
-      if (wait_ > 1 && p.buttons[i] && !wasB_[i] && free(-1, i)) learned = 100 + i;
-    wasB_ = p.buttons;
-  }
-  if (axis(kMode, v) && (live_[1] = live_[1] || std::fabs(v) > 0.5f)) mode_ = v < -0.33f ? 0 : v > 0.33f ? 1 : 2;
-  bool m = down(kMode);
-  if (m && !pMode_) mode_ = (mode_ + 1) % 3;
-  pMode_ = m;
   auto pressed = [&](int c, bool& was) {  // buttons, keys and switches alike
-    bool n = down(c) || (axis(c, v) && v > 0.5f), hit = n && !was;
+    bool n = down(c);
+    each(c, [&](const Binding& k) { n |= value(k, v) && v > 0.5f; });
+    bool hit = n && !was;
     was = n;
     return hit;
   };
   reset = pressed(kReset, pReset_);
-  if (reset) {
-    thr_ = 0;
-    auto& k = b.ch[kArm];
-    if ((k.axis < 0 || !live_[0]) && !keepArm) arm_ = false;
+  if (reset) restart(skipCount);
+  const bool was = on_;
+  launch(r.throttle < 0.05f, dt);
+  // During the countdown nobody steers yet: a small steady value is where the stick rests, not a wish to turn.
+  if (!on_ && t_ > 0 && !force_) {
+    bool calm = true;
+    for (int c : {kRoll, kPitch, kYaw}) {
+      if (!n_) lo_[c] = hi_[c] = raw[c], sum_[c] = 0;
+      lo_[c] = std::min(lo_[c], raw[c]), hi_[c] = std::max(hi_[c], raw[c]), sum_[c] += raw[c];
+      calm &= hi_[c] - lo_[c] < 0.03f;
+    }
+    n_ = calm ? n_ + 1 : 0;
+    if (n_ && t_ > kReady * 0.8f)
+      for (int c : {kRoll, kPitch, kYaw})
+        if (const float m = sum_[c] / n_; std::fabs(m) < 0.12f) rest_[c] = m;
   }
+  if (!on_ || !was || (!fcArmed && off_ < 0.5f)) r.throttle = 0;  // it only arms like this
+  // A switch on an axis sets the mode by its position. A channel without a switch in the mixer of the radio stays in the
+  // middle for ever and is left alone. Buttons and keys go through the modes.
+  if (value(b.ch[kMode], v) && (live_ = live_ || std::fabs(v) > 0.5f)) mode_ = v < -0.33f ? 0 : v > 0.33f ? 1 : 2;
+  bool m = down(kMode);
+  if (m && !pMode_) mode_ = (mode_ + 1) % 3;
+  pMode_ = m;
   viewPressed = pressed(kView, pView_);
   markPressed = pressed(kMark, pMark_);
   menuPressed = pressed(kMenu, pMenu_);
@@ -323,7 +363,7 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
     }
     if (want > 0.5f) r.yaw = clampv(r.yaw + std::copysign(hi, turn_), -1.f, 1.f);
     turn_ -= std::copysign(std::min(want * (float)dt, std::fabs(turn_)), turn_);
-    if (!arm_ || IsDown(b.ch[kThrottle].keyNeg) || reset)
+    if (!on_ || less(kThrottle) || reset)
       mouseThr_ = 0;
     else if (down(kThrottle))
       mouseThr_ = std::min(1.f, std::max(mouseThr_, mouse.hover) * std::exp(1.9f * (float)std::min(dt, 0.1)));
@@ -332,7 +372,7 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
     if (mouseThr_ < 0.004f) mouseThr_ = 0;
     r.throttle = std::max(r.throttle, mouseThr_);
   }
-  r.arm = arm_;
+  r.arm = on_;
   r.mode = (uint8_t)mode_;
   return r;
 }
@@ -368,13 +408,18 @@ static std::string keyName(int k) {
 }
 std::string describe(const Binding& b, bool stick, bool pad) {
   std::string s;
-  if (pad && b.axis >= 0)
-    s = std::string("AXIS ") + std::to_string(b.axis) + (b.invert ? " INV" : "");
-  else if (pad && b.button >= 0)
-    s = "BUTTON " + std::to_string(b.button);
-  std::string k = b.keyPos ? keyName(b.keyPos) : "";
-  if (stick && b.keyNeg) k = (k.empty() ? "-" : k) + "/" + keyName(b.keyNeg);
-  if (s.empty() && k.empty()) return "not set";
-  return s.empty() ? k : k.empty() ? s : s + ", " + k;
+  auto add = [&](const std::string& t) { s += (s.empty() ? "" : ", ") + t; };
+  auto one = [&](const Binding& k) {
+    if (pad && k.axis >= 0)
+      add("AXIS " + std::to_string(k.axis) + (k.invert ? " INV" : ""));
+    else if (pad && k.button >= 0)
+      add("BUTTON " + std::to_string(k.button));
+    std::string n = k.keyPos ? keyName(k.keyPos) : "";
+    if (stick && k.keyNeg) n = (n.empty() ? "-" : n) + "/" + keyName(k.keyNeg);
+    if (!n.empty()) add(n);
+  };
+  one(b);
+  for (auto& k : b.also) one(k);
+  return s.empty() ? "not set" : s;
 }
 }  // namespace fpv

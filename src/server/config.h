@@ -32,7 +32,8 @@ inline Rules rulesFromJson(const json& j) {
 struct ServerConfig {
   std::string file = "server.json", stateDir = ".", dataDir = "data", webDir = "web", bind = "", map = "race", fc = "sitl",
               sitlPath = "betaflight_sitl", workerPath = "fpv_render_worker";
-  int port = 7777, stateHz = 200, maxPlayers = 8, simCore = -1, radioLatencyMs = 0;
+  int port = 7777, stateHz = 200, maxPlayers = 60, lobbySize = 10, maxLobbies = 12, sitlPlayers = 4, simCore = -1,
+      radioLatencyMs = 0;
   Rules rules;
   bool realtime = true, clientRender = true, hostRender = false;
   int hrWidth = 854, hrHeight = 480, hrFps = 60, hrKbps = 4000, hrMax = 1;
@@ -41,8 +42,8 @@ struct ServerConfig {
   int relayPort = 7778;
   static json defaults() {
     return json::parse(
-        R"({"bind":"","port":7777,"state_hz":200,"max_players":8,"map":"race","data_dir":"data","web_dir":"web","state_dir":".",
-      "flight_controller":"sitl","sitl_path":"betaflight_sitl","sim_core":-1,"realtime_priority":true,
+        R"({"bind":"","port":7777,"state_hz":200,"max_players":60,"lobby_size":10,"max_lobbies":12,"map":"race","data_dir":"data","web_dir":"web","state_dir":".",
+      "flight_controller":"sitl","sitl_path":"betaflight_sitl","sitl_players":4,"sim_core":-1,"realtime_priority":true,
       "rules":{"damage":1,"god_mode":false,"battery_drain":1,"battery_wear":0,"battery_cold":false,"battery_sag":true,"wind_ms":0,"wind_dir_deg":0},
       "radio_latency_ms":0,
       "modes":{"client_render":true,"host_render":false},
@@ -53,9 +54,12 @@ struct ServerConfig {
     file = path;
     json j = defaults();
     std::ifstream f(path);
-    if (f)
-      j.merge_patch(json::parse(f, nullptr, true, true));
-    else {
+    if (f) {
+      json own = json::parse(f, nullptr, true, true);
+      // Files from before there were lobbies hold the old standard of 8 for the whole server.
+      if (!own.contains("lobby_size") && own.value("max_players", 0) == 8) own.erase("max_players");
+      j.merge_patch(own);
+    } else {
       std::ofstream o(path);
       o << j.dump(2) << "\n";
     }
@@ -63,6 +67,9 @@ struct ServerConfig {
     port = j["port"];
     stateHz = j["state_hz"];
     maxPlayers = j["max_players"];
+    lobbySize = j["lobby_size"];
+    maxLobbies = j["max_lobbies"];
+    sitlPlayers = j["sitl_players"];
     map = j["map"];
     dataDir = j["data_dir"];
     webDir = j["web_dir"];
@@ -92,7 +99,10 @@ struct ServerConfig {
     };
     need(port > 0 && port < 65536, "port must be 1-65535");
     need(stateHz >= 120 && stateHz <= 250, "state_hz must be 120-250");
-    need(maxPlayers > 0 && maxPlayers <= 32, "max_players must be 1-32");
+    need(maxPlayers > 0 && maxPlayers <= 200, "max_players must be 1-200");
+    need(lobbySize > 0 && lobbySize <= 10, "lobby_size must be 1-10");
+    need(maxLobbies > 0 && maxLobbies <= 50, "max_lobbies must be 1-50");
+    need(sitlPlayers >= 0, "sitl_players must not be negative");
     need(fc == "sitl" || fc == "builtin", "flight_controller must be sitl or builtin");
     need(radioLatencyMs >= 0 && radioLatencyMs <= 200, "radio_latency_ms must be 0-200");
     need(map.find('/') == std::string::npos && map.find('.') == std::string::npos, "map must be a plain name");
