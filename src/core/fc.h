@@ -5,30 +5,61 @@
 #include "math3.h"
 namespace fpv {
 // Stick positions after bindings: roll/pitch/yaw -1..1 (right, nose-down, right), throttle 0..1.
-struct RcInput { float roll = 0, pitch = 0, yaw = 0, throttle = 0; uint8_t arm = 0, mode = 0; };  // mode: 0 acro, 1 angle, 2 horizon
-struct Rates { float rcRate[3] = {1.0f, 1.0f, 1.0f}, super[3] = {0.70f, 0.70f, 0.70f}, expo[3] = {0, 0, 0}; };
+struct RcInput {
+  float roll = 0, pitch = 0, yaw = 0, throttle = 0;
+  uint8_t arm = 0, mode = 0;
+};  // mode: 0 acro, 1 angle, 2 horizon
+struct Rates {
+  float rcRate[3] = {1.0f, 1.0f, 1.0f}, super[3] = {0.70f, 0.70f, 0.70f}, expo[3] = {0, 0, 0};
+};
 float betaflightRate(const Rates&, int axis, float stick);  // deg/s
 
-struct FcIn { V3 gyro, gyroDot, acc; Quat att; RcInput rc; uint32_t rcSeq = 0; };
-struct FcOut { float motor[4] = {}; bool armed = false; uint32_t disableFlags = 0; float iterm[3] = {}; };
+void trueTilt(Quat, float ang[2]);
+struct FcIn {
+  V3 gyro, gyroDot, acc;
+  Quat att;
+  RcInput rc;
+  uint32_t rcSeq = 0;
+};
+struct FcOut {
+  float motor[4] = {};
+  bool armed = false;
+  uint32_t disableFlags = 0;
+  float iterm[3] = {};
+  float attErr[2] = {};  // estimated minus true roll and pitch, degrees
+};
 
 // Betaflight-compatible controller. Plain data so prediction can copy and rewind it.
 struct BuiltinFc {
-  Rates rates; float yawDir = 1; bool armed = false, sawDisarm = false;
-  float pt[3][3] = {}, ffLp[3][3] = {}, thr[3] = {}, raw[3] = {}, prevRaw[3] = {}, ffSpeed[3] = {}, ffAcc[3] = {}, ff[3] = {}, prevCmd[3] = {}, prevDelta[3] = {}; bool dup[3] = {};
-  uint32_t seq = 0; float rcThr = 0;
-  float g1[3] = {}, g2[3] = {}, d1[3] = {}, d2[3] = {}, prevD[3] = {}, dr[3][2] = {}, dl[3][2] = {}, relax[3] = {}, yawP = 0, I[3] = {}, ag[2] = {}, agPrev = 0, boost = 0, mixRange = 0, thrOut = 0, angF[2][3] = {}, angT[2] = {};
+  Rates rates;
+  float yawDir = 1;
+  bool armed = false, sawDisarm = false;
+  float pt[3][3] = {}, ffLp[3][3] = {}, thr[3] = {}, raw[3] = {}, prevRaw[3] = {}, ffSpeed[3] = {}, ffAcc[3] = {}, ff[3] = {},
+        prevCmd[3] = {}, prevDelta[3] = {};
+  bool dup[3] = {};
+  uint32_t seq = 0;
+  float rcThr = 0;
+  float g1[3] = {}, g2[3] = {}, d1[3] = {}, d2[3] = {}, prevD[3] = {}, dr[3][2] = {}, dl[3][2] = {}, relax[3] = {}, yawP = 0,
+        I[3] = {}, ag[2] = {}, agPrev = 0, boost = 0, mixRange = 0, thrOut = 0, angF[2][3] = {}, angT[2] = {}, yawSp = 0,
+        attErr[2] = {}, angFf[2][3] = {};
   FcOut step(const FcIn&, double dt);
 };
 // Runs the real Betaflight firmware in lockstep. Linux only; construction throws elsewhere.
 class SitlFc {
  public:
   SitlFc(const std::string& exe, const std::string& baseCli, const std::vector<std::string>& quadCli, const Rates&);
-  ~SitlFc(); SitlFc(const SitlFc&) = delete;
-  void send(const FcIn&, uint32_t dtUs); FcOut recv();  // split so several processes can run in parallel
-  FcOut step(const FcIn& in, uint32_t dtUs) { send(in, dtUs); return recv(); }
+  ~SitlFc();
+  SitlFc(const SitlFc&) = delete;
+  void send(const FcIn&, uint32_t dtUs);
+  FcOut recv();  // split so several processes can run in parallel
+  FcOut step(const FcIn& in, uint32_t dtUs) {
+    send(in, dtUs);
+    return recv();
+  }
+
  private:
   int fd_ = -1, pid_ = -1;
+  Quat att_;
 };
 std::vector<std::string> ratesToCli(const Rates&);
-}
+}  // namespace fpv

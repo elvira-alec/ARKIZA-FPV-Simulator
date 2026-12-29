@@ -1,0 +1,121 @@
+// Network client without any graphics: login, prediction, reconciliation, interpolation.
+#pragma once
+#include <deque>
+#include <random>
+#include <thread>
+#include "config.h"
+#include "protocol.h"
+namespace fpv {
+struct Impair {
+  double delayMs = 0, jitterMs = 0, loss = 0;
+};  // each direction, for tests
+struct RemoteQuad {
+  int id;
+  std::string name, preset;
+  V3 pos;
+  Quat q;
+  double rotorW[4];
+  bool crashed;
+};
+struct LinkStats {
+  double rttMs = 0, jitterMs = 0, downLoss = 0, upLoss = 0, marginMs = 0, corrMm = 0, corrMaxMm = 0, corrDeg = 0;
+  uint64_t states = 0, bytes = 0, jumps = 0, replays = 0;
+  double lq() const { return 100 - std::min(100.0, std::max(downLoss, upLoss)); }
+};
+struct ProbeResult {
+  double rttMs = 0, mbps = 0;
+};
+class NetSession {
+ public:
+  NetSession(const Database&, std::string dataDir);
+  ~NetSession();
+  // pinnedFingerprint empty: trust on first use; peer fingerprint is returned through `seen`.
+  void connect(const std::string& host, int port, const std::string& token, const std::string& pinned,
+               std::string& seen);  // throws
+  ProbeResult probe();
+  json info;
+  void join(const std::string& name, const json& setup);
+  void sendControl(const json&);
+  void update(const RcInput&, bool reset);  // call every frame, or faster
+  const Craft& own() const { return craft_; }
+  V3 viewPos() const;
+  Quat viewQuat() const;
+  const LapState& lap() const { return lap_; }
+  uint32_t tick() const { return tick_; }
+  std::vector<RemoteQuad> remotes();
+  LinkStats stats;
+  World world;
+  std::string mapId, lastError, fcName;
+  bool alive() const { return ctl_ && ctl_->alive(); }
+  const QuadParams& params() const { return params_; }
+  const QuadConfig& config() const { return params_.config; }
+  Impair impair;
+  bool admin = false;
+  uint64_t newestInputUs = 0;
+
+ private:
+  void handleControl(const json&);
+  void onState(const StatePacket&, uint64_t at);
+  void rxLoop();
+  void ctlLoop();
+  void simTo(uint32_t);
+  void reconcile(const StatePacket&);
+  RcInput inputAt(uint32_t tick);
+  const Database& db_;
+  std::string dataDir_;
+  std::shared_ptr<TlsStream> ctl_;
+  Addr addr_;
+  Sock us_ = kNoSock;
+  uint32_t session_ = 0;
+  Sealer tx_;
+  Opener rx_;
+  std::thread rxT_, ctlT_;
+  std::atomic<bool> stop_{false};
+  std::mutex qMu_;
+  std::deque<std::pair<uint64_t, Bytes>> inQ_, outQ_;
+  std::deque<std::string> ctlQ_;
+  std::mt19937 rng_{12345};
+  QuadParams params_;
+  Craft craft_;
+  SimOptions opt_;
+  int id_ = 0, radioMs_ = 0, stateHz_ = 200;
+  uint32_t tick_ = 0;
+  double tickF_ = 0;
+  uint64_t lastUpd_ = 0;
+  bool started_ = false;
+  uint8_t epoch_ = 0;
+  LapState lap_;
+  V3 errPos_;
+  Quat errQ_;
+  double interpDelay_ = 15;
+  struct Hist {
+    uint32_t tick = 0;
+    Craft c;
+    uint32_t firstTick = 0;
+    V3 firstPos;
+    Quat firstQ;
+  };
+  std::vector<Hist> hist_{2048};
+  struct In {
+    uint32_t block = 0;
+    InputSample s;
+  };
+  In inputs_[1024];
+  uint32_t newestBlock_ = 0;
+  uint32_t lastState_ = 0;
+  double srvOffset_ = 0;
+  bool haveOffset_ = false;
+  double jit_ = 0;
+  uint64_t lossTop_ = 0, lossRx_ = 0, rxN_ = 0, lossT_ = 0;
+  double margin_ = 0;
+  struct Meta {
+    std::string name, preset;
+  };
+  std::map<int, Meta> meta_;
+  struct Snap {
+    double tick;
+    OtherState s;
+  };
+  std::map<int, std::deque<Snap>> snaps_;
+};
+}  // namespace fpv

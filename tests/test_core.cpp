@@ -5,14 +5,32 @@
 #include "physics.h"
 using namespace fpv;
 static int fails = 0, checks = 0;
-#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s  ", __FILE__, __LINE__, #c); printf(__VA_ARGS__); printf("\n"); } } while (0)
-static bool has(const std::vector<std::string>& v, const char* s) { for (auto& x : v) if (x.find(s) != std::string::npos) return true; return false; }
+#define CHECK(c, ...)                                    \
+  do {                                                   \
+    checks++;                                            \
+    if (!(c)) {                                          \
+      fails++;                                           \
+      printf("FAIL %s:%d %s  ", __FILE__, __LINE__, #c); \
+      printf(__VA_ARGS__);                               \
+      printf("\n");                                      \
+    }                                                    \
+  } while (0)
+static bool has(const std::vector<std::string>& v, const char* s) {
+  for (auto& x : v)
+    if (x.find(s) != std::string::npos) return true;
+  return false;
+}
 int main(int argc, char** argv) {
   std::string data = argc > 1 ? argv[1] : "data", sitl = argc > 2 ? argv[2] : "";
-  Database db; db.load(data);
+  Database db;
+  db.load(data);
   // --- validator: presets pass, each rule fires on its own example
   for (auto& [id, q] : db.quads) CHECK(validate(db, q).empty(), "%s", id.c_str());
-  auto with = [&](const char* base, auto f) { QuadConfig q = db.quads.at(base); f(q); return validate(db, q); };
+  auto with = [&](const char* base, auto f) {
+    QuadConfig q = db.quads.at(base);
+    f(q);
+    return validate(db, q);
+  };
   CHECK(has(with("air75", [](auto& q) { q.battery = "cnhl_1300_6s"; }), "Battery too heavy"), "5-inch battery on a 75 mm frame");
   CHECK(has(with("air75", [](auto& q) { q.motor = "f60prov_1950"; }), "Motor too large"), "stator");
   CHECK(has(with("air75", [](auto& q) { q.prop = "t5147"; }), "Props too large"), "prop big");
@@ -22,46 +40,237 @@ int main(int argc, char** argv) {
   CHECK(has(with("freestyle5", [](auto& q) { q.esc = "matrix_1s_ii"; }), "overload the ESC"), "esc amps");
   CHECK(has(with("freestyle5", [](auto& q) { q.prop = "gf3016"; }), "motor shaft"), "shaft");
   CHECK(has(with("freestyle5", [](auto& q) { q.motor = "nope"; }), "Unknown motor"), "unknown");
-  bool threw = false; try { QuadConfig q = db.quads.at("air75"); q.battery = "cnhl_1300_6s"; buildQuad(db, q); } catch (std::exception&) { threw = true; } CHECK(threw, "buildQuad must refuse");
+  bool threw = false;
+  try {
+    QuadConfig q = db.quads.at("air75");
+    q.battery = "cnhl_1300_6s";
+    buildQuad(db, q);
+  } catch (std::exception&) { threw = true; }
+  CHECK(threw, "buildQuad must refuse");
   // --- motor and prop model against the published F60 Pro V 1950KV + T5147 table
   QuadParams p5 = buildQuad(db, db.quads.at("freestyle5")), pa = buildQuad(db, db.quads.at("air75"));
-  const double tab[5][5] = {{.2, 25.2, 2.6, 11979, 257.8}, {.4, 25.2, 8.6, 18222, 635.8}, {.6, 25.1, 17.6, 22540, 996.7}, {.8, 24.9, 30.5, 27582, 1559.5}, {1, 24.7, 49.3, 31401, 1990.4}};
-  for (auto& r : tab) { auto b = thrustBench(p5, escDuty(r[0]), r[1]); printf("bench %3.0f%%: rpm %6.0f (table %6.0f)  thrust %5.0f g (%5.0f)  current %4.1f A (%4.1f)\n", r[0] * 100, b.rpm, r[3], b.thrustG, r[4], b.amps, r[2]);
-    CHECK(std::fabs(b.rpm / r[3] - 1) < 0.06, "rpm"); CHECK(std::fabs(b.thrustG / r[4] - 1) < 0.15, "thrust"); CHECK(std::fabs(b.amps / r[2] - 1) < 0.15, "amps"); }
+  const double tab[5][5] = {{.2, 25.2, 2.6, 11979, 257.8},
+                            {.4, 25.2, 8.6, 18222, 635.8},
+                            {.6, 25.1, 17.6, 22540, 996.7},
+                            {.8, 24.9, 30.5, 27582, 1559.5},
+                            {1, 24.7, 49.3, 31401, 1990.4}};
+  for (auto& r : tab) {
+    auto b = thrustBench(p5, escDuty(r[0]), r[1]);
+    printf("bench %3.0f%%: rpm %6.0f (table %6.0f)  thrust %5.0f g (%5.0f)  current %4.1f A (%4.1f)\n", r[0] * 100, b.rpm, r[3],
+           b.thrustG, r[4], b.amps, r[2]);
+    CHECK(std::fabs(b.rpm / r[3] - 1) < 0.06, "rpm");
+    CHECK(std::fabs(b.thrustG / r[4] - 1) < 0.15, "thrust");
+    CHECK(std::fabs(b.amps / r[2] - 1) < 0.15, "amps");
+  }
   CHECK(std::fabs(pa.mass * 1000 - 33.9) < 0.1, "Air75 dry 21.3 + 12.6 g battery, got %.2f", pa.mass * 1000);
   CHECK(p5.inertia.m[0][0] > 0 && p5.inertia.m[2][2] > p5.inertia.m[0][0], "inertia order");
   // --- free fall and energy sanity
-  World sky; sky.size = 1e6; SimOptions quiet; quiet.sensors = false;
-  { QuadState s; resetQuad(s, p5, sky); s.pos = {0, 0, 1000}; float m[4] = {}; for (int i = 0; i < 100; i++) physicsStep(s, p5, sky, m, quiet, 1, i, 1e-3); CHECK(std::fabs(s.vel.z + kG * 0.1) < 0.02, "vz %.4f", s.vel.z); }
+  World sky;
+  sky.size = 1e6;
+  SimOptions quiet;
+  quiet.sensors = false;
+  {
+    QuadState s;
+    resetQuad(s, p5, sky);
+    s.pos = {0, 0, 1000};
+    float m[4] = {};
+    for (int i = 0; i < 100; i++) physicsStep(s, p5, sky, m, quiet, 1, i, 1e-3);
+    CHECK(std::fabs(s.vel.z + kG * 0.1) < 0.02, "vz %.4f", s.vel.z);
+  }
   // --- ground effect adds thrust near the ground, wash removes it in a descent
-  auto lift = [&](double z, double vz, double washS) { QuadState s; resetQuad(s, p5, sky); s.vbat = 24; double sum = 0; SimOptions o = quiet; o.washStrength = washS; float m[4] = {.2f, .2f, .2f, .2f};
-    for (int i = 0; i < 400; i++) { s.pos = {0, 0, z}; s.vel = {0, 0, vz}; s.q = Quat{}; s.w = {}; physicsStep(s, p5, sky, m, o, 3, i, 1e-3); if (i >= 300) sum += ((s.vel.z - vz) / 1e-3 + kG); } return sum / 100; };
+  auto lift = [&](double z, double vz, double washS) {
+    QuadState s;
+    resetQuad(s, p5, sky);
+    s.vbat = 24;
+    double sum = 0;
+    SimOptions o = quiet;
+    o.washStrength = washS;
+    float m[4] = {.2f, .2f, .2f, .2f};
+    for (int i = 0; i < 400; i++) {
+      s.pos = {0, 0, z};
+      s.vel = {0, 0, vz};
+      s.q = Quat{};
+      s.w = {};
+      physicsStep(s, p5, sky, m, o, 3, i, 1e-3);
+      if (i >= 300) sum += ((s.vel.z - vz) / 1e-3 + kG);
+    }
+    return sum / 100;
+  };
   double far = lift(50, 0, 1), near = lift(0.06, 0, 1), desc = lift(50, -5, 1), descNo = lift(50, -5, 0);
-  printf("ground effect x%.3f, wash x%.3f\n", near / far, desc / descNo); CHECK(near > far * 1.05 && near < far * 1.3, "ground effect"); CHECK(desc < descNo * 0.95, "wash");
+  printf("ground effect x%.3f, wash x%.3f\n", near / far, desc / descNo);
+  CHECK(near > far * 1.05 && near < far * 1.3, "ground effect");
+  CHECK(desc < descNo * 0.95, "wash");
   // --- battery sags under load and recovers
-  { Craft c; resetQuad(c.s, p5, sky); c.s.pos.z = 500; RcInput r; for (int i = 0; i < 50; i++) c.step(p5, sky, r, i / 4 + 1, quiet, i); r.arm = 1; for (int i = 50; i < 100; i++) c.step(p5, sky, r, i / 4 + 1, quiet, i); double v0 = c.s.vbat; r.throttle = 1; r.mode = 1; for (int i = 100; i < 900; i++) c.step(p5, sky, r, i / 4 + 1, quiet, i); double v1 = c.s.vbat; r.throttle = 0; for (int i = 900; i < 4900; i++) c.step(p5, sky, r, i / 4 + 1, quiet, i); CHECK(v1 < v0 - 1.5, "sag %.2f->%.2f", v0, v1); CHECK(c.s.vbat > v1 + 1 && c.s.vbat < v0, "recovery %.2f", c.s.vbat); CHECK(c.s.usedAh > 0, "mAh"); }
+  {
+    Craft c;
+    resetQuad(c.s, p5, sky);
+    c.s.pos.z = 500;
+    RcInput r;
+    for (int i = 0; i < 50; i++) c.step(p5, sky, r, i / 4 + 1, quiet, i);
+    r.arm = 1;
+    for (int i = 50; i < 100; i++) c.step(p5, sky, r, i / 4 + 1, quiet, i);
+    double v0 = c.s.vbat;
+    r.throttle = 1;
+    r.mode = 1;
+    for (int i = 100; i < 900; i++) c.step(p5, sky, r, i / 4 + 1, quiet, i);
+    double v1 = c.s.vbat;
+    r.throttle = 0;
+    for (int i = 900; i < 4900; i++) c.step(p5, sky, r, i / 4 + 1, quiet, i);
+    CHECK(v1 < v0 - 1.5, "sag %.2f->%.2f", v0, v1);
+    CHECK(c.s.vbat > v1 + 1 && c.s.vbat < v0, "recovery %.2f", c.s.vbat);
+    CHECK(c.s.usedAh > 0, "mAh");
+  }
   // --- rates: classic Betaflight values
-  { Rates r; CHECK(std::fabs(betaflightRate(r, 0, 1) - 666.67) < 0.1, "1.0/0.70 is 667 deg/s"); CHECK(std::fabs(betaflightRate(r, 0, .5f) - 153.85) < 0.1, "half stick"); r.expo[0] = 0.5; CHECK(std::fabs(betaflightRate(r, 0, 1) - 666.67) < 0.1, "expo keeps the end point"); CHECK(betaflightRate(r, 0, .5f) < 150, "expo softens centre"); }
+  {
+    Rates r;
+    CHECK(std::fabs(betaflightRate(r, 0, 1) - 666.67) < 0.1, "1.0/0.70 is 667 deg/s");
+    CHECK(std::fabs(betaflightRate(r, 0, .5f) - 153.85) < 0.1, "half stick");
+    r.expo[0] = 0.5;
+    CHECK(std::fabs(betaflightRate(r, 0, 1) - 666.67) < 0.1, "expo keeps the end point");
+    CHECK(betaflightRate(r, 0, .5f) < 150, "expo softens centre");
+  }
   // --- each stick turns the quad the right way (both spin directions)
-  for (auto* p : {&p5, &pa}) for (int ax = 0; ax < 3; ax++) {
-    Craft c; resetQuad(c.s, *p, sky); c.s.pos.z = 500; RcInput r; uint64_t t = 0; auto run = [&](int n) { while (n--) { c.step(*p, sky, r, t / 4 + 1, quiet, t); t++; } }; run(50); r.arm = 1; run(50); r.throttle = .3f; run(300); (ax == 0 ? r.roll : ax == 1 ? r.pitch : r.yaw) = 0.5f; run(300);
-    double want = ax == 2 ? -153.8 : 153.8, got = c.s.w[ax] * 180 / kPi; CHECK(std::fabs(got - want) < 12, "%s axis %d got %.0f", p->config.name.c_str(), ax, got); }
+  for (auto* p : {&p5, &pa})
+    for (int ax = 0; ax < 3; ax++) {
+      Craft c;
+      resetQuad(c.s, *p, sky);
+      c.s.pos.z = 500;
+      RcInput r;
+      uint64_t t = 0;
+      auto run = [&](int n) {
+        while (n--) {
+          c.step(*p, sky, r, t / 4 + 1, quiet, t);
+          t++;
+        }
+      };
+      run(50);
+      r.arm = 1;
+      run(50);
+      r.throttle = .3f;
+      run(300);
+      (ax == 0 ? r.roll : ax == 1 ? r.pitch : r.yaw) = 0.5f;
+      run(300);
+      double want = ax == 2 ? -153.8 : 153.8, got = c.s.w[ax] * 180 / kPi;
+      CHECK(std::fabs(got - want) < 12, "%s axis %d got %.0f", p->config.name.c_str(), ax, got);
+    }
   // --- same inputs give bit-identical results
-  { auto fly = [&] { Craft c; SimOptions o; resetQuad(c.s, p5, sky); c.s.pos.z = 50; for (int i = 0; i < 5000; i++) { RcInput r; r.arm = i > 50; r.throttle = i > 100 ? .25f : 0; r.roll = .5f * std::sin(i * .003f); c.step(p5, sky, r, i / 4 + 1, o, i); } return c.s; }; QuadState a = fly(), b = fly(); CHECK(a.pos.x == b.pos.x && a.q.w == b.q.w && a.motorW[2] == b.motorW[2], "determinism"); }
+  {
+    auto fly = [&] {
+      Craft c;
+      SimOptions o;
+      resetQuad(c.s, p5, sky);
+      c.s.pos.z = 50;
+      for (int i = 0; i < 5000; i++) {
+        RcInput r;
+        r.arm = i > 50;
+        r.throttle = i > 100 ? .25f : 0;
+        r.roll = .5f * std::sin(i * .003f);
+        c.step(p5, sky, r, i / 4 + 1, o, i);
+      }
+      return c.s;
+    };
+    QuadState a = fly(), b = fly();
+    CHECK(a.pos.x == b.pos.x && a.q.w == b.q.w && a.motorW[2] == b.motorW[2], "determinism");
+  }
   // --- maps load, laps count in order, collisions stop and crash
-  for (const char* m : {"race", "park", "open"}) { World w = World::load(data + "/maps/" + m + ".json"); QuadState s; resetQuad(s, p5, w); V3 n; double d; CHECK(!w.contact(s.pos + V3{0, 0, .3}, .1, n, d), "%s spawn is clear", m); }
-  { World w = World::load(data + "/maps/race.json"); LapState l; int64_t t = 0; auto pass = [&](int i, bool rev) { auto& g = w.gates[i]; V3 f{std::cos(g.yaw), std::sin(g.yaw), 0}; if (rev) f = -f; updateLap(w, l, g.c - f * .5, g.c + f * .5, t += 1000); };
-    pass(3, false); CHECK(l.next == 0, "order"); pass(0, true); CHECK(l.next == 0, "direction"); for (size_t i = 0; i < w.gates.size(); i++) pass((int)i, false); CHECK(l.laps == 0, "not yet"); pass(0, false); CHECK(l.laps == 1 && l.last == 10000, "lap %d %lld", l.laps, (long long)l.last);
-    for (auto& g : w.gates) { V3 n; double d; CHECK(!w.contact(g.c, 0.4, n, d), "gate opening is clear"); } }
-  auto wall = [&](double v) { World w; w.boxes.push_back({{5, 0, 5}, {.5, 5, 5}, 0, {}, 1, 0}); QuadState s; resetQuad(s, p5, w); s.pos = {3, 0, 5}; s.vel = {v, 0, 0}; float m[4] = {}; double mx = 0; for (int i = 0; i < 1000; i++) { physicsStep(s, p5, w, m, quiet, 1, i, 1e-3); mx = std::max(mx, s.pos.x); } CHECK(mx < 4.5, "wall stopped it at %.2f", mx); CHECK(std::isfinite(s.pos.x) && len(s.vel) < v + 12, "stable"); return s.crashed; };
-  CHECK(wall(25), "fast hit crashes"); CHECK(!wall(2.0), "gentle tap does not");
-  { World w; QuadState s; resetQuad(s, p5, w); float m[4] = {}; for (int i = 0; i < 5000; i++) physicsStep(s, p5, w, m, quiet, 1, i, 1e-3); CHECK(len(s.vel) < .05 && s.pos.z > 0 && s.pos.z < .1 && !s.crashed, "rests on the ground z=%.3f v=%.3f", s.pos.z, len(s.vel)); }
+  for (const char* m : {"race", "park", "open"}) {
+    World w = World::load(data + "/maps/" + m + ".json");
+    QuadState s;
+    resetQuad(s, p5, w);
+    V3 n;
+    double d;
+    CHECK(!w.contact(s.pos + V3{0, 0, .3}, .1, n, d), "%s spawn is clear", m);
+  }
+  {
+    World w = World::load(data + "/maps/race.json");
+    LapState l;
+    int64_t t = 0;
+    auto pass = [&](int i, bool rev) {
+      auto& g = w.gates[i];
+      V3 f{std::cos(g.yaw), std::sin(g.yaw), 0};
+      if (rev) f = -f;
+      updateLap(w, l, g.c - f * .5, g.c + f * .5, t += 1000);
+    };
+    pass(3, false);
+    CHECK(l.next == 0, "order");
+    pass(0, true);
+    CHECK(l.next == 0, "direction");
+    for (size_t i = 0; i < w.gates.size(); i++) pass((int)i, false);
+    CHECK(l.laps == 0, "not yet");
+    pass(0, false);
+    CHECK(l.laps == 1 && l.last == 10000, "lap %d %lld", l.laps, (long long)l.last);
+    for (auto& g : w.gates) {
+      V3 n;
+      double d;
+      CHECK(!w.contact(g.c, 0.4, n, d), "gate opening is clear");
+    }
+  }
+  auto wall = [&](double v) {
+    World w;
+    w.boxes.push_back({{5, 0, 5}, {.5, 5, 5}, 0, {}, 1, 0});
+    QuadState s;
+    resetQuad(s, p5, w);
+    s.pos = {3, 0, 5};
+    s.vel = {v, 0, 0};
+    float m[4] = {};
+    double mx = 0;
+    for (int i = 0; i < 1000; i++) {
+      physicsStep(s, p5, w, m, quiet, 1, i, 1e-3);
+      mx = std::max(mx, s.pos.x);
+    }
+    CHECK(mx < 4.5, "wall stopped it at %.2f", mx);
+    CHECK(std::isfinite(s.pos.x) && len(s.vel) < v + 12, "stable");
+    return s.crashed;
+  };
+  CHECK(wall(25), "fast hit crashes");
+  CHECK(!wall(2.0), "gentle tap does not");
+  {
+    World w;
+    QuadState s;
+    resetQuad(s, p5, w);
+    float m[4] = {};
+    for (int i = 0; i < 5000; i++) physicsStep(s, p5, w, m, quiet, 1, i, 1e-3);
+    CHECK(len(s.vel) < .05 && s.pos.z > 0 && s.pos.z < .1 && !s.crashed, "rests on the ground z=%.3f v=%.3f", s.pos.z,
+          len(s.vel));
+  }
   // --- built-in controller against real Betaflight
-  if (!sitl.empty()) for (auto* p : {&p5, &pa}) {
-    Rates rates; SitlFc bf(sitl, data + "/betaflight_base.cli", p->config.cli, rates); Craft a, b; resetQuad(a.s, *p, sky); a.s.pos.z = 300; b.s = a.s; double rms = 0; int n = 0; SimOptions o;
-    for (int i = 0; i < 6000; i++) { RcInput r; r.arm = i > 50; if (i > 100) r.throttle = .3f + .1f * std::sin(i * .002f); if (i > 600) { int ph = (i / 500) % 6; r.roll = ph == 0 ? .6f : ph == 3 ? -.8f : 0; r.pitch = ph == 1 ? .6f : ph == 4 ? -.6f : 0; r.yaw = ph == 2 ? .5f : 0; }
-      a.step(*p, sky, r, i / 4 + 1, o, i); b.step(*p, sky, r, i / 4 + 1, o, i, &bf); if (i > 600) { V3 d = (a.s.w - b.s.w) * (180 / kPi); rms += dot(d, d) / 3; n++; } }
-    rms = std::sqrt(rms / n); printf("%s: built-in vs Betaflight SITL, body-rate difference %.1f deg/s rms over 5.4 s of stick steps\n", p->config.name.c_str(), rms); CHECK(b.out.armed, "SITL armed"); CHECK(rms < 15, "rms %.1f", rms); }
-  else printf("SITL comparison skipped: no betaflight_sitl path given\n");
-  printf("%d checks, %d failures\n", checks, fails); return fails ? 1 : 0;
+  if (!sitl.empty())
+    for (auto* p : {&p5, &pa}) {
+      Rates rates;
+      SitlFc bf(sitl, data + "/betaflight_base.cli", p->config.cli, rates);
+      Craft a, b;
+      resetQuad(a.s, *p, sky);
+      a.s.pos.z = 300;
+      b.s = a.s;
+      double rms = 0;
+      int n = 0;
+      SimOptions o;
+      for (int i = 0; i < 6000; i++) {
+        RcInput r;
+        r.arm = i > 50;
+        if (i > 100) r.throttle = .3f + .1f * std::sin(i * .002f);
+        if (i > 600) {
+          int ph = (i / 500) % 6;
+          r.roll = ph == 0 ? .6f : ph == 3 ? -.8f : 0;
+          r.pitch = ph == 1 ? .6f : ph == 4 ? -.6f : 0;
+          r.yaw = ph == 2 ? .5f : 0;
+        }
+        a.step(*p, sky, r, i / 4 + 1, o, i);
+        b.step(*p, sky, r, i / 4 + 1, o, i, &bf);
+        if (i > 600) {
+          V3 d = (a.s.w - b.s.w) * (180 / kPi);
+          rms += dot(d, d) / 3;
+          n++;
+        }
+      }
+      rms = std::sqrt(rms / n);
+      printf("%s: built-in vs Betaflight SITL, body-rate difference %.1f deg/s rms over 5.4 s of stick steps\n",
+             p->config.name.c_str(), rms);
+      CHECK(b.out.armed, "SITL armed");
+      CHECK(rms < 15, "rms %.1f", rms);
+    }
+  else
+    printf("SITL comparison skipped: no betaflight_sitl path given\n");
+  printf("%d checks, %d failures\n", checks, fails);
+  return fails ? 1 : 0;
 }

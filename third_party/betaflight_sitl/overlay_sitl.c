@@ -36,6 +36,7 @@
 #include "fc/runtime_config.h"
 #include "fc/rc.h"
 #include "flight/pid.h"
+#include "flight/imu.h"
 #include "scheduler/scheduler.h"
 #include "pg/rx.h"
 #include "pg/motor.h"
@@ -173,6 +174,8 @@ void delayMicroseconds_real(uint32_t us)
             r.mode_flags = flightModeFlags;
             for (int i = 0; i < 4; i++) r.motor[i] = motorOut[i];
             for (int i = 0; i < 3; i++) { r.iterm[i] = pidData[i].I; r.setpoint[i] = getSetpointRate(i); }
+            r.attitude[0] = attitude.values.roll / 10.0f;
+            r.attitude[1] = attitude.values.pitch / 10.0f;
             if (send(simFd, &r, sizeof r, MSG_NOSIGNAL) != (ssize_t)sizeof r) _exit(0);
         }
         first = false;

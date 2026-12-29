@@ -21,4 +21,5 @@ typedef struct {
     float motor[4];       /* 0..1, Betaflight motor order */
     float iterm[3];
     float setpoint[3];    /* deg/s */
+    float attitude[2];    /* estimated roll, pitch in degrees (pitch nose-down positive) */
 } bfl_reply_t;

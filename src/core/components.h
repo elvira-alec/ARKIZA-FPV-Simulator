@@ -5,34 +5,83 @@
 #include <vector>
 #include "math3.h"
 namespace fpv {
-struct Motor { std::string id, name; double kv, statorD, statorH, mass, rDc, rEff, i0, iMax; int cellsMin, cellsMax; double shaft; };
-struct Prop { std::string id, name; double diameter, pitch; int blades; double mass, ct0, cp0, j0, shaft; };
-struct Battery { std::string id, name; int cells; double mah, c, mass, rCell, vMax; V3 dims; };
-struct Esc { std::string id, name; double ampPerMotor; int cellsMin, cellsMax; double mass; V3 dims; };
-struct Frame {
-  std::string id, name; double wheelbase, mass, armThick, armWidth; V3 body; double maxProp, maxStatorD, maxStatorH, maxBattery, minProp;
-  double armAngle; bool ducted, propsOut; V3 batteryPos; double cdaX, cdaY, cdaZ;
+struct Motor {
+  std::string id, name;
+  double kv, statorD, statorH, mass, rDc, rEff, i0, iMax;
+  int cellsMin, cellsMax;
+  double shaft;
 };
-struct Extra { std::string name; double mass; V3 pos, dims; };
-struct QuadConfig { std::string preset, name, motor, prop, battery, esc, frame; std::vector<Extra> extras; double cameraTilt; std::vector<std::string> cli; };
+struct Prop {
+  std::string id, name;
+  double diameter, pitch;
+  int blades;
+  double mass, ct0, cp0, j0, shaft;
+};
+struct Battery {
+  std::string id, name;
+  int cells;
+  double mah, c, mass, rCell, vMax;
+  V3 dims;
+};
+struct Esc {
+  std::string id, name;
+  double ampPerMotor;
+  int cellsMin, cellsMax;
+  double mass;
+  V3 dims;
+};
+struct Frame {
+  std::string id, name;
+  double wheelbase, mass, armThick, armWidth;
+  V3 body;
+  double maxProp, maxStatorD, maxStatorH, maxBattery, minProp;
+  double armAngle;
+  bool ducted, propsOut;
+  V3 batteryPos;
+  double cdaX, cdaY, cdaZ;
+};
+struct Extra {
+  std::string name;
+  double mass;
+  V3 pos, dims;
+};
+struct QuadConfig {
+  std::string preset, name, motor, prop, battery, esc, frame;
+  std::vector<Extra> extras;
+  double cameraTilt;
+  std::vector<std::string> cli;
+};
 
 struct Database {
-  std::map<std::string, Motor> motors; std::map<std::string, Prop> props; std::map<std::string, Battery> batteries;
-  std::map<std::string, Esc> escs; std::map<std::string, Frame> frames; std::map<std::string, QuadConfig> quads;
+  std::map<std::string, Motor> motors;
+  std::map<std::string, Prop> props;
+  std::map<std::string, Battery> batteries;
+  std::map<std::string, Esc> escs;
+  std::map<std::string, Frame> frames;
+  std::map<std::string, QuadConfig> quads;
   void load(const std::string& dataDir);  // throws std::runtime_error with the file and entry at fault
 };
 // Empty result means the combination is allowed. Each message says what is wrong and the limit.
 std::vector<std::string> validate(const Database&, const QuadConfig&);
 
 struct QuadParams {
-  double mass = 0; M3 inertia, inertiaInv; V3 com;
-  std::array<V3, 4> motorPos;       // relative to the centre of mass; Betaflight order RR, FR, RL, FL
-  std::array<double, 4> spin;       // +1 = counter-clockwise seen from above
+  double mass = 0;
+  M3 inertia, inertiaInv;
+  V3 com;
+  std::array<V3, 4> motorPos;  // relative to the centre of mass; Betaflight order RR, FR, RL, FL
+  std::array<double, 4> spin;  // +1 = counter-clockwise seen from above
   double ke, rEff, i0, iMax, jRotor, escAmp;
-  double ct0, cp0, j0, propD; int blades;
-  int cells; double capacityAh, rBatt, vCellMax;
-  V3 cda; double radius;
-  Frame frame; Battery battery; Motor motor; Prop prop; QuadConfig config;
+  double ct0, cp0, j0, propD;
+  int blades;
+  int cells;
+  double capacityAh, rBatt, vCellMax;
+  V3 cda;
+  double radius;
+  Frame frame;
+  Battery battery;
+  Motor motor;
+  Prop prop;
+  QuadConfig config;
   double motorTimeConstant() const { return jRotor * rEff / (ke * ke); }
 };
 QuadParams buildQuad(const Database&, const QuadConfig&);  // throws if validate() reports anything

@@ -1,0 +1,8 @@
+BasedOnStyle: Google
+ColumnLimit: 130
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Always
+AllowShortLambdasOnASingleLine: All
+SortIncludes: false

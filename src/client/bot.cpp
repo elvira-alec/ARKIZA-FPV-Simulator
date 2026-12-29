@@ -1,0 +1,99 @@
+// Headless client: flies a scripted pattern and reports link and prediction quality.
+#include <cstdio>
+#include <fstream>
+#include "session.h"
+using namespace fpv;
+int main(int argc, char** argv) {
+  std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin;
+  int port = 7777, secs = 10;
+  Impair im;
+  bool quiet = false;
+  for (int i = 1; i + 1 < argc; i += 2) {
+    std::string a = argv[i], v = argv[i + 1];
+    if (a == "--host")
+      host = v;
+    else if (a == "--port")
+      port = std::stoi(v);
+    else if (a == "--token-file")
+      tf = v;
+    else if (a == "--quad")
+      quad = v;
+    else if (a == "--data")
+      data = v;
+    else if (a == "--seconds")
+      secs = std::stoi(v);
+    else if (a == "--delay")
+      im.delayMs = std::stod(v);
+    else if (a == "--jitter")
+      im.jitterMs = std::stod(v);
+    else if (a == "--loss")
+      im.loss = std::stod(v) / 100;
+    else if (a == "--pin")
+      pin = v;
+    else if (a == "--quiet")
+      quiet = v == "1";
+    else {
+      fprintf(stderr, "unknown option %s\n", a.c_str());
+      return 2;
+    }
+  }
+  try {
+    netInit();
+    Database db;
+    db.load(data);
+    std::ifstream f(tf);
+    std::string tok, fp;
+    f >> tok;
+    NetSession s(db, data);
+    s.impair = im;
+    s.connect(host, port, tok, pin, fp);
+    auto p = s.probe();
+    if (!quiet) printf("probe: tls rtt %.2f ms, %.0f Mbit/s\n", p.rttMs, p.mbps);
+    s.join("bot", {{"quad", quad}});
+    uint64_t t0 = nowUs(), sum = 0, n = 0, worst = 0;
+    bool flew = false;
+    double maxZ = 0;
+    int seen = 0;
+    double hoverZ = 0;
+    while (nowUs() - t0 < secs * 1000000ull) {
+      double t = (nowUs() - t0) * 1e-6;
+      RcInput r;
+      r.arm = t > 1;
+      r.mode = 1;
+      auto& c = s.own().s;
+      if (t > 1.3) {
+        double z = 6;
+        r.throttle = (float)clampv(0.13 + 0.05 * (z - c.pos.z) - 0.06 * c.vel.z, 0.0, 0.6);
+        if (quad == "air75") r.throttle += 0.09f;
+        r.roll = 0.5f * (float)std::sin(t * 2.1);
+        r.pitch = 0.5f * (float)std::sin(t * 1.7 + 1);
+        r.yaw = 0.3f * (float)std::sin(t);
+      }
+      uint64_t a = nowUs();
+      s.update(r, false);
+      uint64_t d = nowUs() - a;
+      sum += d;
+      n++;
+      worst = std::max(worst, d);
+      if (t < 3) s.stats.corrMaxMm = 0;
+      maxZ = std::max(maxZ, c.pos.z);
+      hoverZ = c.pos.z;
+      flew |= c.pos.z > 2;
+      seen = std::max(seen, (int)s.remotes().size());
+      if (!s.alive()) throw std::runtime_error("Connection lost. " + s.lastError);
+      sleepUs(1000);
+    }
+    auto& k = s.stats;
+    printf(
+        "controller=%s flew=%s alt=%.1f rtt=%.1fms jitter=%.1fms loss_down=%.1f%% loss_up=%.1f%% input_margin=%.1fms "
+        "correction_mean=%.2fmm correction_max=%.1fmm attitude_corr=%.3fdeg jumps=%llu down=%.0fkbit/s update_mean=%lluus "
+        "update_max=%lluus others=%d\n",
+        s.fcName.c_str(), flew ? "yes" : "no", hoverZ, k.rttMs, k.jitterMs, k.downLoss, k.upLoss, k.marginMs, k.corrMm,
+        k.corrMaxMm, k.corrDeg, (unsigned long long)k.jumps, k.bytes * 8.0 / secs / 1000, (unsigned long long)(sum / n),
+        (unsigned long long)worst, seen);
+    return flew ? 0 : 1;
+  } catch (std::exception& e) {
+    fprintf(stderr, "error: %s\n", e.what());
+    return 1;
+  }
+}

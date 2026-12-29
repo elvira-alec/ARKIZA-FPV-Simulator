@@ -1,0 +1,1074 @@
+#include <condition_variable>
+#include <csignal>
+#include <cstdarg>
+#include <cstdio>
+#include <ctime>
+#include <deque>
+#include <set>
+#include <thread>
+#include "config.h"
+#include "protocol.h"
+#include "tunnel.h"
+#include "../render/worker_proto.h"
+#ifdef __linux__
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <sched.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+using namespace fpv;
+static std::atomic<bool> g_stop{false};
+static void logf(const char* f, ...) {
+  char t[32];
+  time_t n = time(nullptr);
+  strftime(t, sizeof t, "%Y-%m-%dT%H:%M:%SZ", gmtime(&n));
+  char b[900];
+  va_list a;
+  va_start(a, f);
+  vsnprintf(b, sizeof b, f, a);
+  va_end(a);
+  fprintf(stderr, "%s %s\n", t, b);
+}
+static std::string clean(const std::string& s, size_t mx) {
+  std::string o;
+  for (unsigned char c : s)
+    if (c >= 32 && c < 127 && c != '"' && c != '\\' && o.size() < mx) o += c;
+  return o.empty() ? "pilot" : o;
+}
+
+struct Hist {  // step-time statistics
+  std::vector<uint32_t> v;
+  void add(uint32_t x) { v.push_back(x); }
+  std::string text() {
+    if (v.empty()) return "no data";
+    std::sort(v.begin(), v.end());
+    double m = 0;
+    for (auto x : v) m += x;
+    char b[160];
+    snprintf(b, sizeof b, "mean %.1f us, p50 %u, p99 %u, p99.9 %u, max %u", m / v.size(), v[v.size() / 2], v[v.size() * 99 / 100],
+             v[v.size() * 999 / 1000], v.back());
+    v.clear();
+    return b;
+  }
+};
+struct Peer {
+  bool relay = false;
+  uint32_t flow = 0;
+  Addr a;
+  bool set = false;
+};
+struct Player {
+  int id = 0;
+  std::string name, ip, tokenName;
+  bool admin = false, host = false;
+  uint32_t session = 0;
+  Sealer tx;
+  Opener rx;
+  Peer peer;
+  std::shared_ptr<TlsStream> ctl;
+  QuadConfig cfg;
+  QuadParams params;
+  Rates rates;
+  Craft craft;
+  std::unique_ptr<SitlFc> sitl;
+  uint8_t epoch = 0;
+  LapState lap;
+  bool resetHeld = false;
+  int slot = 0;
+  struct In {
+    uint32_t block = 0;
+    InputSample s;
+  };
+  In in[256];
+  uint32_t newest = 0, lastSeen = 0;
+  InputSample held;
+  uint64_t lastRxUs = 0;
+  uint32_t echoUs = 0;
+  uint32_t hostInputId = 0;
+  uint32_t appliedInputId = 0;
+  InputSample hostSample;
+  RateLimit udpRate{450, 900};
+  uint64_t lossTop = 0, lossRx = 0, rxCount = 0, lossT = 0;
+  uint8_t loss = 0;
+  bool sitlFailed = false;
+};
+using PlayerPtr = std::shared_ptr<Player>;
+
+struct Server {
+  ServerConfig cfg;
+  Database db;
+  World world;
+  std::string mapId;
+  TokenStore tokens;
+  std::unique_ptr<TlsServer> tls;
+  SimOptions opt;
+  std::string dhash;
+  std::mutex mu;
+  std::map<uint32_t, PlayerPtr> players;
+  uint32_t tick = 1000;
+  int nextId = 1;
+  std::condition_variable cv;
+  uint32_t cvTick = 0;
+  std::mutex cvMu;
+  Sock udp = kNoSock;
+  std::unique_ptr<RelayTunnel> relay;
+  std::atomic<int> conns{0}, hostViewers{0};
+  std::mutex ipMu;
+  struct IpState {
+    RateLimit rl{0.5, 12};
+    int fails = 0;
+    uint64_t banUntil = 0;
+  };
+  std::map<std::string, IpState> ips;
+  std::vector<std::thread> threads;
+  explicit Server(const ServerConfig& c) : cfg(c), tokens(c.stateDir + "/tokens.json") {
+    db.load(cfg.dataDir);
+    dhash = dataHash(cfg.dataDir);
+    setMap(cfg.map);
+  }
+  void setMap(const std::string& m) {
+    if (m.empty() || m.find_first_of("/.\\") != std::string::npos) throw std::runtime_error("bad map name");
+    World w = World::load(cfg.dataDir + "/maps/" + m + ".json");
+    std::lock_guard<std::mutex> l(mu);
+    world = w;
+    mapId = m;
+    for (auto& [s, p] : players) respawn(*p);
+  }
+  void respawn(Player& p) {
+    double used = 0;
+    (void)used;
+    uint32_t sd = p.craft.seed;
+    Rates r = p.rates;
+    bool saw = p.craft.fc.sawDisarm;
+    (void)saw;
+    p.craft = Craft{};
+    p.craft.seed = sd;
+    p.craft.fc.rates = r;
+    resetQuad(p.craft.s, p.params, world, p.slot);
+    p.epoch++;
+    p.lap = {};
+  }
+
+  // ---- simulation thread ----
+  void simLoop() {
+#ifdef __linux__
+    if (cfg.simCore >= 0) {
+      cpu_set_t s;
+      CPU_ZERO(&s);
+      CPU_SET(cfg.simCore, &s);
+      if (pthread_setaffinity_np(pthread_self(), sizeof s, &s)) logf("warn: cannot pin simulation to core %d", cfg.simCore);
+    }
+    if (cfg.realtime) {
+      sched_param sp{};
+      sp.sched_priority = 20;
+      if (pthread_setschedparam(pthread_self(), SCHED_FIFO | SCHED_RESET_ON_FORK, &sp))
+        logf("note: no real-time priority (needs CAP_SYS_NICE); using normal scheduling");
+    }
+#endif
+    uint64_t next = nowUs(), report = next + 60000000;
+    uint64_t late = 0;
+    Hist h;
+    int div = 0;
+    const int every = std::max(1, 1000 / cfg.stateHz);
+    while (!g_stop) {
+      uint64_t now = nowUs();
+      if (now < next) {
+        waitUntil(next);
+        now = nowUs();
+      }
+      if (now - next > 100000) {
+        late += (now - next) / 1000;
+        next = now;
+      }  // stalled: drop time rather than spiral
+      uint64_t t0 = nowUs();
+      {
+        std::lock_guard<std::mutex> l(mu);
+        stepAll();
+      }
+      uint32_t dt = uint32_t(nowUs() - t0);
+      next += 1000;
+      if (!players.empty()) h.add(dt);
+      if (++div >= every) {
+        div = 0;
+        {
+          std::lock_guard<std::mutex> l(cvMu);
+          cvTick++;
+        }
+        cv.notify_all();
+      }
+      if (now > report) {
+        report = now + 60000000;
+        if (!h.v.empty()) {
+          size_t n = h.v.size();
+          std::string s = h.text();
+          logf("perf step_time %s, samples %zu, dropped_ms %llu, players %zu", s.c_str(), n, (unsigned long long)late,
+               players.size());
+        }
+        late = 0;
+      }
+    }
+  }
+  static void waitUntil(uint64_t us) {
+#ifdef __linux__
+    timespec t{time_t(us / 1000000), long(us % 1000000) * 1000};
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, nullptr);
+#else
+    uint64_t n = nowUs();
+    if (us > n + 2000) sleepUs(us - n - 1500);
+    while (nowUs() < us) std::this_thread::yield();
+#endif
+  }
+  RcInput inputFor(Player& p) {
+    if (p.host) {
+      p.appliedInputId = p.hostInputId;
+      p.held = p.hostSample;
+    } else {
+      uint32_t b = (tick - cfg.radioLatencyMs) / kBlock;
+      auto& e = p.in[b & 255];
+      if (e.block == b) p.held = e.s;
+    }
+    bool rst = p.held.flags & 8;
+    if (rst && !p.resetHeld) respawn(p);
+    p.resetHeld = rst;
+    RcInput r = unpackRc(p.held);
+    if (nowUs() - p.lastRxUs > 1000000) { r = RcInput{}; }  // link lost: failsafe disarm
+    return r;
+  }
+  void stepAll() {
+    tick++;
+    FcIn in[33];
+    Player* ps[33];
+    FcOut out[33];
+    bool sent[33];
+    int n = 0;
+    for (auto& [s, p] : players) {
+      if (n >= 33) break;
+      ps[n] = p.get();
+      RcInput rc = inputFor(*p);
+      in[n] = p->craft.sense(p->params, rc, tick / kBlock, opt, tick);
+      n++;
+    }
+    for (int i = 0; i < n; i++) {
+      sent[i] = false;
+      if (ps[i]->sitl) try {
+          ps[i]->sitl->send(in[i], 1000);
+          sent[i] = true;
+        } catch (std::exception&) { sitlDied(*ps[i]); }
+    }
+    for (int i = 0; i < n; i++)
+      if (!sent[i]) out[i] = ps[i]->craft.fc.step(in[i], 1e-3);
+    for (int i = 0; i < n; i++)
+      if (sent[i]) try {
+          out[i] = ps[i]->sitl->recv();
+        } catch (std::exception&) {
+          sitlDied(*ps[i]);
+          out[i] = ps[i]->craft.fc.step(in[i], 1e-3);
+        }
+    for (int i = 0; i < n; i++) {
+      Player& p = *ps[i];
+      V3 a = p.craft.s.pos;
+      p.craft.apply(p.params, world, out[i], opt, tick);
+      if (!p.craft.s.crashed) updateLap(world, p.lap, a, p.craft.s.pos, tick);
+    }
+  }
+  void sitlDied(Player& p) {
+    p.sitl.reset();
+    p.sitlFailed = true;
+    logf("error: Betaflight SITL for player %d stopped, using the built-in controller", p.id);
+  }
+
+  // ---- datagrams ----
+  void sendTo(const Peer& p, const Bytes& b) {
+    if (!p.set) return;
+    if (p.relay) {
+      if (relay) relay->sendUdp(p.flow, b.data(), b.size());
+    } else
+      udpSend(udp, p.a, b.data(), b.size());
+  }
+  void onDatagram(const uint8_t* d, size_t n, const Peer& from) {
+    if (n < kUdpOverhead || d[0] != 'F') return;
+    PlayerPtr p;
+    {
+      std::lock_guard<std::mutex> l(mu);
+      auto it = players.find(packetSession(d));
+      if (it == players.end()) return;
+      p = it->second;
+    }
+    uint64_t now = nowUs();
+    if (!p->udpRate.take(now)) return;
+    Bytes pl;
+    uint8_t type;
+    InputPacket ip;
+    if (!p->rx.open(d, n, pl, type) || type != kInput || !decode(pl, ip)) return;
+    std::lock_guard<std::mutex> l(mu);
+    p->peer = from;
+    p->peer.set = true;
+    p->rxCount++;
+    if (p->rx.lastSeq < p->rx.top) return;  // late duplicate
+    p->lastRxUs = now;
+    p->echoUs = ip.clientUs;
+    uint32_t cur = tick / kBlock;
+    if (ip.newestBlock > cur + 200) return;
+    for (size_t i = 0; i < ip.samples.size() && i < ip.newestBlock; i++) {
+      uint32_t b = ip.newestBlock - (uint32_t)i;
+      if (b + 50 < cur) break;
+      auto& e = p->in[b & 255];
+      if (e.block != b) {
+        e.block = b;
+        e.s = ip.samples[i];
+      }
+    }
+    p->newest = std::max(p->newest, ip.newestBlock);
+    if (now - p->lossT > 1000000) {
+      uint64_t ex = p->rx.top - p->lossTop, got = p->rxCount - p->lossRx;
+      if (p->lossT && ex) p->loss = (uint8_t)std::lround(100.0 * (got >= ex ? 0 : ex - got) / ex);
+      p->lossTop = p->rx.top;
+      p->lossRx = p->rxCount;
+      p->lossT = now;
+    }
+  }
+  void rxLoop() {
+    uint8_t b[2048];
+    while (!g_stop) {
+      Peer p;
+      int n = udpRecv(udp, p.a, b, sizeof b, 200);
+      if (n > 0) onDatagram(b, n, p);
+    }
+  }
+  static OtherState other(const Player& p) {
+    OtherState o;
+    o.id = (uint8_t)p.id;
+    o.pos = p.craft.s.pos;
+    o.vel = p.craft.s.vel;
+    o.q = p.craft.s.q;
+    for (int i = 0; i < 4; i++) o.rpm[i] = (uint8_t)clampv(p.craft.s.motorW[i] / 25, 0.0, 255.0);
+    o.flags = (p.craft.s.crashed ? 1 : 0) | (p.craft.out.armed ? 2 : 0);
+    return o;
+  }
+  void txLoop() {
+    uint32_t seen = 0;
+    struct Out {
+      PlayerPtr p;
+      StatePacket s;
+      Peer to;
+    };
+    while (!g_stop) {
+      {
+        std::unique_lock<std::mutex> l(cvMu);
+        cv.wait_for(l, std::chrono::milliseconds(200), [&] { return cvTick != seen || g_stop; });
+        seen = cvTick;
+      }
+      std::vector<Out> o;
+      {
+        std::lock_guard<std::mutex> l(mu);
+        uint64_t now = nowUs();
+        std::vector<OtherState> all;
+        for (auto& [s, p] : players) all.push_back(other(*p));
+        for (auto& [s, p] : players) {
+          if (!p->peer.set || p->host) continue;
+          StatePacket k;
+          k.tick = tick;
+          k.echoUs = p->echoUs;
+          k.echoHoldUs = (uint16_t)std::min<uint64_t>(now - p->lastRxUs, 65535);
+          k.lastBlock = p->newest;
+          k.margin = (int16_t)clampv<int64_t>((int64_t)p->newest * kBlock - tick, -30000, 30000);
+          k.upLoss = p->loss;
+          k.own.s = p->craft.s;
+          for (int i = 0; i < 3; i++) k.own.iterm[i] = p->craft.out.iterm[i];
+          k.own.armed = p->craft.out.armed;
+          for (int i = 0; i < 2; i++) k.own.attErr[i] = p->craft.out.attErr[i];
+          k.own.epoch = p->epoch;
+          k.own.lap = p->lap;
+          for (auto& t : all)
+            if (t.id != p->id) k.others.push_back(t);
+          o.push_back({p, k, p->peer});
+        }
+      }
+      for (auto& x : o) sendTo(x.to, x.p->tx.seal(kState, x.p->session, encode(x.s)));
+    }
+  }
+
+  // ---- login and control ----
+  bool ipAllowed(const std::string& ip) {
+    std::lock_guard<std::mutex> l(ipMu);
+    if (ips.size() > 20000) ips.clear();
+    auto& s = ips[ip];
+    uint64_t n = nowUs();
+    return n >= s.banUntil && s.rl.take(n);
+  }
+  void ipFail(const std::string& ip) {
+    std::lock_guard<std::mutex> l(ipMu);
+    auto& s = ips[ip];
+    if (++s.fails >= 5) {
+      s.banUntil = nowUs() + 600000000ull;
+      s.fails = 0;
+      logf("auth ban ip=%s minutes=10", ip.c_str());
+    }
+  }
+  void acceptLoop() {
+    Sock l = tcpListen(cfg.bind, cfg.port);
+    if (l == kNoSock) {
+      logf("fatal: cannot listen on tcp %d", cfg.port);
+      g_stop = true;
+      return;
+    }
+    while (!g_stop) {
+      Addr a;
+      Sock s = tcpAccept(l, a, 200);
+      if (s != kNoSock) onTcp(s, a.ip());
+    }
+    closeSock(l);
+  }
+  void onTcp(Sock s, std::string ip) {
+    if (!ipAllowed(ip)) {
+      logf("connect ip=%s result=rate_limited", ip.c_str());
+      closeSock(s);
+      return;
+    }
+    if (conns >= 64) {
+      closeSock(s);
+      return;
+    }
+    conns++;
+    std::thread([this, s, ip] {
+      try {
+        serve(s, ip);
+      } catch (std::exception& e) { logf("connection error ip=%s: %s", ip.c_str(), e.what()); }
+      conns--;
+    }).detach();
+  }
+  json hello() {
+    return {{"proto", kProto},
+            {"data_hash", dhash},
+            {"modes", {{"client_render", cfg.clientRender}, {"host_render", cfg.hostRender}}}};
+  }
+  void applySetup(Player& p, const json& q) {
+    QuadConfig c = p.cfg;
+    std::string preset = q.value("quad", c.preset.empty() ? "freestyle5" : c.preset);
+    if (!db.quads.count(preset)) throw std::runtime_error("Unknown quad '" + clean(preset, 32) + "'.");
+    if (preset != c.preset) c = db.quads.at(preset);
+    c.motor = q.value("motor", c.motor);
+    c.prop = q.value("prop", c.prop);
+    c.battery = q.value("battery", c.battery);
+    QuadParams np = buildQuad(db, c);
+    Rates r = q.contains("rates") ? ratesFromJson(q["rates"]) : p.rates;
+    std::unique_ptr<SitlFc> f;
+    if (cfg.fc == "sitl") f = std::make_unique<SitlFc>(cfg.sitlPath, cfg.dataDir + "/betaflight_base.cli", c.cli, r);
+    std::lock_guard<std::mutex> l(mu);
+    p.cfg = c;
+    p.params = np;
+    p.rates = r;
+    p.sitl.swap(f);
+    p.sitlFailed = false;
+    respawn(p);
+  }
+  json roster() {
+    json a = json::array();
+    for (auto& [s, p] : players)
+      a.push_back({{"id", p->id},
+                   {"name", p->name},
+                   {"quad", p->cfg.preset},
+                   {"motor", p->cfg.motor},
+                   {"prop", p->cfg.prop},
+                   {"battery", p->cfg.battery},
+                   {"rates", ratesToJson(p->rates)},
+                   {"fc", p->sitl ? "betaflight" : "builtin"}});
+    return {{"type", "roster"}, {"map", mapId}, {"players", a}};
+  }
+  void broadcastRoster() {
+    std::string m;
+    std::vector<std::shared_ptr<TlsStream>> v;
+    {
+      std::lock_guard<std::mutex> l(mu);
+      m = roster().dump();
+      for (auto& [s, p] : players)
+        if (!p->host) v.push_back(p->ctl);
+    }
+    for (auto& c : v) c->sendMsg(m);
+  }
+  PlayerPtr join(const std::string& ip, const std::string& tn, bool admin, const json& q, std::shared_ptr<TlsStream> t,
+                 bool host) {
+    auto p = std::make_shared<Player>();
+    p->ip = ip;
+    p->tokenName = tn;
+    p->admin = admin;
+    p->ctl = t;
+    p->host = host;
+    p->name = clean(q.value("name", tn), 20);
+    {
+      std::lock_guard<std::mutex> l(mu);
+      if ((int)players.size() >= cfg.maxPlayers) throw std::runtime_error("The server is full.");
+      p->id = nextId++;
+      if (nextId > 250) nextId = 1;
+      std::set<int> used;
+      for (auto& [s, o] : players) used.insert(o->slot);
+      while (used.count(p->slot)) p->slot++;
+    }
+    randomBytes(&p->session, 4);
+    p->tx.key.resize(32);
+    p->rx.key.resize(32);
+    randomBytes(p->tx.key.data(), 32);
+    randomBytes(p->rx.key.data(), 32);
+    randomBytes(&p->craft.seed, 4);
+    applySetup(*p, q);
+    p->lastRxUs = nowUs();
+    {
+      std::lock_guard<std::mutex> l(mu);
+      if (players.count(p->session) || (int)players.size() >= cfg.maxPlayers) throw std::runtime_error("The server is full.");
+      players[p->session] = p;
+    }
+    logf("join id=%d name=\"%s\" token=%s ip=%s quad=%s mode=%s", p->id, p->name.c_str(), tn.c_str(), ip.c_str(),
+         p->cfg.preset.c_str(), host ? "host_render" : "client_render");
+    return p;
+  }
+  void leave(PlayerPtr p) {
+    {
+      std::lock_guard<std::mutex> l(mu);
+      players.erase(p->session);
+    }
+    logf("leave id=%d name=\"%s\"", p->id, p->name.c_str());
+    broadcastRoster();
+  }
+  bool login(const std::string& ip, const std::string& token, std::string& name, bool& admin) {
+    bool ok = tokens.check(token, name, admin);
+    logf("login ip=%s result=%s%s%s", ip.c_str(), ok ? "ok" : "denied", ok ? " token=" : "", ok ? name.c_str() : "");
+    if (!ok) {
+      ipFail(ip);
+      sleepUs(400000);
+    }
+    return ok;
+  }
+  void serve(Sock s, const std::string& ip) {
+    auto t = tls->accept(s);
+    if (!t) {
+      logf("connect ip=%s result=tls_failed", ip.c_str());
+      return;
+    }
+    uint8_t h[4];
+    if (!t->readFull(h, 4, 5000)) return;
+    if (!memcmp(h, "GET ", 4)) {
+      http(t, ip);
+      return;
+    }
+    uint32_t n;
+    memcpy(&n, h, 4);
+    n = ntohl(n);
+    if (n > 8192) return;
+    std::string m(n, 0);
+    if (!t->readFull(&m[0], n, 5000)) return;
+    json q = json::parse(m);
+    std::string name;
+    bool admin = false;
+    if (q.value("type", "") != "login" || !login(ip, q.value("token", ""), name, admin)) {
+      t->sendMsg(json{{"ok", false}, {"error", "Access denied. Check your token."}}.dump());
+      return;
+    }
+    if (q.value("proto", 0) != kProto) {
+      t->sendMsg(json{{"ok", false}, {"error", "Client and server versions differ."}}.dump());
+      return;
+    }
+    json info = hello();
+    info["ok"] = true;
+    t->sendMsg(info.dump());
+    PlayerPtr p;
+    while (!g_stop) {  // one loop handles probing, joining and later changes
+      if (!t->recvMsg(m, 500, 16384)) {
+        if (!t->alive()) break;
+        if (p && nowUs() - p->lastRxUs > 15000000) {
+          logf("timeout id=%d", p->id);
+          break;
+        }
+        continue;
+      }
+      try {
+        q = json::parse(m);
+        std::string ty = q.value("type", "");
+        if (ty == "probe") {
+          std::string blob(clampv(q.value("bytes", 0), 0, 400000), 'x');
+          t->writeAll(&n, 0);
+          uint32_t k = htonl((uint32_t)blob.size());
+          std::string o((char*)&k, 4);
+          t->writeAll((o + blob).data(), 4 + blob.size());
+        } else if (ty == "join" && !p) {
+          if (!cfg.clientRender) throw std::runtime_error("This server only offers host rendering.");
+          if (q.value("data_hash", "") != dhash)
+            throw std::runtime_error("Your data files differ from the server's. Install the same version.");
+          p = join(ip, name, admin, q, t, false);
+          json o = {{"type", "joined"},
+                    {"id", p->id},
+                    {"session", p->session},
+                    {"key_up", b64url(p->rx.key.data(), 32)},
+                    {"key_down", b64url(p->tx.key.data(), 32)},
+                    {"seed", p->craft.seed},
+                    {"tick", tick},
+                    {"state_hz", cfg.stateHz},
+                    {"radio_latency_ms", cfg.radioLatencyMs},
+                    {"map", mapId},
+                    {"fc", p->sitl ? "betaflight" : "builtin"},
+                    {"admin", admin}};
+          t->sendMsg(o.dump());
+          broadcastRoster();
+        } else if (ty == "setup" && p) {
+          if (p->craft.out.armed) throw std::runtime_error("Disarm before changing the quad or rates.");
+          applySetup(*p, q);
+          broadcastRoster();
+        } else if (ty == "map" && p) {
+          if (!p->admin) throw std::runtime_error("Only an admin token can change the map.");
+          setMap(q.value("map", ""));
+          broadcastRoster();
+        } else if (ty == "bye")
+          break;
+      } catch (std::exception& e) { t->sendMsg(json{{"type", "error"}, {"error", clean(e.what(), 300)}}.dump()); }
+    }
+    if (p) leave(p);
+  }
+
+  // ---- browser: static page plus WebSocket for HOST_RENDER ----
+  static bool wsSend(TlsStream& t, int op, const void* p, size_t n) {
+    std::string h;
+    h += char(0x80 | op);
+    if (n < 126)
+      h += char(n);
+    else if (n < 65536) {
+      h += char(126);
+      h += char(n >> 8);
+      h += char(n);
+    } else {
+      h += char(127);
+      for (int i = 7; i >= 0; i--) h += char((uint64_t)n >> (8 * i));
+    }
+    h.append((const char*)p, n);
+    return t.writeAll(h.data(), h.size());
+  }
+  static int wsRecv(TlsStream& t, std::string& o, int ms) {  // opcode, 0 on timeout, -1 on close
+    uint8_t h[2];
+    int k = t.readSome(h, 1, ms);
+    if (k <= 0) return k;
+    if (!t.readFull(h + 1, 1, 3000)) return -1;
+    uint64_t n = h[1] & 127;
+    if (!(h[1] & 128) || !(h[0] & 128)) return -1;
+    if (n == 126) {
+      uint8_t b[2];
+      if (!t.readFull(b, 2, 3000)) return -1;
+      n = b[0] << 8 | b[1];
+    } else if (n == 127)
+      return -1;
+    if (n > 4096) return -1;
+    uint8_t mask[4];
+    if (!t.readFull(mask, 4, 3000)) return -1;
+    o.resize(n);
+    if (n && !t.readFull(&o[0], n, 3000)) return -1;
+    for (size_t i = 0; i < n; i++) o[i] ^= mask[i & 3];
+    int op = h[0] & 15;
+    return op == 8 ? -1 : op;
+  }
+  void http(std::shared_ptr<TlsStream> t, const std::string& ip) {
+    std::string r = "GET ";
+    char c;
+    while (r.size() < 8192 && r.find("\r\n\r\n") == std::string::npos) {
+      if (!t->readFull(&c, 1, 5000)) return;
+      r += c;
+    }
+    std::string path = r.substr(4, r.find(' ', 4) - 4);
+    auto hdr = [&](const std::string& k) {
+      std::string low;
+      for (char x : r) low += (char)tolower(x);
+      size_t p = low.find("\r\n" + k + ":");
+      if (p == std::string::npos) return std::string();
+      p += k.size() + 3;
+      size_t e = r.find("\r\n", p);
+      std::string v = r.substr(p, e - p);
+      v.erase(0, v.find_first_not_of(' '));
+      return v;
+    };
+    auto reply = [&](const char* st, const char* ct, const std::string& b) {
+      std::string o = std::string("HTTP/1.1 ") + st + "\r\nContent-Type: " + ct +
+                      "\r\nContent-Length: " + std::to_string(b.size()) +
+                      "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: "
+                      "DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n" +
+                      b;
+      t->writeAll(o.data(), o.size());
+    };
+    if (path == "/" || path == "/index.html") {
+      std::ifstream f(cfg.webDir + "/index.html");
+      reply(cfg.hostRender ? "200 OK" : "404 Not Found", "text/html; charset=utf-8",
+            cfg.hostRender ? std::string{std::istreambuf_iterator<char>(f), {}} : "HOST_RENDER is not enabled on this server.");
+      return;
+    }
+    std::string key = hdr("sec-websocket-key"), origin = hdr("origin"), host = hdr("host");
+    if (path != "/ws" || key.empty() || !cfg.hostRender || origin != "https://" + host) {
+      reply("404 Not Found", "text/plain", "Not found");
+      return;
+    }
+    std::string a = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    Bytes d = sha1(a.data(), a.size());
+    std::string o = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
+                    b64std(d.data(), 20) + "\r\n\r\n";
+    t->writeAll(o.data(), o.size());
+    std::string m, name;
+    bool admin = false;
+    if (wsRecv(*t, m, 10000) != 1) return;
+    json q = json::parse(m);
+    auto fail = [&](const std::string& e) {
+      std::string s = json{{"type", "error"}, {"error", clean(e, 300)}}.dump();
+      wsSend(*t, 1, s.data(), s.size());
+      t->close();
+    };
+    if (!login(ip, q.value("token", ""), name, admin)) {
+      fail("Access denied. Check your token.");
+      return;
+    }
+    if (hostViewers >= cfg.hrMax) {
+      fail("All host-render slots are in use.");
+      return;
+    }
+    hostViewers++;
+    struct Dec {
+      std::atomic<int>& n;
+      ~Dec() { n--; }
+    } dec{hostViewers};
+    PlayerPtr p;
+    try {
+      p = join(ip, name, admin, q, t, true);
+    } catch (std::exception& e) {
+      fail(e.what());
+      return;
+    }
+    broadcastRoster();
+    try {
+      hostSession(*t, *p);
+    } catch (std::exception& e) {
+      logf("host_render error: %s", e.what());
+      fail(e.what());
+    }
+    leave(p);
+  }
+#ifdef __linux__
+  void hostSession(TlsStream& t, Player& p) {
+    int in[2], out[2];
+    if (pipe2(in, O_CLOEXEC) || pipe2(out, O_CLOEXEC)) throw std::runtime_error("cannot start the renderer");
+    std::string w = std::to_string(cfg.hrWidth), h = std::to_string(cfg.hrHeight), f = std::to_string(cfg.hrFps),
+                k = std::to_string(cfg.hrKbps);
+    pid_t pid = fork();
+    if (pid == 0) {
+      dup2(in[0], 0);
+      dup2(out[1], 1);
+      if (nice(5) == -1) {}
+      execl(cfg.workerPath.c_str(), cfg.workerPath.c_str(), cfg.dataDir.c_str(), w.c_str(), h.c_str(), f.c_str(), k.c_str(),
+            cfg.hrEncoder.c_str(), cfg.hrGl.c_str(), (char*)nullptr);
+      _exit(127);
+    }
+    ::close(in[0]);
+    ::close(out[1]);
+    fcntl(in[1], F_SETPIPE_SZ, 65536);
+    fcntl(in[1], F_SETFL, O_NONBLOCK);
+    std::atomic<bool> stop{false};
+    std::atomic<uint64_t> bytes{0}, frames{0};
+    std::thread feed([&] {
+      uint64_t next = nowUs();
+      const uint64_t step = 1000000 / cfg.hrFps;
+      while (!stop && !g_stop) {
+        next += step;
+        uint64_t n = nowUs();
+        if (n < next)
+          sleepUs(next - n);
+        else if (n > next + 100000)
+          next = n;
+        WorkerFrame wf;
+        memset((void*)&wf, 0, sizeof wf);
+        fill(wf, p);
+        ssize_t r = write(in[1], &wf, sizeof wf);
+        if (r < 0 && errno != EAGAIN) break;
+        if (r > 0 && r != (ssize_t)sizeof wf) break;
+      }
+    });
+    std::thread vid([&] {
+      auto rd = [&](void* b, size_t n) {
+        size_t o = 0;
+        while (o < n) {
+          ssize_t r = read(out[0], (char*)b + o, n - o);
+          if (r <= 0) return false;
+          o += r;
+        }
+        return true;
+      };
+      std::string buf;
+      while (!stop) {
+        WorkerPacket wp;
+        if (!rd(&wp, sizeof wp) || wp.magic != kWorkerMagic || wp.size > 4000000) break;
+        buf.resize(sizeof wp + wp.size);
+        memcpy(&buf[0], &wp, sizeof wp);
+        if (!rd(&buf[sizeof wp], wp.size)) break;
+        if (!wsSend(t, 2, buf.data(), buf.size())) break;
+        bytes += wp.size;
+        if (wp.kind == 2) frames++;
+      }
+      if (!stop) t.close();
+    });
+    std::string m;
+    uint64_t t0 = nowUs();
+    for (;;) {
+      int op = wsRecv(t, m, 1000);
+      if (op < 0 || g_stop) break;
+      if (op == 9) wsSend(t, 10, m.data(), m.size());
+      if (op == 2 && m.size() == 13) {
+        Bytes b(m.begin(), m.end());
+        Reader r(b);
+        uint32_t id = r.get<uint32_t>();
+        InputSample s = getSample(r);
+        std::lock_guard<std::mutex> l(mu);
+        p.hostInputId = id;
+        p.hostSample = s;
+        p.lastRxUs = nowUs();
+      }
+    }
+    stop = true;
+    ::close(in[1]);
+    kill(pid, SIGTERM);
+    feed.join();
+    vid.join();
+    ::close(out[0]);
+    waitpid(pid, nullptr, 0);
+    double sec = (nowUs() - t0) * 1e-6;
+    logf("host_render id=%d frames=%llu fps=%.1f kbps=%.0f", p.id, (unsigned long long)frames, frames / sec,
+         bytes * 8 / sec / 1000);
+  }
+  void fill(WorkerFrame& f, Player& me) {
+    std::lock_guard<std::mutex> l(mu);
+    f.magic = kWorkerMagic;
+    f.inputId = me.appliedInputId;
+    f.tick = tick;
+    snprintf(f.map, sizeof f.map, "%s", mapId.c_str());
+    int n = 0;
+    auto add = [&](Player& p) {
+      auto& q = f.quads[n++];
+      auto& s = p.craft.s;
+      for (int i = 0; i < 3; i++) q.pos[i] = (float)s.pos[i];
+      q.q[0] = (float)s.q.w;
+      q.q[1] = (float)s.q.x;
+      q.q[2] = (float)s.q.y;
+      q.q[3] = (float)s.q.z;
+      for (int i = 0; i < 4; i++) q.w[i] = (float)s.motorW[i];
+      snprintf(q.preset, sizeof q.preset, "%s", p.cfg.preset.c_str());
+    };
+    add(me);
+    for (auto& [s, p] : players)
+      if (p.get() != &me && n < kWorkerQuads) add(*p);
+    f.count = n;
+    auto& s = me.craft.s;
+    auto& o = f.osd;
+    o.volts = (float)s.vbat;
+    o.cells = me.params.cells;
+    o.amps = (float)s.amps;
+    o.mah = (float)s.usedAh * 1000;
+    o.throttle = unpackRc(me.held).throttle;
+    o.armed = me.craft.out.armed;
+    o.crashed = s.crashed;
+    o.mode = unpackRc(me.held).mode;
+    double r, pi, y;
+    toEuler(s.q, r, pi, y);
+    o.roll = (float)r;
+    o.pitch = (float)pi;
+    o.alt = (float)s.pos.z;
+    o.speed = (float)len(s.vel);
+    o.rtt = -1;
+    o.loss = 0;
+    o.lq = 100;
+    o.lap = me.lap.laps;
+    o.lapMs = me.lap.start >= 0 ? float(tick - me.lap.start) : -1;
+    o.bestMs = (float)me.lap.best;
+    o.gate = me.lap.next;
+    o.gates = (int)world.gates.size();
+    o.flightMs = 0;
+  }
+#else
+  void hostSession(TlsStream&, Player&) { throw std::runtime_error("HOST_RENDER needs a Linux server."); }
+#endif
+  void run() {
+    tls = std::make_unique<TlsServer>(cfg.stateDir + "/server.crt", cfg.stateDir + "/server.key");
+    if (tokens.empty()) {
+      std::string t = tokens.issue("owner", true), f = cfg.stateDir + "/owner.token";
+      if (!writePrivateFile(f, t + "\n")) throw std::runtime_error("cannot write " + f);
+      logf("first run: owner token written to %s (mode 0600). Move it to your client, then delete the file.", f.c_str());
+    }
+    if (cfg.fc == "sitl") {
+      try {
+        SitlFc probe(cfg.sitlPath, cfg.dataDir + "/betaflight_base.cli", {}, Rates{});
+      } catch (std::exception& e) {
+        logf("warn: %s. Using the built-in controller.", e.what());
+        cfg.fc = "builtin";
+      }
+    }
+    udp = udpBind(cfg.bind, cfg.port);
+    if (udp == kNoSock) throw std::runtime_error("cannot bind udp " + std::to_string(cfg.port));
+    logf("fpv_server port=%d (tcp+udp) map=%s controller=%s state_hz=%d host_render=%s", cfg.port, cfg.map.c_str(),
+         cfg.fc.c_str(), cfg.stateHz, cfg.hostRender ? "on (experimental)" : "off");
+    logf("certificate fingerprint sha256:%s", tls->fingerprint.c_str());
+    if (!cfg.relayHost.empty()) {
+      std::ifstream f(cfg.relaySecretFile);
+      std::string s;
+      f >> s;
+      Bytes k = unb64url(s);
+      if (k.size() < 32) throw std::runtime_error("relay secret missing or too short: " + cfg.relaySecretFile);
+      relay = std::make_unique<RelayTunnel>(
+          cfg.relayHost, cfg.relayPort, k, [this](Sock x, std::string ip) { onTcp(x, ip); },
+          [this](uint32_t fl, const uint8_t* d, size_t n) {
+            Peer p;
+            p.relay = true;
+            p.flow = fl;
+            onDatagram(d, n, p);
+          });
+    }
+    threads.emplace_back([this] { simLoop(); });
+    threads.emplace_back([this] { rxLoop(); });
+    threads.emplace_back([this] { txLoop(); });
+    acceptLoop();
+    for (auto& t : threads) t.join();
+    relay.reset();
+    for (int i = 0; i < 60 && conns > 0; i++) sleepUs(50000);
+    logf("stopped");
+    fflush(stderr);
+    _exit(0);
+  }
+};
+static int bench(const ServerConfig& c, int players, int seconds) {
+  Database db;
+  db.load(c.dataDir);
+  World w = World::load(c.dataDir + "/maps/" + c.map + ".json");
+  SimOptions o;
+  std::vector<QuadParams> prm;
+  for (auto& [k, q] : db.quads) prm.push_back(buildQuad(db, q));
+#ifdef __linux__
+  if (c.simCore >= 0) {
+    cpu_set_t s;
+    CPU_ZERO(&s);
+    CPU_SET(c.simCore, &s);
+    sched_setaffinity(0, sizeof s, &s);
+  }
+#endif
+  for (int mode = 0; mode < 2; mode++) {
+    std::vector<Craft> cr(players);
+    std::vector<std::unique_ptr<SitlFc>> f(players);
+    for (int i = 0; i < players; i++) {
+      cr[i].seed = i + 1;
+      resetQuad(cr[i].s, prm[i % prm.size()], w, i);
+    }
+    if (mode) try {
+        for (int i = 0; i < players; i++)
+          f[i] =
+              std::make_unique<SitlFc>(c.sitlPath, c.dataDir + "/betaflight_base.cli", prm[i % prm.size()].config.cli, Rates{});
+      } catch (std::exception& e) {
+        printf("sitl: skipped (%s)\n", e.what());
+        break;
+      }
+    Hist h;
+    uint64_t t0 = nowUs();
+    double sum = 0;
+    int n = seconds * 1000;
+    for (int t = 1; t <= n; t++) {
+      uint64_t a = nowUs();
+      std::vector<FcIn> in(players);
+      for (int i = 0; i < players; i++) {
+        RcInput r;
+        r.arm = t > 50;
+        r.throttle = t > 100 ? .3f + .1f * std::sin(t * .002f + i) : 0;
+        r.roll = .4f * std::sin(t * .004f + i);
+        r.pitch = .2f * std::cos(t * .003f);
+        auto& q = prm[i % prm.size()];
+        if (cr[i].s.crashed || t % 4000 == 0) {
+          uint32_t sd = cr[i].seed;
+          bool sw = cr[i].fc.sawDisarm;
+          cr[i] = Craft{};
+          cr[i].seed = sd;
+          cr[i].fc.sawDisarm = sw;
+          resetQuad(cr[i].s, q, w, i);
+        }
+        in[i] = cr[i].sense(q, r, t / 4, o, t);
+        if (mode) f[i]->send(in[i], 1000);
+      }
+      for (int i = 0; i < players; i++)
+        cr[i].apply(prm[i % prm.size()], w, mode ? f[i]->recv() : cr[i].fc.step(in[i], 1e-3), o, t);
+      uint32_t d = uint32_t(nowUs() - a);
+      h.add(d);
+      sum += d;
+    }
+    double real = (nowUs() - t0) * 1e-6;
+    printf("%-10s players=%d steps=%d  %s  budget_used=%.1f%%  speed=%.0fx real time\n", mode ? "sitl" : "builtin", players, n,
+           h.text().c_str(), sum / n / 10, seconds / real);
+    fflush(stdout);
+  }
+  return 0;
+}
+int main(int argc, char** argv) {
+  std::string conf = "server.json", add, rev;
+  int nb = 0, sec = 10;
+  bool list = false, fp = false, admin = false;
+  for (int i = 1; i < argc; i++) {
+    std::string a = argv[i];
+    auto v = [&] {
+      if (i + 1 >= argc) {
+        fprintf(stderr, "missing value for %s\n", a.c_str());
+        exit(2);
+      }
+      return std::string(argv[++i]);
+    };
+    if (a == "--config")
+      conf = v();
+    else if (a == "--add-token")
+      add = v();
+    else if (a == "--admin")
+      admin = true;
+    else if (a == "--revoke-token")
+      rev = v();
+    else if (a == "--list-tokens")
+      list = true;
+    else if (a == "--fingerprint")
+      fp = true;
+    else if (a == "--bench")
+      nb = std::stoi(v());
+    else if (a == "--bench-seconds")
+      sec = std::stoi(v());
+    else {
+      fprintf(stderr,
+              "usage: fpv_server [--config server.json] [--add-token NAME [--admin]] [--revoke-token NAME] [--list-tokens] "
+              "[--fingerprint] [--bench PLAYERS [--bench-seconds N]]\n");
+      return 2;
+    }
+  }
+  try {
+    netInit();
+    ServerConfig c;
+    c.load(conf);
+    if (nb) return bench(c, nb, sec);
+    TokenStore ts(c.stateDir + "/tokens.json");
+    if (!add.empty()) {
+      printf("%s\n", ts.issue(clean(add, 32), admin).c_str());
+      fprintf(stderr, "Shown once. Restart the server to use it.\n");
+      return 0;
+    }
+    if (!rev.empty()) {
+      puts(ts.revoke(rev) ? "revoked; restart the server to apply" : "no such token");
+      return 0;
+    }
+    if (list) {
+      for (auto& [n, e] : ts.list().items()) printf("%s%s\n", n.c_str(), e.value("admin", false) ? " (admin)" : "");
+      return 0;
+    }
+    if (fp) {
+      printf("%s\n", TlsServer(c.stateDir + "/server.crt", c.stateDir + "/server.key").fingerprint.c_str());
+      return 0;
+    }
+    signal(SIGINT, [](int) { g_stop = true; });
+    signal(SIGTERM, [](int) { g_stop = true; });
+#ifdef __linux__
+    mlockall(MCL_CURRENT);
+#endif
+    Server(c).run();
+  } catch (std::exception& e) {
+    fprintf(stderr, "fatal: %s\n", e.what());
+    return 1;
+  }
+}
