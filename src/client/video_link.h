@@ -1,12 +1,13 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
-#include "world.h"
+#include "physics.h"
 namespace fpv {
 // Strength of an analogue 5.8 GHz picture between the quad and the pilot, who stands at the start.
 struct VideoLink {
-  float snow = 0, look = 0, roll = 0;  // noise 0..1; how analogue the picture is at all 0..1; picture heights it has slipped
-  double t = 0, rollV = 0, lost = 0, nextRay = 0, blocked = 0, shade = 0;
+  static constexpr double kWorst = .56;  // the worst picture inside the map: rough, but the way ahead stays visible
+  float snow = 0, look = 0;              // noise 0..1; how analogue the picture is at all 0..1
+  double t = 0, nextRay = 0, blocked = 0, shade = 0;
   static double wave(double x, uint32_t s) {  // smooth noise 0..1
     const double i = std::floor(x), f = x - i, k = f * f * (3 - 2 * f);
     return hash01((uint32_t)(int64_t)i, s, 77) * (1 - k) + hash01((uint32_t)((int64_t)i + 1), s, 77) * k;
@@ -25,7 +26,7 @@ struct VideoLink {
         const double left = len(pos - at) - 0.4;
         double hit = 0;
         if (left <= 0 || !w.raycast(at, dir, left, hit, n, c)) break;
-        blocked += 8, at = at + dir * (hit + 0.6);
+        blocked += 6, at = at + dir * (hit + 0.6);
       }
     }
     shade += (blocked - shade) * std::min(1.0, dt * 9);
@@ -37,23 +38,22 @@ struct VideoLink {
   void step(const World& w, V3 pos, Quat q, int mode, double hull, int fate, double lq, double dt) {
     t += dt;
     double s = 0;
-    if (mode == 2) s = .05 + .95 * std::pow(clampv((loss(w, pos, q, dt) + (100 - lq) * .3 - 33) / 27, 0.0, 1.0), 1.4);
+    if (mode == 2) {  // fades bit by bit inside the map, and is only lost altogether beyond its edge
+      const double weak = std::max(0.0, loss(w, pos, q, dt) + (100 - lq) * .3 - 37) / 24;
+      s = .03 + (kWorst - .03) * (1 - std::exp(-std::pow(weak, 1.5)));
+      const double beyond = (std::max(std::fabs(pos.x), std::fabs(pos.y)) / w.size - 1) / .12;
+      s += (1 - s) * clampv(beyond, 0.0, 1.0);
+    }
     if (mode != 1) {
       const double worn = clampv((hull - .3) * .9, 0.0, .6), gap = clampv((wave(t * 1.7, 5) - .5) / .3, 0.0, 1.0);
-      const double b = fate == 2 ? 1 : fate == 3 ? .92 : worn * (.35 + .9 * gap + .25 * wave(t * 9, 6));  // a loose plug
+      const double b = fate == 2 || fate == kOutOfRange ? 1
+                       : fate == 3                      ? .92
+                                                        : std::min(kWorst, worn * (.35 + .9 * gap + .25 * wave(t * 9, 6)));
       s = 1 - (1 - s) * (1 - clampv(b, 0.0, 1.0));
     }
     snow += float((s - snow) * std::min(1.0, dt * 25));
     if (mode == 1) snow = 0;
     look = mode == 2 ? 1 : clampv(snow / .12f, 0.f, 1.f);
-    if ((lost -= dt) > 0) {
-      roll = float(std::fmod(roll + rollV * dt + 1, 1.0));
-    } else {  // the receiver finds the start of the picture again
-      roll = roll > .5f ? 1 - (1 - roll) * float(std::exp(-dt * 18)) : roll * float(std::exp(-dt * 18));
-      const double r = hash01((uint32_t)(t * 1e4), 3, 9);
-      if (snow > .45f && r < dt * 3.5 * (snow - .35f))
-        lost = .12 + .5 * hash01((uint32_t)(t * 1e4), 4, 9), rollV = r * 1e3 - std::floor(r * 1e3) > .4 ? 1.3 : -.8;
-    }
   }
   bool on() const { return look > .01f; }
 };

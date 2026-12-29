@@ -2,6 +2,11 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.19
+- Analogue picture: more range, cleaner and with stronger colours when the signal is good.
+- A weak signal gets worse step by step but never goes black inside the map. It is only lost beyond the edge.
+- The picture no longer jumps up or down as a whole.
+
 ## 1.0.18
 - All graphics levels run much faster and look the same: what is hidden is no longer painted, and water costs nothing while you do not see it.
 - When even Low is too slow, the picture is drawn at a lower resolution by itself, so that very old computers can fly too.
