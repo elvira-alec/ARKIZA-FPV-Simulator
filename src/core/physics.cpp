@@ -1,0 +1,115 @@
+#include "physics.h"
+namespace fpv {
+static double table(const double (*t)[2], int n, double x) {
+  if (x <= t[0][0]) return t[0][1];
+  for (int i = 1; i < n; i++) if (x <= t[i][0]) return t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (x - t[i - 1][0]) / (t[i][0] - t[i - 1][0]);
+  return t[n - 1][1];
+}
+double escDuty(double u) { static const double t[][2] = {{0, 0}, {.2, .30}, {.4, .49}, {.6, .64}, {.8, .835}, {1, 1}}; return table(t, 6, u); }
+double openCircuitCell(double soc, double vMax) {
+  static const double t[][2] = {{0, 3.27}, {.05, 3.61}, {.1, 3.69}, {.2, 3.75}, {.3, 3.79}, {.4, 3.81}, {.5, 3.84}, {.6, 3.87}, {.75, 3.99}, {.8, 4.02}, {.85, 4.08}, {.9, 4.11}, {.95, 4.15}, {1, 4.20}};
+  return table(t, 14, soc) + (vMax - 4.2) * clampv(soc, 0.0, 1.0);
+}
+static double ctScale(double x) { x = clampv(x, -0.6, 1.4); return 1 - 0.35 * x - 0.65 * x * std::fabs(x); }  // DA4052 5x3.75x3 J sweep, x = J/J0
+static double cpScale(double x) { x = clampv(x, -1.0, 1.4); return std::max(1 - 0.78 * x * x, -0.4); }
+static double smoothNoise(uint32_t seed, uint64_t tick, uint32_t ch, int period) {
+  uint64_t b = tick / period; double f = double(tick % period) / period; f = f * f * (3 - 2 * f);
+  return tickNoise(seed, b, ch) * (1 - f) + tickNoise(seed, b + 1, ch) * f;
+}
+void resetQuad(QuadState& s, const QuadParams& p, const World& w, int slot) {
+  s = QuadState{}; double a = w.spawnYaw; int row = slot / 4, colm = slot % 4;
+  s.pos = w.spawn + V3{-std::sin(a), std::cos(a), 0} * (1.2 * (colm - 1.5) * (slot ? 1 : 0)) - V3{std::cos(a), std::sin(a), 0} * (1.5 * row); s.pos.z += 0.03 + p.com.z;
+  s.q = Quat::axis({0, 0, 1}, a); s.vbat = openCircuitCell(1, p.vCellMax) * p.cells;
+}
+FcIn sensorRead(QuadState& s, const V3& prevW, const SimOptions& o, uint32_t seed, uint64_t tick, double dt) {
+  FcIn in; double k = 1 - std::exp(-2 * kPi * o.gyroLpfHz * dt), vib = 0; for (double m : s.motorW) vib += m / 4; vib = std::min(vib / 2500, 1.2);
+  for (int i = 0; i < 3; i++) {
+    double w = s.w[i] + (o.sensors ? o.gyroNoise * (0.2 + vib) * tickNoise(seed, tick, i) : 0), d = k * (w - s.gyroLp[i]);
+    s.gyroLp[i] += d; in.gyro[i] = s.gyroLp[i]; in.gyroDot[i] = (s.w[i] - prevW[i]) / dt;
+    in.acc[i] = s.acc[i] + (o.sensors ? o.accNoise * (0.2 + vib) * tickNoise(seed, tick, 3 + i) : 0);
+  }
+  double gd = len(in.gyroDot); if (gd > 2000) in.gyroDot = in.gyroDot * (2000 / gd);
+  in.att = s.q; return in;
+}
+void physicsStep(QuadState& s, const QuadParams& p, const World& world, const float motor[4], const SimOptions& o, uint32_t seed, uint64_t tick, double dt) {
+  const double D = p.propD, D4 = D * D * D * D, A = kPi * D * D / 4;
+  // Battery: open-circuit voltage, 70% ohmic and 30% polarisation (1.5 s) resistance, solved with the motors.
+  double soc = 1 - s.usedAh / p.capacityAh, dod = 1 - soc, r = p.rBatt * (1 + 0.8 * dod * dod * dod), r0 = 0.7 * r;
+  double voc = openCircuitCell(soc, p.vCellMax) * p.cells - s.vPol, num = voc, den = 1, duty[4];
+  for (int i = 0; i < 4; i++) { duty[i] = s.crashed ? 0 : escDuty(motor[i]); if (duty[i] > 0) { num += r0 * duty[i] * p.ke * s.motorW[i] / p.rEff; den += r0 * duty[i] * duty[i] / p.rEff; } }
+  double v = std::max(num / den, 0.0); s.amps = 0;
+  V3 up = s.q.rot({0, 0, 1}), vRel = s.q.inv(s.vel - o.wind), F, M; double spinH = 0, sumW = 0;
+  for (int i = 0; i < 4; i++) {
+    double w = s.motorW[i], n = w / (2 * kPi); V3 vp = vRel + cross(s.w, p.motorPos[i]);
+    double J = n > 5 ? vp.z / (n * D) : 0, x = J / p.j0, ct = p.ct0 * ctScale(x), cp = p.cp0 * cpScale(x);
+    double T = ct * kRho * n * n * D4, Q = cp * kRho * n * n * D4 * D / (2 * kPi), T0 = p.ct0 * kRho * n * n * D4;
+    // Descending into the wake: strongest near 0.4-1.4 times hover induced velocity, blown clear by sideways air.
+    double vh = std::sqrt(std::max(T0, 1e-6) / (2 * kRho * A)), xd = -vp.z / vh, lat = std::hypot(vp.x, vp.y) / vh;
+    double target = n > 20 ? clampv((xd - 0.15) / 0.5, 0.0, 1.0) * clampv((2.6 - xd) / 1.2, 0.0, 1.0) * std::exp(-lat * lat * 0.8) : 0;
+    s.wash[i] += (target - s.wash[i]) * dt / (target > s.wash[i] ? 0.06 : 0.15);
+    if (o.washStrength > 0) T *= 1 - o.washStrength * s.wash[i] * clampv(0.14 + 0.13 * smoothNoise(seed, tick, 10 + i, 22), 0.0, 0.5);
+    // Ground effect (Cheeseman-Bennett), height clamped so the measured ~20% peak gain is not exceeded.
+    double hAbove = s.pos.z + s.q.rot(p.motorPos[i]).z, R = D / 2;
+    if (hAbove < 4 * R && up.z > 0) { double k = R / (4 * std::max(hAbove, 0.62 * R)); T *= 1 + (1 / (1 - k * k) - 1) * up.z; }
+    // Motor: V = I R + ke w. Solved implicitly because the electrical damping is stiff on small motors.
+    double tauAero = Q, dnew;
+    if (duty[i] > 0) {
+      double a = p.ke * p.ke / p.rEff, b = p.ke * duty[i] * v / p.rEff - p.ke * p.i0 - tauAero + 2 * tauAero, c = w > 1 ? 2 * tauAero / w : 0;
+      dnew = (w + dt / p.jRotor * b) / (1 + dt / p.jRotor * (a + c));
+      double I = (duty[i] * v - p.ke * dnew) / p.rEff, lim = p.escAmp;
+      if (std::fabs(I) > lim) { I = clampv(I, -lim, lim); dnew = w + dt / p.jRotor * (p.ke * (I - p.i0) - tauAero); }
+      s.amps += I * duty[i];
+    } else dnew = w - dt / p.jRotor * (tauAero + p.ke * p.i0);
+    dnew = std::max(dnew, 0.0);
+    double react = -p.spin[i] * (Q + p.jRotor * (dnew - w) / dt);  // drag torque plus rotor acceleration
+    s.motorW[i] = dnew; spinH += p.spin[i] * p.jRotor * dnew; sumW += dnew;
+    V3 f{0, 0, T}; double kd = 0.0186 * kRho * D * D * D * w; f.x -= kd * vp.x; f.y -= kd * vp.y;  // rotor drag, linear in speed
+    F += f; M += cross(p.motorPos[i], f); M.z += react;
+  }
+  (void)sumW;
+  s.amps += 0.4; s.usedAh = clampv(s.usedAh + s.amps * dt / 3600, 0.0, p.capacityAh * 1.02);
+  s.vPol += (s.amps * 0.3 * r - s.vPol) * dt / 1.5; s.vbat = v;
+  for (int i = 0; i < 3; i++) F[i] -= 0.5 * kRho * p.cda[i] * std::fabs(vRel[i]) * vRel[i];
+  double rot = 0.5 * kRho * p.cda.z * p.radius * p.radius * p.radius; for (int i = 0; i < 3; i++) M[i] -= rot * std::fabs(s.w[i]) * s.w[i];
+  M += cross(s.w, V3{0, 0, spinH}) * -1;  // rotor gyroscopics
+  V3 Iw = p.inertia * s.w; V3 wd = p.inertiaInv * (M - cross(s.w, Iw));
+  s.w += wd * dt; for (int i = 0; i < 3; i++) s.w[i] = clampv(s.w[i], -60.0, 60.0);
+  V3 v0 = s.vel; s.vel += (s.q.rot(F) * (1 / p.mass) + V3{0, 0, -kG}) * dt;
+  // Contacts: body sphere plus one sphere per rotor.
+  V3 pts[5] = {{0, 0, 0}, p.motorPos[0], p.motorPos[1], p.motorPos[2], p.motorPos[3]}; double tipR = p.frame.ducted ? D / 2 * 0.75 : D / 2 * 0.62; s.onGround = false;
+  double bodyR = p.frame.ducted ? 0.012 : 0.03, crashV = p.frame.ducted ? 9.0 : 4.5;
+  // broad phase
+  V3 n; double dep;
+  if (world.contact(s.pos, p.radius + 0.05, n, dep)) for (int i = 0; i < 5; i++) {
+    V3 arm = s.q.rot(pts[i]), c = s.pos + arm; double rad = i ? std::min(tipR, 0.03) : bodyR;
+    // Rotor discs are flat: test the rim point nearest the obstacle as well as the hub.
+    for (int e = 0; e < (i ? 2 : 1); e++) {
+      if (e) { V3 t = n - up * dot(n, up); if (len(t) < 0.05) break; arm = arm - norm(t) * tipR; c = s.pos + arm; rad = 0.01; }
+      V3 cn; double cd; if (!world.contact(c, rad, cn, cd)) continue;
+      s.onGround |= cn.z > 0.7; s.pos += cn * (cd * 0.4);
+      V3 ra = arm - cn * rad, vw = s.vel + s.q.rot(cross(s.w, s.q.inv(ra))); double vn = dot(vw, cn);
+      if (vn >= 0) continue;
+      if (-vn > crashV) s.crashed = true;
+      V3 rb = s.q.inv(ra), nb = s.q.inv(cn); double invM = 1 / p.mass + dot(nb, cross(p.inertiaInv * cross(rb, nb), rb));
+      double j = -(1 + (vn < -0.3 ? world.restitution : 0)) * vn / invM; V3 J = cn * j, vt = vw - cn * vn; double lt = len(vt);
+      if (lt > 1e-6) { V3 td = vt * (-1 / lt), tb = s.q.inv(td); double im = 1 / p.mass + dot(tb, cross(p.inertiaInv * cross(rb, tb), rb)); J += td * std::min(lt / im, world.friction * j); }
+      s.vel += J * (1 / p.mass); s.w += p.inertiaInv * cross(rb, s.q.inv(J));
+    }
+  }
+  s.acc = s.q.inv((s.vel - v0) * (1 / dt) + V3{0, 0, kG}); for (int i = 0; i < 3; i++) s.acc[i] = clampv(s.acc[i], -156.0, 156.0);  // 16 g sensor range
+  s.pos += s.vel * dt; s.q = (s.q * Quat::rotvec(s.w * dt)).normalized();
+  double lim = world.size; if (std::fabs(s.pos.x) > lim || std::fabs(s.pos.y) > lim || s.pos.z > std::max(200.0, lim)) s.crashed = true;
+}
+BenchPoint thrustBench(const QuadParams& p, double duty, double V) {
+  double D4 = std::pow(p.propD, 4), w = 100;
+  for (int i = 0; i < 4000; i++) { double n = w / (2 * kPi), Q = p.cp0 * kRho * n * n * D4 * p.propD / (2 * kPi), I = (duty * V - p.ke * w) / p.rEff; w += 0.0005 / p.jRotor * 0.05 * (p.ke * (I - p.i0) - Q) * 4; }
+  double n = w / (2 * kPi); return {n * 60, p.ct0 * kRho * n * n * D4 / kG * 1000, (duty * V - p.ke * w) / p.rEff * duty};
+}
+void Craft::step(const QuadParams& p, const World& w, const RcInput& rc, uint32_t seq, const SimOptions& o, uint64_t tick, SitlFc* sitl) {
+  FcIn in = sensorRead(s, prevW, o, seed, tick, 1e-3); in.rc = rc; in.rcSeq = seq; prevW = s.w;
+  if (s.crashed) in.rc.arm = 0;
+  fc.yawDir = p.frame.propsOut ? -1.f : 1.f;
+  if (sitl) out = sitl->step(in, 1000); else out = fc.step(in, 1e-3);
+  physicsStep(s, p, w, out.motor, o, seed, tick, 1e-3);
+}
+}

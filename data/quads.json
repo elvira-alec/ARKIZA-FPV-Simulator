@@ -1,0 +1,140 @@
+{
+ "quads": [
+  {
+   "id": "freestyle5",
+   "name": "5-inch Freestyle 6S",
+   "frame": "source_one_v5",
+   "motor": "f60prov_1950",
+   "prop": "t5147",
+   "battery": "cnhl_1300_6s",
+   "esc": "speedybee_f405v4_55a",
+   "camera_tilt_deg": 25,
+   "extras": [
+    {
+     "name": "camera",
+     "mass_g": 9,
+     "pos_mm": [
+      68,
+      0,
+      16
+     ],
+     "dims_mm": [
+      20,
+      19,
+      19
+     ]
+    },
+    {
+     "name": "vtx",
+     "mass_g": 12,
+     "pos_mm": [
+      -45,
+      0,
+      14
+     ],
+     "dims_mm": [
+      30,
+      30,
+      8
+     ]
+    },
+    {
+     "name": "antennas_receiver",
+     "mass_g": 8,
+     "pos_mm": [
+      -85,
+      0,
+      20
+     ],
+     "dims_mm": [
+      30,
+      10,
+      40
+     ]
+    },
+    {
+     "name": "capacitor_wires_screws",
+     "mass_g": 28,
+     "pos_mm": [
+      -20,
+      0,
+      8
+     ],
+     "dims_mm": [
+      60,
+      30,
+      12
+     ]
+    }
+   ],
+   "cli": [],
+   "estimate": [
+    "extras (masses and positions)",
+    "camera_tilt_deg"
+   ]
+  },
+  {
+   "id": "air75",
+   "name": "BETAFPV Air75 II Freestyle",
+   "frame": "air75ii",
+   "motor": "bf0802_22000",
+   "prop": "gf1614",
+   "battery": "lava2_480_1s",
+   "esc": "matrix_1s_ii",
+   "camera_tilt_deg": 25,
+   "extras": [
+    {
+     "name": "canopy_camera_wires",
+     "mass_g": 4.72,
+     "pos_mm": [
+      6,
+      0,
+      14
+     ],
+     "dims_mm": [
+      26,
+      22,
+      16
+     ]
+    }
+   ],
+   "cli": [
+    "set yaw_motors_reversed = ON"
+   ],
+   "source": "Dry weight 21.3 g, 0802 22000KV, GF1614, 75 mm: https://betafpv.com/products/air75-ii-brushless-whoop-quadcopter",
+   "estimate": [
+    "canopy_camera_wires mass is the remainder that brings dry weight to the published 21.3 g"
+   ]
+  },
+  {
+   "id": "light3",
+   "name": "3-inch Toothpick 3S",
+   "frame": "generic3",
+   "motor": "f1404_3800",
+   "prop": "gf3016",
+   "battery": "tattu_450_3s",
+   "esc": "generic_3in_35a",
+   "camera_tilt_deg": 25,
+   "extras": [
+    {
+     "name": "camera_vtx",
+     "mass_g": 9,
+     "pos_mm": [
+      28,
+      0,
+      12
+     ],
+     "dims_mm": [
+      20,
+      19,
+      19
+     ]
+    }
+   ],
+   "cli": [],
+   "estimate": [
+    "frame, ESC and extras"
+   ]
+  }
+ ]
+}

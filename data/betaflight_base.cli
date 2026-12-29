@@ -1,0 +1,15 @@
+# Applied to every quad before its own settings. Real Betaflight 4.5 CLI syntax.
+feature -TELEMETRY
+feature AIRMODE
+aux 0 0 0 1700 2100 0 0
+aux 1 1 1 1700 2100 0 0
+aux 2 2 1 1300 1700 0 0
+set small_angle = 180
+set pwr_on_arm_grace = 0
+set acc_calibration = 0,0,0,1
+set pid_process_denom = 2
+set min_throttle = 1055
+set min_check = 1005
+set max_check = 1995
+set yaw_motors_reversed = OFF
+set motor_pwm_protocol = MULTISHOT
