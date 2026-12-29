@@ -3,3 +3,11 @@ build/
 __pycache__/
 dist/
 relay.secret
+
+# Made by a server or a test when it runs, never part of the source
+*.key
+*.crt
+*.token
+*.secret
+tokens.json
+/server.json
