@@ -2,6 +2,9 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.14
+- When the server updates itself, everybody online sees a message, and the game connects again by itself afterwards. Needs a server of version 1.0.14, and works from its next update on.
+
 ## 1.0.13
 - Online: the leaderboard is only on the screen while you fly a track, and only for that track. It goes away when you leave it.
 - Online: the three fastest pilots of today, this week and all time on that track. The server keeps them.

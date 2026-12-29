@@ -166,7 +166,7 @@ int main(int argc, char** argv) {
           const double d = len(o.pos - s.own().s.pos);
           closest = std::min(closest, t > 4 ? d : 1e9);
         }
-      if (!s.alive()) throw std::runtime_error("Connection lost. " + s.lastError);
+      if (!s.alive()) throw std::runtime_error("Connection lost. " + s.lastError + (s.updating ? " (update)" : ""));
       sleepUs(1000);
     }
     if (crash) {

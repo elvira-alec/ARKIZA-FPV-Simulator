@@ -158,6 +158,7 @@ void NetSession::handleControl(const json& j) {
   std::string t = j.value("type", "");
   if (t == "error") {
     lastError = j.value("error", "");
+    updating |= j.value("update", false);
     return;
   }
   if (t == "lobbies") return readLobbies(j);

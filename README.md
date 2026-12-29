@@ -36,7 +36,7 @@ sudo bash arkiza-server-install.run
 
 It prints the address and the owner token. Enter both in the game under "Online", then choose "Show lobbies".
 
-- **Updates** come from a private repository. Store a GitHub token that may only read it, once: `sudo arkiza-update --token`. Then `sudo arkiza-update` installs a new version, and `sudo arkiza-update --auto on` does that every night.
+- **Updates** come from a private repository. Store a GitHub token that may only read it, once: `sudo arkiza-update --token`. Then `sudo arkiza-update` installs a new version, and `sudo arkiza-update --auto on` does that every night. Pilots who are online get a message a few seconds before, and their game connects again by itself.
 - For play from outside your home, see the section about the server below.
 
 ### Linux desktop (optional)

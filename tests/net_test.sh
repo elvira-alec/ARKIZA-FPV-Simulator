@@ -21,7 +21,8 @@ grep -q "result=denied" srv.log; ck $? "denied login is logged"
 for i in 1 2 3 4 5 6; do "$B/fpv_bot" --data "$R/data" --token-file bad.token --port $P --seconds 1 >/dev/null 2>&1; done; grep -q "auth block" srv.log; ck $? "repeated failures are noticed"
 "$B/fpv_bot" --data "$R/data" --token-file owner.token --port $P --seconds 1 2>&1 | grep -q "in lobby"; ck $? "the right token still gets in from that address"
 grep -q "token_length=3 " srv.log; ck $? "the log tells the length of a wrong token, not the token"
-kill -0 ${pids[0]}; ck $? "server still running"; kill -TERM ${pids[0]}; wait ${pids[0]}; ck $? "clean shutdown"
+bot --seconds 8 > up.txt 2>&1 & u=$!; sleep 3; kill -USR1 ${pids[0]}; sleep 1; grep -q "update announced to 1 pilots" srv.log; ck $? "an update is announced"
+kill -0 ${pids[0]}; ck $? "server still running"; kill -TERM ${pids[0]}; wait ${pids[0]}; ck $? "clean shutdown"; wait $u; grep -q "(update)" up.txt; ck $? "pilots know why the connection ended"
 # Relay: fresh server that is reachable only through the relay port
 "$B/fpv_relay" --public-port $((P+1)) --tunnel-port $((P+2)) --secret-file relay.secret 2>relay.log & pids+=($!); sleep 0.5
 sed -i "s/{/{\"relay\":{\"host\":\"127.0.0.1\",\"port\":$((P+2)),\"secret_file\":\"relay.secret\"},/" server.json

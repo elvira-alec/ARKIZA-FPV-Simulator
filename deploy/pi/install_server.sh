@@ -5,6 +5,10 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run with sudo."; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 id fpvsim >/dev/null 2>&1 || useradd --system --home-dir /var/lib/fpvsim --shell /usr/sbin/nologin fpvsim
+# Tell the pilots who are online. Servers before 1.0.14 do not know the signal and would end by it.
+old=$(cat /opt/fpvsim/VERSION 2>/dev/null || echo 0)
+if systemctl is-active --quiet fpvsim-server && [ "$(printf '%s\n1.0.14\n' "$old" | sort -V | head -1)" = 1.0.14 ]; then
+  systemctl kill --kill-who=main -s USR1 fpvsim-server && sleep 6; fi
 systemctl stop fpvsim-server 2>/dev/null || true
 install -d /opt/fpvsim /etc/fpvsim; install -d -o fpvsim -g fpvsim -m 700 /var/lib/fpvsim
 for f in fpv_server fpv_relay fpv_bot fpv_flighttest fpv_render_worker betaflight_sitl pi_bench.sh; do

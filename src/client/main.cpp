@@ -2939,7 +2939,37 @@ struct App {
     fpv::drawText(px + (pw - fpv::textWidth("Paste", s)) / 2, y, s, "Paste", {240, 244, 246}, false);
   }
   double typed = 0;
+  double backUntil = 0, backNext = 0;  // the server is being updated: try again until then
+  void lost() {
+    const bool update = net->updating;
+    const std::string e = net->lastError.empty() ? "Connection to the server was lost." : net->lastError;
+    leave();
+    if (!update) return say(e);
+    go(Screen::Server);
+    backUntil = GetTime() + 180, backNext = GetTime() + 5;
+  }
+  // The server restarts with a new version. True while waiting for it.
+  bool comingBack() {
+    if (!backUntil) return false;
+    const float s = u();
+    title("SERVER UPDATE");
+    fpv::drawText(s * 4, s * 9, s, "The server is updating itself.", {240, 244, 246}, false);
+    fpv::drawText(s * 4, s * 11.5f, s, std::string("Connecting again by itself") + std::string(1 + int(GetTime() * 2) % 3, '.'),
+                  {160, 205, 225}, false);
+    footer("Esc stops waiting.");
+    if (menuKey(KEY_ESCAPE)) return backUntil = 0, true;
+    if (GetTime() < backNext) return true;
+    startOnline(false);
+    if (scr != Screen::Server)
+      backUntil = 0;
+    else if (GetTime() > backUntil)
+      backUntil = 0, say("The server did not come back within three minutes. Try again later.");
+    else
+      msg.clear(), backNext = GetTime() + 4;
+    return true;
+  }
   void server() {
+    if (comingBack()) return;
     float s = u(), y = s * 8, d = s * 2.6f;
     int i = 0;
     title("ONLINE");
@@ -3105,11 +3135,7 @@ struct App {
     std::vector<fpv::RemoteQuad> rem;
     if (net) {
       if (!paused) net->update(rc, rst, home_);
-      if (!net->alive()) {
-        std::string e = net->lastError.empty() ? "Connection to the server was lost." : net->lastError;
-        leave();
-        return say(e);
-      }
+      if (!net->alive()) { return lost(); }
       pos = net->viewPos();
       q = net->viewQuat();
       s = &net->own().s;
@@ -3413,7 +3439,7 @@ struct App {
     }
     if (!paused) autoGfx(dt);
     if (st.showFps) fpv::drawText(W - u() * 9, H - u() * 1.6f, u(), TextFormat("%.0f FPS", fps), {220, 226, 230});
-    if (net && !net->lastError.empty() && (errT += dt) > 6) net->lastError.clear(), errT = 0;
+    if (net && !net->lastError.empty() && !net->updating && (errT += dt) > 6) net->lastError.clear(), errT = 0;
     if (net && !net->lastError.empty()) fpv::drawText(u() * 4, H * 0.3f, u(), net->lastError, {255, 150, 120});
     if (toastT > 0 && !paused) fpv::drawText((W - fpv::textWidth(toast, u())) / 2, H * 0.30f, u(), toast, {255, 224, 120});
     if (flight < 3 && !demo && !paused && toastT <= 0) {
@@ -3623,10 +3649,7 @@ int main(int argc, char** argv) {
       else {
         if (a.net) {
           a.keepOnline();
-          if (!a.net->alive()) {
-            a.leave();
-            a.say("Connection to the server was lost.");
-          }
+          if (!a.net->alive()) { a.lost(); }
         } else
           a.pilot.settle(), a.rc = a.pilot.read(a.binds, a.pad, dt);
         if (a.scr == Screen::Menu)

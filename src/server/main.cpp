@@ -22,7 +22,7 @@
 #include <unistd.h>
 #endif
 using namespace fpv;
-static std::atomic<bool> g_stop{false};
+static std::atomic<bool> g_stop{false}, g_update{false};
 static void logf(const char* f, ...) {
   char t[32];
   time_t n = time(nullptr);
@@ -459,10 +459,23 @@ struct Server {
       }
     for (int i = 0; i < n && i < 256; i++) ps[i]->ghost &= close[i];
   }
+  void tellUpdate() {
+    std::vector<std::shared_ptr<TlsStream>> v;
+    {
+      std::lock_guard<std::mutex> l(mu);
+      for (auto& [s, p] : players)
+        if (!p->host) v.push_back(p->ctl);
+    }
+    logf("update announced to %zu pilots", v.size());
+    const std::string m =
+        json{{"type", "error"}, {"update", true}, {"error", "The server is updating itself. It is back in a moment."}}.dump();
+    for (auto& c : v) c->sendMsg(m);  // games before 1.0.14 show it as a plain message
+  }
   void recordLoop() {
     int64_t day = Records::dayOf(time(nullptr));
     while (!g_stop) {
       sleepUs(200000);
+      if (g_update.exchange(false)) tellUpdate();
       const int64_t today = Records::dayOf(time(nullptr));
       std::set<std::string> news;  // maps whose lists changed
       std::vector<std::shared_ptr<Lobby>> tell;
@@ -1346,6 +1359,9 @@ int main(int argc, char** argv) {
     }
     signal(SIGINT, [](int) { g_stop = true; });
     signal(SIGTERM, [](int) { g_stop = true; });
+#ifdef SIGUSR1
+    signal(SIGUSR1, [](int) { g_update = true; });  // from the installer, a few seconds before it stops the server
+#endif
 #ifdef __linux__
     mlockall(MCL_CURRENT);
 #endif

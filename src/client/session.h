@@ -79,6 +79,7 @@ class NetSession {
   LinkStats stats;
   World world;
   std::string mapId, lastError, fcName;
+  bool updating = false;  // the server said that it will restart with a new version
   bool alive() const { return ctl_ && ctl_->alive(); }
   const QuadParams& params() const { return params_; }
   const QuadConfig& config() const { return params_.config; }
