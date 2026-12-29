@@ -10,6 +10,7 @@
 #include "route.h"
 #include "session.h"
 #include "scene.h"
+#include "hd.h"
 #include "raylib.h"
 #include "rlgl.h"
 namespace fs = std::filesystem;
@@ -46,6 +47,9 @@ struct Settings {
   std::map<std::string, fpv::QuadConfig> builds;  // custom quads by name
   std::map<std::string, int> tiltFor;             // camera tilt the pilot chose for each quad
   int arrows = 1, versus = 0;
+  fpv::HdOptions hd = fpv::hdPreset(1);
+  int gfx = 1;          // 0 low (the classic look), 1 medium, 2 high, 3 ultra, 4 own choice
+  bool gfxAuto = true;  // go down by itself while the pilot has not chosen
   std::map<std::string, fpv::Rates> profiles;
   std::map<std::string, std::string> rateFor;             // quad -> rate profile
   std::map<std::string, fpv::TrialLap> laps;              // "map/quad" -> best lap with its splits
@@ -75,7 +79,7 @@ struct Settings {
   bool fullscreen = false, vsync = true, msaa = true, shadows = true, detail = true, textures = true, showFps = false;
   int fpsLimit = 0, scale = 100, range = 100;
   // Camera and OSD
-  int fov = 95, shake = 100, osdHide = 0, noise = 0, shape = 0, osdSize = 100, osdArea = 100;
+  int fov = 95, shake = 100, osdHide = fpv::kHideHorizon, noise = 0, shape = 0, osdSize = 100, osdArea = 100;
   bool imperial = false, sticks = false;
   double warnCell = 3.5;
   // Sound, percent
@@ -93,14 +97,27 @@ struct Settings {
         f("osd_horizon", horizon), f("osd_color", osdColor), f("course", course), f("course_arrows", arrows),
         f("compare_with", versus), f("rearm_after_reset", rearm), f("imperial", imperial), f("osd_sticks", sticks),
         f("cell_warning_v", warnCell);
+    f("graphics", gfx), f("graphics_auto", gfxAuto), f("hd_shadows", hd.shadows), f("hd_shadow_size", hd.shadowSize),
+        f("hd_reflections", hd.reflections), f("hd_ao", hd.ao), f("hd_gi", hd.gi), f("hd_rays", hd.rays),
+        f("hd_displacement", hd.displacement), f("hd_texture_size", hd.texSize), f("hd_trees", hd.trees), f("hd_grass", hd.grass),
+        f("hd_water", hd.water), f("hd_clouds", hd.clouds), f("hd_textures", hd.textures), f("hd_splat", hd.splat),
+        f("hd_masks", hd.masks), f("hd_sss", hd.sss), f("hd_edge_wear", hd.wear), f("hd_wind", hd.wind), f("hd_fxaa", hd.fxaa),
+        f("hd_bloom", hd.bloom), f("hd_exposure", hd.exposure), f("hd_sharpen", hd.sharpen), f("hd_motion_blur", hd.blur),
+        f("hd_lens", hd.lens), f("hd_particles", hd.particles);
     f("volume_master", volMaster), f("volume_motors", volMotor), f("volume_wind", volWind), f("volume_effects", volFx);
     f("sim_speed", simSpeed), f("auto_reset_s", autoReset);
   }
   void clampAll() {
     auto c = [](int& v, int lo, int hi) { v = fpv::clampv(v, lo, hi); };
-    c(fpsLimit, 0, 1000), c(scale, 25, 100), c(range, 30, 100), c(fov, 50, 130), c(shake, 0, 200), c(noise, 0, 2), c(shape, 0, 2),
+    c(fpsLimit, 0, 1000), c(scale, 25, 200), c(range, 30, 100), c(fov, 50, 130), c(shake, 0, 200), c(noise, 0, 2), c(shape, 0, 2),
         c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7), c(horizon, 0, 2), c(osdColor, 0, 3), c(course, 0, 2),
-        c(arrows, 0, 1), c(versus, 0, 1), c(osdArea, 60, 100), c(simSpeed, 10, 100), c(autoReset, 0, 10);
+        c(arrows, 0, 3), c(versus, 0, 1), c(osdArea, 60, 100), c(simSpeed, 10, 100), c(autoReset, 0, 10);
+    c(gfx, 0, 4), c(hd.shadows, 0, 3), c(hd.reflections, 0, 2), c(hd.ao, 0, 3), c(hd.gi, 0, 2), c(hd.rays, 0, 3),
+        c(hd.displacement, 0, 2), c(hd.trees, 0, 2), c(hd.grass, 0, 4), c(hd.water, 0, 2), c(hd.clouds, 0, 2),
+        c(hd.particles, 0, 3), c(hd.bloom, 0, 200), c(hd.exposure, 50, 200), c(hd.sharpen, 0, 100), c(hd.blur, 0, 100),
+        c(hd.lens, 0, 100);
+    hd.shadowSize = hd.shadowSize < 1500 ? 1024 : hd.shadowSize < 3000 ? 2048 : 4096;
+    hd.texSize = hd.texSize < 400 ? 256 : hd.texSize < 800 ? 512 : hd.texSize < 1500 ? 1024 : 2048;
     for (int* v : {&volMaster, &volMotor, &volWind, &volFx}) c(*v, 0, 100);
     warnCell = fpv::clampv(warnCell, 3.0, 4.0);
   }
@@ -190,7 +207,25 @@ struct Settings {
     if (!fpv::writePrivateFile(path, j.dump(1) + "\n")) fprintf(stderr, "cannot save %s\n", path.c_str());
   }
 };
-enum class Screen { Menu, Quad, Rates, Controls, Calibrate, Server, Settings, Video, View, Sound, Flight, Pause, Fly };
+enum class Screen {
+  Menu,
+  Quad,
+  Rates,
+  Controls,
+  Calibrate,
+  Server,
+  Settings,
+  Video,
+  Graphics,
+  Light,
+  Surface,
+  Picture,
+  View,
+  Sound,
+  Flight,
+  Pause,
+  Fly
+};
 struct App {
   fpv::Database db;
   std::string data;
@@ -232,7 +267,7 @@ struct App {
   int calStep = 0;
   fpv::Effects fx;
   RenderTexture2D rt{};
-  double brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0;
+  double slowT = 0, brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0;
   bool wasArmed = false, wasOk = true;
   int lastGate = 0, lastLaps = 0;
   fpv::V3 lastVel, eyeHold;
@@ -250,6 +285,7 @@ struct App {
   int64_t onlineTick = 0;
   fpv::V3 trialPos;
   std::string shot;
+  std::vector<double> photo;
   double demoT = 0;
   bool demoChase = false;
 
@@ -300,6 +336,14 @@ struct App {
     o.detail = st.detail;
     o.textures = st.textures;
     fpv::setRenderOptions(o);
+    fpv::HdOptions h = st.gfx == 4 ? st.hd : fpv::hdPreset(st.gfx);
+    h.range = o.range;
+    if (st.gfx)
+      if (const char* why = fpv::hdStart()) {
+        say(std::string("Only the low graphics level works here: ") + std::string(why).substr(0, 60), true);
+        st.gfx = 0;
+      }
+    fpv::hdSet(h, st.gfx > 0);
   }
   void applySound() {
     fpv::gSynth.master = st.volMaster / 100.f;
@@ -505,9 +549,11 @@ struct App {
   }
   void back() {
     Screen s = scr;
-    go(s == Screen::Video || s == Screen::View || s == Screen::Sound || s == Screen::Flight ? Screen::Settings
-       : s == Screen::Calibrate                                                             ? Screen::Controls
-                                                                                            : home());
+    go(s == Screen::Light || s == Screen::Surface || s == Screen::Picture ? Screen::Graphics
+       : s == Screen::Video || s == Screen::Graphics || s == Screen::View || s == Screen::Sound || s == Screen::Flight
+           ? Screen::Settings
+       : s == Screen::Calibrate ? Screen::Controls
+                                : home());
     if (s == Screen::Rates && flying) {  // the flight controller reads its rates when it starts
       if (net)
         net->sendControl({{"type", "setup"}, {"rates", fpv::ratesToJson(st.profiles[st.prof()])}});
@@ -975,16 +1021,18 @@ struct App {
     nav((int)o.size() + 1);
     footer(help.empty() ? "Left and right change a value. Esc goes back." : help);
   }
+  static constexpr const char* kGfx[] = {"low", "medium", "high", "ultra", "custom"};
   void settings() {
-    float s = u(), y = s * 8, d = s * 2.6f;
+    float s = u(), y = s * 8, d = s * 2.35f;
     title("SETTINGS");
-    if (row(0, y, "Video", "window, frame rate, detail", false) == 2) return go(Screen::Video);
-    if (row(1, y += d, "Camera and OSD", "field of view, tilt, display", false) == 2) return go(Screen::View);
-    if (row(2, y += d, "Sound", pct(st.volMaster), false) == 2) return go(Screen::Sound);
-    if (row(3, y += d, "Flight and damage", "damage, battery, wind (offline)", false) == 2) return go(Screen::Flight);
-    if (row(4, y += d, "Controls", "bindings and calibration", false) == 2) return go(Screen::Controls);
-    if (row(5, y += d, "Rates", st.prof(), false) == 2) return go(Screen::Rates);
-    if (row(6, y += d, "Reset these settings", "keeps controls, rates and server", false) == 2) {
+    if (row(0, y, "Video", "window, frame rate, resolution", false) == 2) return go(Screen::Video);
+    if (row(1, y += d, "Graphics", kGfx[st.gfx], false) == 2) return go(Screen::Graphics);
+    if (row(2, y += d, "Camera and OSD", "field of view, tilt, display", false) == 2) return go(Screen::View);
+    if (row(3, y += d, "Sound", pct(st.volMaster), false) == 2) return go(Screen::Sound);
+    if (row(4, y += d, "Flight and damage", "damage, battery, wind (offline)", false) == 2) return go(Screen::Flight);
+    if (row(5, y += d, "Controls", "bindings and calibration", false) == 2) return go(Screen::Controls);
+    if (row(6, y += d, "Rates", st.prof(), false) == 2) return go(Screen::Rates);
+    if (row(7, y += d, "Reset these settings", "keeps controls, rates and server", false) == 2) {
       Settings n;
       std::vector<json> v;
       n.prefs([&](const char*, auto& x) { v.push_back(x); });
@@ -996,8 +1044,8 @@ struct App {
       st.save();
       say("Settings are back to standard.", true);
     }
-    if (row(7, y += d, "Back", "", false) == 2) return back();
-    nav(8);
+    if (row(8, y += d, "Back", "", false) == 2) return back();
+    nav(9);
     footer("Everything is saved on this computer.");
   }
   void video() {
@@ -1008,16 +1056,113 @@ struct App {
           "Off gives the lowest delay but the picture can tear."},
          {"Frame rate limit", st.fpsLimit ? std::to_string(st.fpsLimit) + " fps" : "none",
           [&](int r) { st.fpsLimit = next<int>({0, 60, 75, 90, 120, 144, 165, 240, 360}, st.fpsLimit, r); }, ""},
-         {"Render resolution", pct(st.scale), [&](int r) { st.scale = next<int>({40, 50, 60, 70, 80, 90, 100}, st.scale, r); },
+         {"Render resolution", pct(st.scale),
+          [&](int r) { st.scale = next<int>({40, 50, 60, 70, 80, 90, 100, 125, 150, 200}, st.scale, r); },
           "Lower this first if flying is not smooth."},
-         {"View distance", pct(st.range), [&](int r) { st.range = next<int>({40, 60, 80, 100}, st.range, r); }, ""},
-         {"Shadows", onoff(st.shadows), [&](int) { st.shadows = !st.shadows; }, ""},
-         {"Surface textures", onoff(st.textures), [&](int) { st.textures = !st.textures; },
-          "Patterns on ground, walls, roofs, leaves and water."},
-         {"Grass and flowers", onoff(st.detail), [&](int) { st.detail = !st.detail; }, ""},
          {"Edge smoothing", onoff(st.msaa), [&](int) { st.msaa = !st.msaa; }, "Takes effect the next time the program starts."},
          {"Show frame rate", onoff(st.showFps), [&](int) { st.showFps = !st.showFps; }, ""}},
         &App::applyVideo);
+  }
+  // A change to a single effect turns the chosen preset into the pilot's own.
+  std::function<void(int)> own(std::function<void(int)> f) {
+    return [this, f](int r) {
+      if (st.gfx != 4) st.hd = fpv::hdPreset(st.gfx);
+      st.gfx = 4, st.gfxAuto = false;
+      f(r);
+    };
+  }
+  Opt level(const char* name, int& v, std::vector<const char*> names, const char* help) {
+    int cur = st.gfx == 4 ? v : 0;
+    if (st.gfx > 0 && st.gfx < 4) {  // show what the preset does
+      fpv::HdOptions keep = st.hd;
+      st.hd = fpv::hdPreset(st.gfx);
+      cur = v;
+      st.hd = keep;
+    }
+    int n = (int)names.size();
+    return {name, names[fpv::clampv(cur, 0, n - 1)], own([&v, n](int r) { v = (v + r + n) % n; }), help};
+  }
+  Opt sw(const char* name, bool& v, const char* help) {
+    return {name, onoff(st.gfx == 4 ? v : st.gfx > 0), own([&v](int) { v = !v; }), help};
+  }
+  template <class T>
+  Opt num(const char* name, T& v, std::vector<int> steps, const char* unit, const char* help) {
+    int cur = v;
+    if (st.gfx > 0 && st.gfx < 4) {
+      fpv::HdOptions keep = st.hd;
+      st.hd = fpv::hdPreset(st.gfx);
+      cur = v;
+      st.hd = keep;
+    }
+    return {name, std::to_string(cur) + unit, own([this, &v, steps](int r) { v = next<int>(steps, v, r); }), help};
+  }
+  void graphics() {
+    std::vector<Opt> o{{"Preset", kGfx[st.gfx],
+                        [&](int r) {
+                          st.gfx = (st.gfx + r + 5) % 5;
+                          st.gfxAuto = false;
+                        },
+                        "Low is the simple look and runs anywhere. Ultra wants a strong graphics card."},
+                       {"View distance", pct(st.range), [&](int r) { st.range = next<int>({40, 60, 80, 100}, st.range, r); }, ""},
+                       {"Render resolution", pct(st.scale),
+                        [&](int r) { st.scale = next<int>({40, 50, 60, 70, 80, 90, 100, 125, 150, 200}, st.scale, r); },
+                        "Above 100% smooths every edge, at a high price."}};
+    if (st.gfx) {
+      o.push_back(
+          {"Light and shadow", "...", [&](int) { go(Screen::Light); }, "Shadows, global illumination, occlusion, light shafts."});
+      o.push_back(
+          {"Surfaces and nature", "...", [&](int) { go(Screen::Surface); }, "Textures, relief, trees, grass, water, particles."});
+      o.push_back({"Picture", "...", [&](int) { go(Screen::Picture); }, "Glow, exposure, sharpness, motion blur, lens."});
+    } else {
+      o.push_back({"Shadows", onoff(st.shadows), [&](int) { st.shadows = !st.shadows; }, ""});
+      o.push_back({"Surface textures", onoff(st.textures), [&](int) { st.textures = !st.textures; },
+                   "Patterns on ground, walls, roofs, leaves and water."});
+      o.push_back({"Grass and flowers", onoff(st.detail), [&](int) { st.detail = !st.detail; }, ""});
+    }
+    options("GRAPHICS", o, &App::applyVideo);
+  }
+  void light() {
+    auto& h = st.hd;
+    options(
+        "LIGHT AND SHADOW",
+        {level("Shadows", h.shadows, {"off", "simple", "soft", "soft, real penumbra"}, "Soft shadows use Poisson disk sampling."),
+         num("Shadow detail", h.shadowSize, {1024, 2048, 4096}, " px", ""),
+         level("Global illumination", h.gi, {"off", "normal", "fine"},
+               "Light that bounces off ground and walls. Calculated in the background."),
+         level("Ambient occlusion", h.ao, {"off", "low", "medium", "high"}, "Darker corners and contact shadows."),
+         level("Volumetric light", h.rays, {"off", "low", "medium", "high"}, "Shafts of sunlight in the air. Needs shadows."),
+         sw("Subsurface scattering", h.sss, "Leaves and grass glow when the sun is behind them.")},
+        &App::applyVideo);
+  }
+  void surface() {
+    auto& h = st.hd;
+    options(
+        "SURFACES AND NATURE",
+        {sw("Procedural textures", h.textures, ""),
+         num("Texture detail", h.texSize, {256, 512, 1024, 2048}, " px", "2048 needs about 1 GB of video memory."),
+         level("Displacement", h.displacement, {"off", "normal", "fine"}, "Stones and joints with real depth."),
+         sw("Texture splatting", h.splat, "Grass, earth, rock and paths blend into each other."),
+         sw("Edge wear", h.wear, "Chipped and worn edges."),
+         sw("Alpha masks", h.masks, "Cut-out leaves. Off also removes grass and fractal trees."),
+         level("Fractal trees", h.trees, {"off", "normal", "detailed"}, "Trees grown branch by branch."),
+         level("Grass", h.grass, {"off", "low", "medium", "high", "ultra"}, ""), sw("Wind", h.wind, "Moves leaves and grass."),
+         level("Water", h.water, {"flat", "flow map", "flow and turbulence"}, ""),
+         level("Reflections", h.reflections, {"sky only", "half size", "full size"}, "Mirror image of the world in the water."),
+         level("Particles", h.particles, {"off", "few", "normal", "many"},
+               "Pollen, falling leaves, prop wash dust, spray, soft smoke.")},
+        &App::applyVideo);
+  }
+  void picture() {
+    auto& h = st.hd;
+    std::vector<int> p{0, 25, 50, 75, 100};
+    options("PICTURE",
+            {level("Clouds", h.clouds, {"off", "flat", "volumetric"}, ""),
+             num("Glow", h.bloom, {0, 25, 40, 50, 75, 100, 150, 200}, "%", ""),
+             num("Exposure", h.exposure, {50, 60, 70, 80, 90, 100, 110, 120, 140, 160, 200}, "%", ""),
+             num("Sharpen", h.sharpen, p, "%", ""), num("Motion blur", h.blur, p, "%", ""),
+             num("Lens effects", h.lens, p, "%", "Colour fringes, dark corners and grain of a small camera."),
+             sw("Edge smoothing", h.fxaa, "")},
+            &App::applyVideo);
   }
   void view() {
     auto bit = [&](int b) { return onoff(!(st.osdHide & b)); };
@@ -1198,8 +1343,8 @@ struct App {
       setCourse();
       st.save();
     }
-    if (row(i++, y += d, "Guide arrows", onoff(st.arrows), true)) {
-      st.arrows = !st.arrows;
+    if (int r = row(i++, y += d, "Guide arrows", std::vector<const char*>{"off", "small", "medium", "large"}[st.arrows], true)) {
+      st.arrows = (st.arrows + r + 4) % 4;
       setCourse();
       st.save();
     }
@@ -1455,6 +1600,7 @@ struct App {
     if (!paused && pilot.markPressed) mark(pos, s->vel, q, p->frame.ducted);
     if (trial.passed) {
       trial.passed = false;
+      route.forget();
       passT = wallT;
       ghost = trial.gates[trial.pass.gate];
       const auto& a = trial.pass;
@@ -1502,8 +1648,13 @@ struct App {
             fpv::Quat::axis({0, 0, 1}, std::atan2(l.y, l.x)) * fpv::Quat::axis({0, 1, 0}, -std::atan2(l.z, std::hypot(l.x, l.y)));
       }
     }
+    if (photo.size() == 5) {  // --photo x,y,height,yaw,pitch: a still camera for pictures of the maps
+      cam.pos = {photo[0], photo[1], std::max(w->ground(photo[0], photo[1]), w->waterZ) + photo[2]};
+      cam.q = fpv::Quat::axis({0, 0, 1}, photo[3] * fpv::kPi / 180) * fpv::Quat::axis({0, 1, 0}, -photo[4] * fpv::kPi / 180);
+      cam.fovY = 60;
+    }
     int rw = W, rh = H;
-    if (st.scale < 100) {
+    if (st.scale != 100) {
       rw = std::max(160, W * st.scale / 100);
       rh = std::max(90, H * st.scale / 100);
       if (rt.texture.width != rw || rt.texture.height != rh) {
@@ -1523,13 +1674,21 @@ struct App {
       fpv::drawCheckpoint(trial.gates[nx], 1);
       if (wallT - passT < 0.45) fpv::drawCheckpoint(ghost, float(1 - (wallT - passT) / 0.45), float((wallT - passT) * 1.2));
       if (st.arrows && fpv::canFly(*s, *p)) {
-        const double gap = p->frame.ducted ? 2.2 : 5;
+        const double gap = p->frame.ducted ? 1.6 : 3.6;
         if (auto l = route.leg(nx, lp->start < 0); l && !l->empty()) {
           double off = 1e9;
           for (auto& q2 : *l) off = std::min(off, fpv::len(q2 - pos));
           lostT = off > gap * 1.6 ? lostT + dt : 0;  // left the line: plan a new one from here
           if (lostT > 0.4 && !route.busy()) route.detour(pos, nx), lostT = 0;
-          fpv::drawArrows(*l, pos, gap, gap * 13);
+          std::vector<fpv::V3> line = *l;  // through the gate and on along the next two legs
+          double first = 0;
+          for (size_t i = 1; i < line.size(); i++) first += fpv::len(line[i] - line[i - 1]);
+          for (int k = 1; k <= 2 && k < n; k++)
+            if (auto m = route.leg((nx + k) % n, false); m && !m->empty())
+              line.insert(line.end(), m->begin() + 1, m->end());
+            else
+              break;
+          fpv::drawArrows(line, pos, gap, gap * 13, first, .55 + .45 * st.arrows);
         }
       }
     }
@@ -1568,11 +1727,15 @@ struct App {
       d.p = p;
       d.damage(*s);
       fx.watch(-1, *p, pos, q, lastVel, d.bladesLost, d.armGone, s->fate, true);
-      fx.draw(*w, dt * (net ? 1 : st.simSpeed / 100.0));
+      const double sdt = paused ? 0 : dt * (net ? 1 : st.simSpeed / 100.0);
+      fx.draw(*w, dt * (net ? 1 : st.simSpeed / 100.0), cam.q);
+      double rev = 0;
+      for (int i = 0; i < 4; i++) rev += std::fabs(s->motorW[i]) / 4;
+      fpv::drawAmbient(*w, cam, pos, p->radius, rev * p->propD / 2 / 100, sdt);
       lastVel = s->vel;
     }
     fpv::endScene();
-    if (st.scale < 100) rlDisableFramebuffer();
+    if (st.scale != 100) rlDisableFramebuffer();
     fpv::OsdData o{};
     o.volts = (float)s->vbat;
     o.cells = p->cells;
@@ -1631,7 +1794,7 @@ struct App {
       o.lq = 100;
     }
     fpv::beginOverlay(W, H);
-    if (st.scale < 100) {  // stretch the smaller picture over the window
+    if (st.scale != 100) {  // stretch the smaller picture over the window
       rlSetTexture(rt.texture.id);
       rlBegin(RL_QUADS);
       rlColor4ub(255, 255, 255, 255);
@@ -1649,7 +1812,7 @@ struct App {
       o.area = st.osdArea / 100.f;
       rlPushMatrix();
       rlTranslatef((W - vw) / 2.f, (H - vh) / 2.f, 0);
-      if (!paused) fpv::drawOsd(o, vw, vh);
+      if (!paused && photo.empty()) fpv::drawOsd(o, vw, vh);
       rlPopMatrix();
       if (vw < W)
         fpv::drawRect(0, 0, (W - vw) / 2.f, (float)H, {0, 0, 0}),
@@ -1657,6 +1820,16 @@ struct App {
       if (vh < H)
         fpv::drawRect(0, 0, (float)W, (H - vh) / 2.f, {0, 0, 0}),
             fpv::drawRect(0, (H + vh) / 2.f, (float)W, (H - vh) / 2.f + 1, {0, 0, 0});
+    }
+    if (st.gfx && st.gfxAuto && !paused && !demo) {  // too slow for this computer: one level down
+      slowT = flight > 4 && fps < 40 ? slowT + dt : 0;
+      if (slowT > 4) {
+        slowT = -4;  // let the change settle
+        st.gfx = st.gfx > 3 ? 1 : st.gfx - 1;
+        applyVideo();
+        st.save();
+        say(std::string("Graphics set to ") + kGfx[st.gfx] + " for smooth flying. Settings, Graphics changes it back.", true);
+      }
     }
     if (st.showFps) fpv::drawText(W - u() * 9, H - u() * 1.6f, u(), TextFormat("%.0f FPS", fps), {220, 226, 230});
     if (net && !net->lastError.empty() && (errT += dt) > 6) net->lastError.clear(), errT = 0;
@@ -1683,6 +1856,7 @@ int main(int argc, char** argv) {
   App a;
   int ww = 1280, wh = 720, frames = 0;
   bool local = false, online = false, uncapped = false;
+  int gfx = -1;
   std::string scrName;
   Settings over;
   for (int i = 1; i < argc; i++) {
@@ -1715,12 +1889,19 @@ int main(int argc, char** argv) {
       a.demo = std::stoi(v());
     else if (k == "--shot")
       a.shot = v();
-    else if (k == "--chase")
+    else if (k == "--photo") {
+      std::string s = v();
+      a.photo.resize(5);
+      if (sscanf(s.c_str(), "%lf,%lf,%lf,%lf,%lf", &a.photo[0], &a.photo[1], &a.photo[2], &a.photo[3], &a.photo[4]) != 5)
+        a.photo.clear();
+    } else if (k == "--chase")
       a.demoChase = true;
     else if (k == "--screen")
       scrName = v();
     else if (k == "--trust-new")
       a.trustNew = true;
+    else if (k == "--graphics")
+      gfx = std::stoi(v());
     else if (k == "--uncapped")
       uncapped = true;
     else {
@@ -1732,6 +1913,7 @@ int main(int argc, char** argv) {
   }
   SetTraceLogLevel(LOG_WARNING);
   a.st.load(configPath());
+  if (gfx >= 0) a.st.gfx = std::min(gfx, 4), a.st.gfxAuto = false;
   if (uncapped) a.st.vsync = false, a.st.fpsLimit = 0;
   SetConfigFlags(FLAG_WINDOW_RESIZABLE | (a.st.msaa ? FLAG_MSAA_4X_HINT : 0) | (a.st.vsync ? FLAG_VSYNC_HINT : 0));
   InitWindow(ww, wh, "FPV Simulator");
@@ -1760,9 +1942,11 @@ int main(int argc, char** argv) {
         if (!over.token.empty()) s.token = over.token;
       }
     }
-    std::map<std::string, Screen> sc{{"quad", Screen::Quad},     {"rates", Screen::Rates},       {"controls", Screen::Controls},
-                                     {"server", Screen::Server}, {"settings", Screen::Settings}, {"video", Screen::Video},
-                                     {"view", Screen::View},     {"sound", Screen::Sound},       {"flight", Screen::Flight}};
+    std::map<std::string, Screen> sc{
+        {"quad", Screen::Quad},         {"rates", Screen::Rates},     {"controls", Screen::Controls}, {"server", Screen::Server},
+        {"settings", Screen::Settings}, {"video", Screen::Video},     {"graphics", Screen::Graphics}, {"light", Screen::Light},
+        {"surface", Screen::Surface},   {"picture", Screen::Picture}, {"view", Screen::View},         {"sound", Screen::Sound},
+        {"flight", Screen::Flight}};
     if (sc.count(scrName)) a.scr = sc[scrName];
     double last = GetTime(), start = last;
     bool begun = false;
@@ -1829,6 +2013,18 @@ int main(int argc, char** argv) {
             break;
           case Screen::Settings:
             a.settings();
+            break;
+          case Screen::Graphics:
+            a.graphics();
+            break;
+          case Screen::Light:
+            a.light();
+            break;
+          case Screen::Surface:
+            a.surface();
+            break;
+          case Screen::Picture:
+            a.picture();
             break;
           case Screen::Video:
             a.video();

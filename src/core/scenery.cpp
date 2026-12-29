@@ -682,6 +682,16 @@ void addProp(World& w, const PropDef& d) {
   auto it = catalogue().find(d.type);
   if (it == catalogue().end()) throw std::runtime_error("map uses unknown scenery '" + d.type + "'");
   Build b(w, d);
+  const uint32_t s0 = (uint32_t)w.solids.size();
   it->second(b);
+  static const std::map<std::string, char> grow{{"oak", 'o'}, {"autumn", 'o'}, {"birch", 'b'}, {"birch_gold", 'b'}, {"pine", 'p'}, {"palm", 'm'}, {"bush", 'u'}, {"bush_autumn", 'u'}, {"grass", 'g'}, {"grass_dry", 'g'}};
+  auto g = grow.find(d.type);
+  if (g == grow.end() || w.solids.size() == s0) return;
+  Plant p{g->second, d.pos, {1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}, {}, s0, (uint32_t)w.solids.size(), d.seed};
+  for (uint32_t i = s0; i < p.s1; i++)
+    for (int a = 0; a < 3; a++) p.lo[a] = std::min(p.lo[a], w.solids[i].lo[a]), p.hi[a] = std::max(p.hi[a], w.solids[i].hi[a]);
+  p.leaf = w.faces[w.solids.back().f0].c;
+  if (p.kind == 'm') p.leaf = {84, 148, 74};
+  w.plants.push_back(p);
 }
 }  // namespace fpv

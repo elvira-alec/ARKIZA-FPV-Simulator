@@ -501,9 +501,14 @@ WorldStats worldStats() {
 }
 
 static const World* gCur = nullptr;
+SceneHooks gHooks;
+static bool gHooked = false;
 void beginScene(const Camera& c, int w, int h, const World& world) {
+  if (gHooks.begin) rlDrawRenderBatchActive();
+  gHooked = gHooks.begin && gHooks.begin(c, w, h, world);
   if (!gW.shader) loadShader();
-  if (gW.uid != world.uid) buildWorld(world);
+  if (gW.uid != world.uid && !gHooked) buildWorld(world);
+  gSun = world.theme.sun;
   gCur = &world;
   gEye = c.pos;
   auto& T = world.theme;
@@ -628,6 +633,11 @@ void drawWorld(int next) {
 }
 void drawWorld(const Gate* gate) {
   const World& w = *gCur;
+  if (gHooked) {
+    gHooks.draw();
+    if (gate) drawCheckpoint(*gate, 1);
+    return;
+  }
   rlDisableDepthMask();
   rlDisableDepthTest();
   drawSky(w.theme);
@@ -654,90 +664,136 @@ void drawWorld(const Gate* gate) {
   rlDisableShader();
   if (gate) drawCheckpoint(*gate, 1);
 }
-static const Color3 kGo{40, 255, 90};
-// A pane of green light in the opening. strength fades it, grow opens it up when it was just passed.
-void drawCheckpoint(const Gate& g, float strength, float grow) {
-  Frame3 f{g.c, Quat::axis({0, 0, 1}, g.yaw)};
-  const double y = g.w / 2 * (1 + grow), z = g.h / 2 * (1 + grow), glow = std::min(y, z) * 0.45,
-               bar = std::max(0.03, std::min(y, z) * 0.035);
-  const float t = (float)std::fmod(seconds(), 1000.0), pulse = 0.85f + 0.15f * std::sin(t * 5);
+// Panes and arrows are smooth shapes computed per pixel, so they stay clean at any size.
+static struct {
+  unsigned id = 0;
+  int locs[32], box = -1;
+} gGlow;
+static void glowShader(float hy, float hz, float mode, float time) {
+  if (!gGlow.id) {
+    bool es = rlGetVersion() == RL_OPENGL_ES_20 || rlGetVersion() == RL_OPENGL_ES_30;
+    std::string v = es ? "#version 100\nprecision highp float;\n#define IN attribute\n#define OUT varying\n"
+                       : "#version 330\n#define IN in\n#define OUT out\n";
+    std::string f =
+        es ? "#version 100\n#extension GL_OES_standard_derivatives : enable\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp "
+             "float;\n#else\nprecision mediump float;\n#endif\n#define IN varying\n#define COL gl_FragColor\n"
+           : "#version 330\n#define IN in\nout vec4 COL;\n#define SMOOTH\n";
+    v += "IN vec3 vertexPosition;IN vec2 vertexTexCoord;IN vec4 vertexColor;uniform mat4 mvp;OUT vec2 t;OUT vec4 c;"
+         "void main(){t=vertexTexCoord;c=vertexColor;gl_Position=mvp*vec4(vertexPosition,1.0);}";
+    f += R"(IN vec2 t;IN vec4 c;uniform vec4 box;
+float seg(vec2 p,vec2 a,vec2 b){vec2 d=b-a;return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.0,1.0));}
+float wide(float d){
+#if defined(SMOOTH) || defined(GL_OES_standard_derivatives)
+return max(fwidth(d),1e-4);
+#else
+return 0.03;
+#endif
+}
+void main(){
+ if(box.z<0.5){ // arrow: a rounded chevron, bright at the tip and fading along its wings
+  vec2 p=vec2(abs(t.x),t.y);
+  float d=seg(p,vec2(0.0,0.42),vec2(0.62,-0.20))-0.115,w=wide(d);
+  float body=smoothstep(w,-w,d),halo=exp(-max(d,0.0)*7.0)*0.34*smoothstep(1.0,0.55,length(t));
+  float along=smoothstep(-0.36,0.5,t.y);
+  vec3 k=mix(c.rgb,vec3(1.0),body*(0.15+0.45*along)*smoothstep(0.0,-0.115,d));
+  COL=vec4(k,c.a*max(body*mix(0.55,1.0,along),halo));
+ }else{ // pane: rounded frame of light, a faint fill and a slow sweep
+  vec2 h=box.xy;float r=min(h.x,h.y)*0.12,u=min(h.x,h.y);
+  vec2 q=abs(t)-h+r;float d=length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;
+  float line=u*0.022,e=abs(d+line)-line,w=wide(e);
+  float frame=smoothstep(w,-w,e),inside=smoothstep(w,-w,d);
+  float glow=exp(-abs(d+line)*7.0/u)*(d<0.0?0.42:0.22);
+  float sweep=0.07*pow(0.5+0.5*sin((t.y/u)*2.2-box.w*2.4),6.0);
+  float a=max(frame,inside*(0.085+sweep)+glow);
+  COL=vec4(mix(c.rgb,vec3(1.0),frame*0.45),c.a*a);
+ }})";
+    gGlow.id = rlLoadShaderCode(v.c_str(), f.c_str());
+    for (int& l : gGlow.locs) l = -1;
+    gGlow.locs[RL_SHADER_LOC_VERTEX_POSITION] = rlGetLocationAttrib(gGlow.id, "vertexPosition");
+    gGlow.locs[RL_SHADER_LOC_VERTEX_TEXCOORD01] = rlGetLocationAttrib(gGlow.id, "vertexTexCoord");
+    gGlow.locs[RL_SHADER_LOC_VERTEX_COLOR] = rlGetLocationAttrib(gGlow.id, "vertexColor");
+    gGlow.locs[RL_SHADER_LOC_MATRIX_MVP] = rlGetLocationUniform(gGlow.id, "mvp");
+    gGlow.box = rlGetLocationUniform(gGlow.id, "box");
+  }
   rlDrawRenderBatchActive();
   rlDisableDepthMask();
   rlDisableBackfaceCulling();
-  rlCheckRenderBatchLimit(200);
-  rlBegin(RL_TRIANGLES);
-  auto quad = [&](V3 a, V3 b, V3 c, V3 d, float outer, float inner) {  // a and b on the outer side
-    col(kGo, outer * strength), vtx(a), vtx(b);
-    col(kGo, inner * strength), vtx(c);
-    col(kGo, outer * strength), vtx(a);
-    col(kGo, inner * strength), vtx(c), vtx(d);
-  };
-  auto P = [&](double a, double b) { return f.at(0, a, b); };
-  auto ring = [&](double y0, double z0, double y1, double z1, float outer, float inner) {
-    const V3 o[4] = {P(-y0, -z0), P(y0, -z0), P(y0, z0), P(-y0, z0)}, n[4] = {P(-y1, -z1), P(y1, -z1), P(y1, z1), P(-y1, z1)};
-    for (int i = 0; i < 4; i++) quad(o[i], o[(i + 1) & 3], n[(i + 1) & 3], n[i], outer, inner);
-  };
-  ring(y, z, y - bar, z - bar, 0.95f, 0.95f);
-  ring(y - bar, z - bar, y - bar - glow, z - bar - glow, 0.50f * pulse, 0.10f);
-  quad(P(-y + bar + glow, -z + bar + glow), P(y - bar - glow, -z + bar + glow), P(y - bar - glow, z - bar - glow),
-       P(-y + bar + glow, z - bar - glow), 0.10f, 0.10f);
-  rlEnd();
+  rlSetShader(gGlow.id, gGlow.locs);
+  rlEnableShader(gGlow.id);
+  float b[4] = {hy, hz, mode, time};
+  rlSetUniform(gGlow.box, b, RL_SHADER_UNIFORM_VEC4, 1);
+}
+static void glowDone() {
   rlDrawRenderBatchActive();
+  rlSetShader(rlGetShaderIdDefault(), rlGetShaderLocsDefault());
   rlEnableBackfaceCulling();
   rlEnableDepthMask();
 }
-// Chevrons drifting along the flying line, always turned so that the pilot can read them.
-void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, double reach) {
+static void glowQuad(V3 c, V3 x, V3 y, float tx, float ty, Color3 k, float al) {
+  static const float q[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
+  rlCheckRenderBatchLimit(6);
+  rlBegin(RL_TRIANGLES);
+  for (auto& v : q) {
+    col(k, al);
+    rlTexCoord2f(v[0] * tx, v[1] * ty);
+    vtx(c + x * v[0] + y * v[1]);
+  }
+  rlEnd();
+}
+static const Color3 kGo{44, 255, 104};
+// A pane of green light in the opening. strength fades it, grow opens it up when it was just passed.
+void drawCheckpoint(const Gate& g, float strength, float grow) {
+  const double y = g.w / 2 * (1 + grow), z = g.h / 2 * (1 + grow), m = 1.25;
+  glowShader((float)y, (float)z, 1, (float)std::fmod(seconds(), 1000.0));
+  glowQuad(g.c, V3{-std::sin(g.yaw), std::cos(g.yaw), 0} * (y * m), {0, 0, z * m}, float(y * m), float(z * m), kGo, strength);
+  glowDone();
+}
+// Chevrons drifting along the flying line, always turned so that the pilot can read them. They run
+// on through the checkpoint, fainter, to show where the course goes next. gate: length of the first leg.
+void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, double reach, double gate, double scale) {
   if (line.size() < 2) return;
   size_t at = 0;
-  double bd = 1e18;
-  for (size_t i = 0; i < line.size(); i++) {
+  double bd = 1e18, s = 0;
+  std::vector<double> way{0};
+  for (size_t i = 1; i < line.size(); i++) way.push_back(way.back() + len(line[i] - line[i - 1]));
+  for (size_t i = 0; i < line.size() && way[i] <= gate; i++) {
     V3 d = line[i] - pos;
     if (dot(d, d) < bd) bd = dot(d, d), at = i;
   }
-  double s = 0;
-  for (size_t i = 1; i <= at; i++) s += len(line[i] - line[i - 1]);
-  const double s0 = s;
-  double next = (std::floor(s0 / spacing - 1) + std::fmod(seconds() * 0.9, 1.0) + 1) * spacing;
+  s = way[at];
+  const double s0 = s, end = std::max(s0 + reach, gate + spacing * 9);
+  double next = (std::ceil(s0 / spacing) + std::fmod(seconds() * 0.8, 1.0) - 1) * spacing;
   while (next < s0) next += spacing;
-  rlDrawRenderBatchActive();
-  rlDisableDepthMask();
-  rlDisableBackfaceCulling();
-  for (size_t i = at + 1; i < line.size() && s < s0 + reach; i++) {
-    V3 a = line[i - 1], d = line[i] - a;
-    double l = len(d);
-    if (l < 1e-6) continue;
-    for (; next < s + l; next += spacing) {
-      V3 c = a + d * ((next - s) / l), e = c - gEye;
-      double away = len(e), size = spacing * 0.085;
-      float al = float(clampv((away - spacing * 0.5) / (spacing * 0.6), 0.0, 1.0) *
-                       clampv((s0 + reach - next) / (reach * 0.35), 0.0, 1.0));
-      if (al <= 0.02f || away < 0.01) continue;
-      V3 v = e * (1 / away), dir = d * (1 / l), t = dir - v * dot(dir, v), up = V3{0, 0, 1} - v * v.z;
-      t += up * (dot(dir, v) >= 0 ? 0.4 : -0.4);  // straight ahead reads as up
-      if (len(t) < 1e-6) continue;
-      t = norm(t);
-      V3 side = cross(v, t);
-      rlCheckRenderBatchLimit(24);
-      rlBegin(RL_TRIANGLES);
-      for (int pass = 0; pass < 2; pass++) {  // dark rim, then the arrow
-        double k = pass ? size : size * 1.0, w = pass ? 0.42 : 0.62, x = pass ? 1 : 1.12;
-        col(pass ? kGo : Color3{0, 60, 20}, al * (pass ? 0.95f : 0.45f));
-        for (int q = -1; q <= 1; q += 2) {
-          V3 tip = c + t * (k * (pass ? 1.0 : 1.1)), wing = c + side * (q * k * 1.15 * x) - t * (k * (pass ? 0.35 : 0.42)),
-             dn = t * (-k * w * 1.3);
-          V3 o = pass ? V3{} : t * (k * 0.0);
-          vtx(tip + o), vtx(wing + o), vtx(wing + dn);
-          vtx(tip + o), vtx(wing + dn), vtx(tip + dn);
-        }
+  // Once faintly through walls, then in full where nothing is in the way.
+  const size_t at0 = at;
+  const double next0 = next;
+  for (int through = 1; through >= 0; through--) {
+    next = next0, s = s0;
+    glowShader(1, 1, 0, 0);
+    if (through) rlDisableDepthTest();
+    for (size_t i = at0 + 1; i < line.size() && s < end; i++) {
+      V3 a = line[i - 1], d = line[i] - a;
+      double l = way[i] - way[i - 1];
+      if (l < 1e-6) continue;
+      for (; next < way[i]; next += spacing) {
+        V3 c = a + d * ((next - way[i - 1]) / l), e = c - gEye;
+        double away = len(e), size = std::min(spacing * 0.14, std::max(spacing * 0.055, away * 0.010)) * scale;
+        double al = clampv((away - spacing * 0.5) / (spacing * 0.6), 0.0, 1.0) * clampv((end - next) / (spacing * 3), 0.0, 1.0);
+        al *= clampv(0.75 + away / 40, 0.0, 1.0) * (through ? 0.28 : 1.0);
+        const double lightUp = clampv((away - 8) / 50, 0.0, 0.5);  // far ones glow brighter
+        if (al <= 0.02 || away < 0.01) continue;
+        V3 v = e * (1 / away), dir = d * (1 / l), t = dir - v * dot(dir, v), up = V3{0, 0, 1} - v * v.z;
+        t += up * (dot(dir, v) >= 0 ? 0.4 : -0.4);  // straight ahead reads as up
+        if (len(t) < 1e-6) continue;
+        t = norm(t);
+        glowQuad(c, cross(v, t) * size, t * size, 1, 1,
+                 {u8(kGo.r + (255 - kGo.r) * lightUp), 255, u8(kGo.b + (255 - kGo.b) * lightUp)}, (float)al);
       }
-      rlEnd();
+      s = way[i];
     }
-    s += l;
+    glowDone();
+    rlEnableDepthTest();
   }
-  rlDrawRenderBatchActive();
-  rlEnableBackfaceCulling();
-  rlEnableDepthMask();
 }
 void drawGroundShadow(const V3& p, double r) {  // small shadow below a quad, helps to judge height
   const World& w = *gCur;
@@ -993,7 +1049,11 @@ static void rotorDiscs(const DrawQuad& d, double lift) {
 void drawBits(const std::vector<Bit>& v) {
   for (auto& b : v) box(Frame3{b.p, b.q}, {}, b.size * 0.5, b.c);
 }
-void endScene() { rlDrawRenderBatchActive(); }
+void endScene() {
+  rlDrawRenderBatchActive();
+  if (gHooked) gHooks.end();
+  gHooked = false;
+}
 void beginOverlay(int w, int h) {
   rlDrawRenderBatchActive();
   rlDisableDepthTest();
@@ -1025,7 +1085,7 @@ float textWidth(const std::string& s, float size) { return s.size() * size; }
 void drawText(float x, float y, float size, const std::string& s, Color3 c, bool outline) {
   float p = size / 8;
   for (int pass = outline ? 0 : 1; pass < 2; pass++) {
-    float cx = x, o = pass ? 0 : p * 0.6f;
+    float cx = x, o = pass ? p * 0.14f : p * 0.72f;
     for (unsigned char ch : s) {
       if (ch < 128) {
         rlCheckRenderBatchLimit(8 * 4 * 6);
@@ -1206,8 +1266,8 @@ void drawOsd(const OsdData& o, int w, int h) {
   }
   const float k = h / 90.f;  // pointer size
   auto L = [&](float ax, float ay, float bx, float by) {
-    line2(cx + ax * k, cy + ay * k, cx + bx * k, cy + by * k, t * 1.4f + 2, {0, 0, 0}, .45f);
-    line2(cx + ax * k, cy + ay * k, cx + bx * k, cy + by * k, t * 1.4f, ink);
+    line2(cx + ax * k, cy + ay * k, cx + bx * k, cy + by * k, t * 2.0f + 2, {0, 0, 0}, .45f);
+    line2(cx + ax * k, cy + ay * k, cx + bx * k, cy + by * k, t * 2.0f, ink);
   };
   switch (o.pointer) {
     case 0:  // classic Betaflight: dash, plus, dash
@@ -1227,7 +1287,7 @@ void drawOsd(const OsdData& o, int w, int h) {
           L(.9f, 0, 2.2f, 0);
       break;
     case 5:  // circle
-      disc2(cx, cy, k * .95f, k * .95f + t * 1.4f, ink), disc2(cx, cy, 0, t, ink);
+      disc2(cx, cy, k * .95f, k * .95f + t * 2.0f, ink), disc2(cx, cy, 0, t, ink);
       break;
     case 6:  // chevron
       L(-.9f, .8f, 0, 0), L(0, 0, .9f, .8f);

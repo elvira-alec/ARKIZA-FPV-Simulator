@@ -2,6 +2,7 @@
 #pragma once
 #include <map>
 #include "audio.h"
+#include "hd.h"
 #include "scene.h"
 namespace fpv {
 class Effects {
@@ -47,8 +48,9 @@ class Effects {
     }
     o = now;
   }
-  void draw(const World& w, double dt) {
+  void draw(const World& w, double dt, Quat camera) {
     std::vector<Bit> b;
+    std::vector<Sprite> soft;
     size_t k = 0;
     for (auto& e : p_) {
       e.t += dt;
@@ -66,11 +68,15 @@ class Effects {
       double u = e.t / e.life, s = e.grow    ? (0.5 + 1.8 * std::sqrt(u)) * (u > .6 ? (1 - u) / .4 : 1)
                                    : u > .85 ? (1 - u) / .15
                                              : 1;
-      b.push_back({e.p, e.q, e.size * s, e.c});
+      if (e.grow && hdOn())
+        soft.push_back({e.p, e.size.x * s * 1.3, e.c, .75 * (1 - u)});
+      else
+        b.push_back({e.p, e.q, e.size * s, e.c});
       p_[k++] = e;
     }
     p_.resize(k);
     drawBits(b);
+    drawSprites(soft, camera);
   }
 
  private:

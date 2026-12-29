@@ -40,6 +40,12 @@ struct Path {
   std::vector<V3> p;  // left and right edge points, alternating
   Color3 col;
 };  // dirt track laid on the terrain
+struct Plant {  // trees and bushes, so that a better renderer can grow its own version in the same place
+  char kind;     // o oak, b birch, p pine, m palm, u bush, g grass tuft
+  V3 pos, lo, hi;  // foot, and the box around the whole plant
+  Color3 leaf;
+  uint32_t s0, s1, seed;  // its solids
+};
 struct Theme {
   Color3 skyTop{70, 130, 200}, skyLow{190, 215, 230}, fog{190, 210, 222}, water{50, 120, 150}, peak{120, 140, 165};
   V3 sun{0.5, 0.35, 0.6};
@@ -54,6 +60,7 @@ struct World {
   std::vector<Solid> solids;
   std::vector<Gate> gates;
   std::vector<Path> paths;
+  std::vector<Plant> plants;
   Theme theme;
   V3 spawn{0, 0, 0};
   double spawnYaw = 0, size = 100, waterZ = -1e9;
@@ -63,6 +70,8 @@ struct World {
   bool inWater(V3 p) const { return p.z < waterZ; }
   // Deepest contact of a sphere with the world. Returns false when clear.
   bool contact(V3 p, double r, V3& n, double& depth) const;
+  // First thing a ray meets within far metres. dir must have length one.
+  bool raycast(V3 from, V3 dir, double far_, double& dist, V3& n, Color3& c) const;
   void addSolid(const std::vector<std::vector<V3>>& polygons, const std::vector<Color3>& colors, bool hard = true,
                 uint8_t mat = 255);
   void buildGrid();  // call after adding solids

@@ -15,6 +15,10 @@ class RoutePlanner {
  public:
   ~RoutePlanner() { cancel(); }
   void start(const World&, std::vector<Gate>, double clearance);
+  void forget() {  // the checkpoint was passed, next lap uses the planned line again
+    std::lock_guard<std::mutex> l(mu_);
+    own_ = nullptr, ownGate_ = -1;
+  }
   void detour(V3 from, int gate);  // a new line from here, after the pilot left the old one
   std::shared_ptr<const std::vector<V3>> leg(int gate, bool firstLap);
   void cancel();

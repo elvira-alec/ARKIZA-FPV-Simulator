@@ -42,11 +42,17 @@ struct WorldStats {
   int ground, props, shadow, drawn;
 };  // triangles; drawn = in the last frame
 WorldStats worldStats();
+struct SceneHooks {  // the enhanced renderer takes over the world when it is set and says yes
+  bool (*begin)(const Camera&, int w, int h, const World&) = nullptr;
+  void (*draw)() = nullptr;
+  void (*end)() = nullptr;
+};
+extern SceneHooks gHooks;
 void beginScene(const Camera&, int w, int h, const World&);
 void drawWorld(int nextGate);
 void drawWorld(const Gate*);  // marks this opening, or none
 void drawCheckpoint(const Gate&, float strength, float grow = 0);
-void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, double reach);
+void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, double reach, double gate, double scale);
 void drawGroundShadow(const V3& pos, double radius);
 void drawQuadModel(const DrawQuad&);
 void endScene();

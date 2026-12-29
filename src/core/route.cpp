@@ -171,8 +171,7 @@ void RoutePlanner::detour(V3 from, int gate) {
 std::shared_ptr<const std::vector<V3>> RoutePlanner::leg(int gate, bool firstLap) {
   std::lock_guard<std::mutex> l(mu_);
   if (gate < 0 || gate + 1 >= (int)legs_.size()) return nullptr;
-  if (ownGate_ >= 0 && ownGate_ != gate) own_ = nullptr, ownGate_ = -1;
-  if (own_) return own_;
+  if (own_ && ownGate_ == gate) return own_;
   return legs_[gate == 0 && firstLap ? legs_.size() - 1 : gate];
 }
 }  // namespace fpv

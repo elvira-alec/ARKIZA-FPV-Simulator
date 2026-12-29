@@ -97,6 +97,72 @@ void World::buildGrid() {
   auto pos = cellStart_;
   each([&](size_t c, uint32_t s) { cellItems_[pos[c]++] = s; });
 }
+bool World::raycast(V3 o, V3 d, double far_, double& dist, V3& n, Color3& c) const {
+  double best = far_;
+  bool hit = false;
+  if (gridN_) {  // walk through the grid columns under the ray
+    double x = (o.x + gridHalf_) / gridCell_, y = (o.y + gridHalf_) / gridCell_;
+    int i = (int)std::floor(x), j = (int)std::floor(y), si = d.x > 0 ? 1 : -1, sj = d.y > 0 ? 1 : -1;
+    double ax = std::fabs(d.x) > 1e-9 ? gridCell_ / std::fabs(d.x) : 1e30, ay = std::fabs(d.y) > 1e-9 ? gridCell_ / std::fabs(d.y) : 1e30;
+    double tx = ax > 1e29 ? 1e30 : (si > 0 ? i + 1 - x : x - i) * ax, ty = ay > 1e29 ? 1e30 : (sj > 0 ? j + 1 - y : y - j) * ay, t = 0;
+    while (i >= 0 && j >= 0 && i < gridN_ && j < gridN_ && t < best) {
+      size_t k0 = size_t(j) * gridN_ + i;
+      for (uint32_t k = cellStart_[k0]; k < cellStart_[k0 + 1]; k++) {
+        const Solid& s = solids[cellItems_[k]];
+        double a = 0, b = best;
+        for (int q = 0; q < 3 && a <= b; q++) {
+          if (std::fabs(d[q]) < 1e-12) {
+            if (o[q] < s.lo[q] || o[q] > s.hi[q]) b = -1;
+            continue;
+          }
+          double u = (s.lo[q] - o[q]) / d[q], v = (s.hi[q] - o[q]) / d[q];
+          a = std::max(a, std::min(u, v)), b = std::min(b, std::max(u, v));
+        }
+        if (a > b) continue;
+        double in = -1e30, out = best;
+        int f = -1;
+        for (uint32_t q = s.f0; q < s.f0 + s.nf && in <= out; q++) {  // convex: clip against every face
+          double e = dot(faces[q].n, o) - faces[q].d, g = dot(faces[q].n, d);
+          if (std::fabs(g) < 1e-12) {
+            if (e > 0) in = 1e30;
+          } else if (g < 0) {
+            if (-e / g > in) in = -e / g, f = (int)q;
+          } else
+            out = std::min(out, -e / g);
+        }
+        if (in > out || in < 1e-4 || f < 0 || in >= best) continue;
+        best = in, n = faces[f].n, c = faces[f].c, hit = true;
+      }
+      if (tx < ty)
+        t = tx, tx += ax, i += si;
+      else
+        t = ty, ty += ay, j += sj;
+    }
+  }
+  if (terrain.n && d.z < 0.9) {
+    double step = terrain.cell * 0.5, t0 = 0;
+    for (double t = std::min(step, 0.4); t0 < best; t0 = t, t += step * (1 + t * 0.02)) {
+      V3 p = o + d * std::min(t, best);
+      if (std::max(std::fabs(p.x), std::fabs(p.y)) > terrain.half) break;
+      if (p.z > terrain.height(p.x, p.y)) continue;
+      double a = t0, b = std::min(t, best);
+      for (int k = 0; k < 8; k++) {
+        double m = (a + b) / 2;
+        V3 q = o + d * m;
+        (q.z > terrain.height(q.x, q.y) ? a : b) = m;
+      }
+      best = b, hit = true;
+      V3 q = o + d * b;
+      terrain.height(q.x, q.y, &n);
+      double x = (q.x + terrain.half) / terrain.cell, y = (q.y + terrain.half) / terrain.cell;
+      int i = clampv((int)x, 0, terrain.n - 2), j = clampv((int)y, 0, terrain.n - 2);
+      c = terrain.col[(size_t(j) * (terrain.n - 1) + i) * 2 + (y - j > x - i ? 1 : 0)];
+      break;
+    }
+  }
+  dist = best;
+  return hit;
+}
 bool World::contact(V3 p, double r, V3& n, double& depth) const {
   depth = 0;
   V3 tn;
