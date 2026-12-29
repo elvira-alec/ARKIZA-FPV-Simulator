@@ -64,12 +64,13 @@ fpvsim-linux-x86_64/fpvsim
 
 ### Flying with others
 
-"Online" on the first screen shows the lobbies of your server. Up to 10 pilots share a lobby and its map.
+"Online" on the first screen shows the lobbies of your server as cards: a picture of the map, how many pilots are there, the number of tracks, whether drones collide and who opened it. Up to 10 pilots share a lobby and its map.
 
 - **Quick join** goes where most people are. When every lobby is full, a new one opens.
-- **Start my own lobby** opens one on the map you chose. Others see it in their list. Only you can move it to another map.
+- **Start this lobby** opens your own on the map you chose. Others see it in their list. Only you can move it to another map.
+- **Drones collide** decides whether pilots in a lobby you open can hit each other. You can change it later from the same menu. The main lobby follows `"collisions"` in `server.json`. After a reset you pass through others until you are clear of them.
 - Change the lobby in flight with Esc, Lobbies.
-- Every pilot has a colour, on the quad, on the faint trail behind it and on the leaderboard. **Tab** makes the leaderboard small or large. Trails, names and leaderboard can be turned off under Settings, Online, More options.
+- Every pilot has a colour, on the quad, on the faint trail behind it and on the leaderboard. The leaderboard is only there while you fly a track, for that track, together with the three fastest pilots of today, this week and all time (kept by the server in `records.json`, by pilot name, for all drones together; days change at midnight on the server). **Tab** makes the leaderboard small or large. Trails, names and leaderboard can be turned off under Settings, Online, More options.
 
 ## Controls
 
@@ -302,7 +303,7 @@ To try it on the board: run `./build_worker.sh`, then `sudo ./install_server.sh`
 - No default passwords. Tokens, certificate and relay secret are generated on first start.
 - Login and settings use TLS, flight data is encrypted with keys that change every session.
 - The client remembers the server's fingerprint and refuses to send your token if it changes.
-- Connection attempts are logged and limited. Five failed logins ban an address for 10 minutes.
+- Connection attempts are logged and limited. Failed logins are logged with the length of the token, never the token. A correct token always gets in, so one pilot with a wrong token cannot lock out others behind the same address.
 - Move `owner.token` to your client, then delete it from the server.
 - Only port 7777 has to be reachable. For remote maintenance use a VPN, not a public SSH port.
 

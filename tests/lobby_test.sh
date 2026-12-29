@@ -7,9 +7,14 @@ ck() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "FAIL $2"; fail=1; fi; }
 serve() { mkdir -p $1; (cd $1; cat > server.json <<J
 {"port":$2,"data_dir":"$R/data","web_dir":"$R/web","flight_controller":"builtin","map":"open","realtime_priority":false,"lobby_size":$3,"max_lobbies":3}
 J
+  [ $1 = c ] && sed -i 's/"map":"open"/"map":"race","collisions":false/' server.json
   exec "$B/fpv_server" --config server.json 2>srv.log) & pids+=($!); for i in $(seq 50); do grep -qs certificate $1/srv.log && break; sleep 0.1; done; }
 bot() { local d=$1 p=$2; shift 2; "$B/fpv_bot" --data "$R/data" --token-file $d/owner.token --port $p --quiet 1 "$@"; }
-serve a $A 3; serve b $C 10
+serve a $A 3; serve b $C 10; serve c $((A+2)) 10
+E=$((A+2)); bot c $E --seconds 60 --name p1 --lobby Laps:race --track 1 --lap 1 > c/lap.txt 2>&1 & lap=$!
+bot c $E --seconds 14 --name m1 --lobby "on:race" --meet 1 > c/on1.txt 2>&1 & bot c $E --seconds 14 --name n1 --lobby 1 --meet 2 > c/off1.txt 2>&1 &
+sleep 1.5
+bot c $E --seconds 11 --name m2 --lobby $(bot c $E --list 1 | sed -n 's/lobby \([0-9]*\) "on".*/\1/p') --meet 1 > c/on2.txt 2>&1 & bot c $E --seconds 11 --name n2 --lobby 1 --meet 2 > c/off2.txt 2>&1 &
 for i in $(seq 10); do bot b $C --seconds 14 --name p$i > b/$i.txt 2>&1 & bots[$i]=$!; done
 for i in 1 2 3 4; do bot a $A --seconds 9 --name q$i > a/$i.txt 2>&1 & for k in $(seq 30); do grep -qs "in lobby" a/$i.txt && break; sleep 0.1; done; done
 bot a $A --seconds 5 --name host --lobby "Night race:town" > a/own.txt 2>&1 & own=$!
@@ -32,4 +37,9 @@ bot b $C --seconds 7 --lobby "Start:town" --start 3 > b/start.txt 2>&1; ck $? "a
 bot b $C --seconds 28 --lobby "Tracks:site" --track 1 > b/track.txt 2>&1 & t1=$!; bot b $C --seconds 28 --lobby "More:race" --track 3 > b/track3.txt 2>&1; wait $t1
 grep -h track= b/track.txt b/track3.txt
 grep -q "track=1 next=1 timed=1" b/track.txt && grep -q "track=3 next=1 timed=1" b/track3.txt; ck $? "the start portal decides which track is timed"
+wait $lap; grep -q "^day p[0-9]* [0-9]" c/lap.txt && grep -q "^all p[0-9]* [0-9]" c/lap.txt; ck $? "a whole lap is on the lists of the track"
+grep -q '"race/arches/[0-9]*":\[\["p1",[0-9]*' c/records.json; ck $? "the lists are kept in a file"
+grep -h closest c/on*.txt c/off*.txt
+awk -F'[= ]' '/closest/{n++; if ($2 != 1 || $4 < 0.05 || $4 > 1) bad=1} END{exit bad || n != 2}' c/on1.txt c/on2.txt; ck $? "drones push each other away"
+awk -F'[= ]' '/closest/{n++; if ($2 != 0 || $4 > 0.04) bad=1} END{exit bad || n != 2}' c/off1.txt c/off2.txt; ck $? "with collisions off they pass through each other"
 exit $fail

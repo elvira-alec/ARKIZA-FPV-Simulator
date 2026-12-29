@@ -35,6 +35,9 @@ void resetQuad(QuadState&, const QuadParams&, const World&, int slot = 0, int tr
 FcIn sensorRead(QuadState&, const V3& prevW, const SimOptions&, uint32_t seed, uint64_t tick, double dt);
 void physicsStep(QuadState&, const QuadParams&, const World&, const float motor[4], const SimOptions&, uint32_t seed,
                  uint64_t tick, double dt);
+// Two quads that touch: both get the push and the damage. Does nothing for a wreck.
+bool closeBy(const QuadState&, const QuadParams&, const QuadState&, const QuadParams&, double room);
+bool collide(QuadState&, const QuadParams&, QuadState&, const QuadParams&, const Rules&, double dt);
 int bladesLost(double prop, int blades);
 double propGrip(double prop, int blades);       // share of thrust and drag left
 double propImbalance(double prop, int blades);  // unbalanced blade weights, 0 = balanced

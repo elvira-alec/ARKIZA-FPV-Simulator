@@ -220,6 +220,66 @@ int main(int argc, char** argv) {
     CHECK(wrong == 0, "motors never stop in the air, %d times", wrong);
     CHECK(never == 0 && slowest < 5, "motors stop when stuck, %d kept running", never);
   }
+  {  // drones against drones
+    World air;
+    air.size = 1e6;
+    const QuadParams big = buildQuad(db, db.quads.at("freestyle5")), small = buildQuad(db, db.quads.at("air75"));
+    struct Meeting {
+      Craft a, b;
+      double closest = 1e9;
+      bool hit = false;
+    };
+    // b flies towards a with this speed and offset, both without power.
+    auto meet = [&](const QuadParams& pa, const QuadParams& pb, double speed, V3 off, const Rules& ru) {
+      Meeting m;
+      resetQuad(m.a.s, pa, air), resetQuad(m.b.s, pb, air);
+      m.a.s.pos = {0, 0, 500}, m.b.s.pos = V3{-0.8, 0, 500} + off;
+      m.b.s.vel = {speed, 0, 0};
+      m.a.s.q = Quat::axis({0, 0, 1}, 0.3), m.b.s.q = Quat::axis({0, 0, 1}, 1.1);
+      const int n = int(1600 / speed) + 50;
+      for (int i = 0; i < n; i++) {
+        const V3 p0 = m.a.s.vel * pa.mass + m.b.s.vel * pb.mass;
+        if (collide(m.a.s, pa, m.b.s, pb, ru, 1e-3)) {
+          m.hit = true;
+          CHECK(len(m.a.s.vel * pa.mass + m.b.s.vel * pb.mass - p0) < 1e-9, "a collision keeps the momentum");
+        }
+        for (Craft* c : {&m.a, &m.b}) c->s.pos += c->s.vel * 1e-3, c->s.q = (c->s.q * Quat::rotvec(c->s.w * 1e-3)).normalized();
+        m.closest = std::min(m.closest, len(m.a.s.pos - m.b.s.pos));
+      }
+      return m;
+    };
+    Rules real, soft, god;
+    soft.damage = 0, god.god = true;
+    for (double v : {0.5, 3.0, 12.0, 45.0}) {
+      Meeting m = meet(big, big, v, {}, real);
+      printf("head on at %.1f m/s: closest %.3f m, speeds after %.1f and %.1f, hull %.2f %.2f, least arm %.2f\n", v, m.closest,
+             m.a.s.vel.x, m.b.s.vel.x, m.a.s.hull, m.b.s.hull,
+             std::min({m.a.s.arm[0], m.a.s.arm[1], m.a.s.arm[2], m.a.s.arm[3]}));
+      CHECK(m.hit && m.a.s.vel.x > 0.2 * v && m.a.s.vel.x >= m.b.s.vel.x - 0.05 * v, "hit at %.1f m/s pushes the other one away",
+            v);
+      const double e0 = v * v, e1 = dot(m.a.s.vel, m.a.s.vel) + dot(m.b.s.vel, m.b.s.vel);
+      CHECK(e1 < e0 * 1.001, "a collision makes no energy, %.3f of it left", e1 / e0);
+    }
+    Meeting gentle = meet(big, big, 0.5, {}, real), hard = meet(big, big, 25, {}, real);
+    CHECK(gentle.a.s.hull == 1 && gentle.a.s.arm[0] == 1 && gentle.a.s.prop[0] == 1, "a nudge breaks nothing");
+    CHECK(hard.a.s.hull < 1 && hard.b.s.hull < 1, "a hard hit hurts both");
+    for (const Rules& ru : {soft, god}) {
+      Meeting m = meet(big, big, 25, {}, ru);
+      CHECK(m.hit && m.a.s.hull == 1 && m.b.s.hull == 1 && m.a.s.prop[1] == 1, "without damage it is only a push");
+    }
+    Meeting uneven = meet(big, small, 8, {}, soft);
+    CHECK(uneven.hit && len(uneven.a.s.vel) < 1.5 && uneven.b.s.vel.x < 6, "a whoop bounces off a 5-inch, %.1f and %.1f m/s",
+          len(uneven.a.s.vel), uneven.b.s.vel.x);
+    CHECK(!meet(big, big, 10, {0, 0, 0.12}, real).hit, "12 cm above is a miss");
+    CHECK(!meet(big, big, 10, {0, 0.5, 0}, real).hit, "half a metre beside is a miss");
+    Meeting wreck;
+    resetQuad(wreck.a.s, big, air), resetQuad(wreck.b.s, big, air);
+    wreck.b.s.fate = kExploded;
+    CHECK(!collide(wreck.a.s, big, wreck.b.s, big, real, 1e-3), "a wreck is in nobody's way");
+    CHECK(collide(gentle.a.s = wreck.a.s, big, gentle.b.s = wreck.a.s, big, real, 1e-3) && std::isfinite(gentle.a.s.pos.x) &&
+              std::isfinite(gentle.a.s.w.x),
+          "exactly in the same place");
+  }
   printf("%d checks, %d failures\n", checks, fails);
   return fails != 0;
 }

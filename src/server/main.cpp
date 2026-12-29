@@ -9,6 +9,7 @@
 #include "config.h"
 #include "courses.h"
 #include "protocol.h"
+#include "records.h"
 #include "tunnel.h"
 #include "../render/worker_proto.h"
 #ifdef __linux__
@@ -66,6 +67,7 @@ struct Lobby {
   int id = 0, owner = 0;  // owner: the player who may change its map, 0 = only an admin
   std::string name, map;
   std::shared_ptr<const World> world;
+  bool collide = true;
 };
 struct Player {
   int id = 0;
@@ -104,6 +106,7 @@ struct Player {
   uint8_t loss = 0;
   bool sitlFailed = false;
   uint32_t flightTicks = 0;
+  bool ghost = true;  // just put on a platform: passes through others until it is clear of them
 };
 using PlayerPtr = std::shared_ptr<Player>;
 
@@ -129,18 +132,24 @@ struct Server {
   std::atomic<int> conns{0}, hostViewers{0};
   std::mutex ipMu;
   struct IpState {
-    RateLimit rl{0.5, 12};
+    RateLimit rl{0.5, 20};
     int fails = 0;
-    uint64_t banUntil = 0;
+    uint64_t lastFail = 0, banUntil = 0;
   };
   std::map<std::string, IpState> ips;
+  struct FlownLap {
+    std::string map, key, name;
+    uint32_t ms;
+  };
+  std::vector<FlownLap> flown;  // since the records thread looked last
+  Records records;              // want mu, like the lobbies
   std::vector<std::thread> threads;
-  explicit Server(const ServerConfig& c) : cfg(c), tokens(c.stateDir + "/tokens.json") {
+  explicit Server(const ServerConfig& c) : cfg(c), tokens(c.stateDir + "/tokens.json"), records(c.stateDir + "/records.json") {
     db.load(cfg.dataDir);
     dhash = dataHash(cfg.dataDir);
     opt.rules = cfg.rules;
     auto l = std::make_shared<Lobby>();
-    l->id = 1, l->name = "Main lobby", l->map = cfg.map, l->world = worldOf(cfg.map);
+    l->id = 1, l->name = "Main lobby", l->map = cfg.map, l->world = worldOf(cfg.map), l->collide = cfg.collisions;
     lobbies[1] = l;
   }
   std::shared_ptr<const World> worldOf(const std::string& m) {
@@ -177,7 +186,9 @@ struct Server {
   std::shared_ptr<Lobby> choose(const Player& p, const json& q, const std::string& map, std::shared_ptr<const World> w) {
     if (q.contains("create")) {
       const std::string n = q["create"].value("name", "");
-      return newLobby(n.empty() ? p.name + "'s lobby" : clean(n, 24), map, w, p.id);
+      auto l = newLobby(n.empty() ? p.name + "'s lobby" : clean(n, 24), map, w, p.id);
+      l->collide = q["create"].value("collisions", true);
+      return l;
     }
     if (int id = q.value("lobby", 0)) {
       auto it = lobbies.find(id);
@@ -218,7 +229,19 @@ struct Server {
       l->owner = next->id;  // whoever is there longest takes over
   }
   json lobbyJson(const Lobby& l) const {
-    return {{"id", l.id}, {"name", l.name}, {"map", l.map}, {"players", countIn(l)}, {"max", cfg.lobbySize}, {"owner", l.owner}};
+    std::string by;
+    for (auto& [s, p] : players)
+      if (l.owner && p->id == l.owner) by = p->name;
+    return {{"id", l.id},
+            {"name", l.name},
+            {"map", l.map},
+            {"players", countIn(l)},
+            {"max", cfg.lobbySize},
+            {"owner", l.owner},
+            {"by", by},
+            {"tracks", l.world->tracks.size()},
+            {"collisions", l.collide},
+            {"damage", opt.rules.damage > 0 && !opt.rules.god}};
   }
   json lobbyList() {
     std::lock_guard<std::mutex> g(mu);
@@ -263,6 +286,18 @@ struct Server {
     }
     broadcastRoster(b);
   }
+  void setCollisions(Player& p, bool on) {
+    std::shared_ptr<Lobby> b;
+    {
+      std::lock_guard<std::mutex> l(mu);
+      b = p.lobby;
+      if (!p.admin && b->owner != p.id) throw std::runtime_error("Only the pilot who opened this lobby can change that.");
+      b->collide = on;
+      for (auto& [s, o] : players)
+        if (o->lobby == b) o->ghost = true;  // nobody is thrown apart right now
+    }
+    broadcastRoster(b);
+  }
   void respawn(Player& p, int track = -1) {
     double used = 0;
     (void)used;
@@ -275,6 +310,7 @@ struct Server {
     p.craft.fc.rates = r;
     resetQuad(p.craft.s, p.params, *p.lobby->world, p.slot, track);
     p.epoch++;
+    p.ghost = true;
     p.flightTicks = 0;
     p.courses.restart();
   }
@@ -402,7 +438,47 @@ struct Server {
       const World& w = *p.lobby->world;
       p.craft.apply(p.params, w, out[i], opt, tick);
       if (p.craft.out.armed) p.flightTicks++;
-      if (!p.craft.s.crashed) p.courses.move(w.tracks, a, p.craft.s.pos, tick);
+      if (p.craft.s.crashed) continue;
+      const int k = p.courses.move(w.tracks, a, p.craft.s.pos, tick);
+      if (k >= 0 && flown.size() < 1000)
+        flown.push_back({p.lobby->map, Records::key(p.lobby->map, w.tracks[k]), p.name, (uint32_t)p.courses.on(k).lap.last});
+    }
+    bump(ps.data(), n);
+  }
+  void bump(Player* const* ps, int n) {  // drones against drones
+    static bool close[256];
+    std::fill(close, close + std::min(n, 256), false);
+    for (int i = 0; i < n && i < 256; i++)
+      for (int k = i + 1; k < n && k < 256; k++) {
+        Player &a = *ps[i], &b = *ps[k];
+        if (a.lobby != b.lobby || !a.lobby->collide) continue;
+        if ((a.ghost || b.ghost) && closeBy(a.craft.s, a.params, b.craft.s, b.params, 0.1))
+          close[i] = close[k] = true;
+        else if (!a.ghost && !b.ghost)
+          collide(a.craft.s, a.params, b.craft.s, b.params, opt.rules, 1e-3);
+      }
+    for (int i = 0; i < n && i < 256; i++) ps[i]->ghost &= close[i];
+  }
+  void recordLoop() {
+    int64_t day = Records::dayOf(time(nullptr));
+    while (!g_stop) {
+      sleepUs(200000);
+      const int64_t today = Records::dayOf(time(nullptr));
+      std::set<std::string> news;  // maps whose lists changed
+      std::vector<std::shared_ptr<Lobby>> tell;
+      std::string file;
+      {
+        std::lock_guard<std::mutex> l(mu);
+        for (auto& f : flown)
+          if (records.add(f.key, f.name, f.ms, today)) news.insert(f.map);
+        flown.clear();
+        for (auto& [id, b] : lobbies)
+          if (today != day || news.count(b->map)) tell.push_back(b);
+        if (!news.empty()) file = records.text();
+      }
+      day = today;
+      if (!file.empty() && !writePrivateFile(cfg.stateDir + "/records.json", file)) logf("warn: cannot write records.json");
+      for (auto& b : tell) broadcastRoster(b);
     }
   }
   void sitlDied(Player& p) {
@@ -544,16 +620,27 @@ struct Server {
     if (ips.size() > 20000) ips.clear();
     auto& s = ips[ip];
     uint64_t n = nowUs();
-    return n >= s.banUntil && s.rl.take(n);
+    return s.rl.take(n);
   }
-  void ipFail(const std::string& ip) {
+  // Several people can share an address, behind a router or a VPN, so a block never stops a token that is right. Tokens are
+  // 256 random bits and connections are limited, guessing leads nowhere with or without it. Returns what to tell the pilot.
+  std::string ipResult(const std::string& ip, bool ok) {
     std::lock_guard<std::mutex> l(ipMu);
     auto& s = ips[ip];
-    if (++s.fails >= 5) {
-      s.banUntil = nowUs() + 600000000ull;
-      s.fails = 0;
-      logf("auth ban ip=%s minutes=10", ip.c_str());
+    const uint64_t n = nowUs();
+    if (ok) {
+      s.fails = 0, s.banUntil = 0;
+      return "";
     }
+    if (n < s.banUntil) return "Too many wrong tokens from this address. The right token still works.";
+    if (n - s.lastFail > 600000000ull) s.fails = 0;
+    s.lastFail = n;
+    if (++s.fails >= 5) {
+      s.banUntil = n + 600000000ull;
+      s.fails = 0;
+      logf("auth block ip=%s minutes=10 (a valid token still gets in)", ip.c_str());
+    }
+    return "The server does not know this token. Paste it again.";
   }
   void acceptLoop() {
     Sock l = tcpListen(cfg.bind, cfg.port);
@@ -633,7 +720,10 @@ struct Server {
                 {"fc", p->sitl ? "betaflight" : "builtin"}});
       a.push_back(e);
     }
-    return {{"type", "roster"}, {"map", l.map}, {"lobby", lobbyJson(l)}, {"players", a}};
+    json best = json::array();  // one entry for each track of the map
+    const int64_t today = Records::dayOf(time(nullptr));
+    for (auto& t : l.world->tracks) best.push_back(records.lists(Records::key(l.map, t), today));
+    return {{"type", "roster"}, {"map", l.map}, {"lobby", lobbyJson(l)}, {"players", a}, {"records", best}};
   }
   void broadcastRoster(std::shared_ptr<Lobby> b) {
     if (!b) return;
@@ -692,13 +782,15 @@ struct Server {
     logf("leave id=%d name=\"%s\"", p->id, p->name.c_str());
     broadcastRoster(p->lobby);
   }
-  bool login(const std::string& ip, const std::string& token, std::string& name, bool& admin) {
-    bool ok = tokens.check(token, name, admin);
-    logf("login ip=%s result=%s%s%s", ip.c_str(), ok ? "ok" : "denied", ok ? " token=" : "", ok ? name.c_str() : "");
-    if (!ok) {
-      ipFail(ip);
-      sleepUs(400000);
-    }
+  bool login(const std::string& ip, const std::string& token, std::string& name, bool& admin, std::string& why) {
+    const bool ok = tokens.check(token, name, admin);
+    // The length tells a half or doubled token from a wrong one, without showing any of it.
+    if (ok)
+      logf("login ip=%s result=ok token=%s", ip.c_str(), name.c_str());
+    else
+      logf("login ip=%s result=denied token_length=%zu (a whole one has 43)", ip.c_str(), token.size());
+    why = ipResult(ip, ok);
+    if (!ok) sleepUs(400000);
     return ok;
   }
   void serve(Sock s, const std::string& ip) {
@@ -722,8 +814,9 @@ struct Server {
     json q = json::parse(m);
     std::string name;
     bool admin = false;
-    if (q.value("type", "") != "login" || !login(ip, q.value("token", ""), name, admin)) {
-      t->sendMsg(json{{"ok", false}, {"error", "Access denied. Check your token."}}.dump());
+    std::string why = "Access denied.";
+    if (q.value("type", "") != "login" || !login(ip, q.value("token", ""), name, admin, why)) {
+      t->sendMsg(json{{"ok", false}, {"error", why}}.dump());
       return;
     }
     if (q.value("proto", 0) != kProto) {
@@ -792,6 +885,8 @@ struct Server {
           broadcastRoster(p->lobby);
         } else if (ty == "map" && p) {
           setMap(*p, q.value("map", ""));
+        } else if (ty == "collisions" && p) {
+          setCollisions(*p, q.value("on", true));
         } else if (ty == "bye")
           break;
       } catch (std::exception& e) { t->sendMsg(json{{"type", "error"}, {"error", clean(e.what(), 300)}}.dump()); }
@@ -890,8 +985,9 @@ struct Server {
       wsSend(*t, 1, s.data(), s.size());
       t->close();
     };
-    if (!login(ip, q.value("token", ""), name, admin)) {
-      fail("Access denied. Check your token.");
+    std::string why;
+    if (!login(ip, q.value("token", ""), name, admin, why)) {
+      fail(why.c_str());
       return;
     }
     if (hostViewers >= cfg.hrMax) {
@@ -1110,6 +1206,7 @@ struct Server {
     threads.emplace_back([this] { simLoop(); });
     threads.emplace_back([this] { rxLoop(); });
     threads.emplace_back([this] { txLoop(); });
+    threads.emplace_back([this] { recordLoop(); });
     acceptLoop();
     for (auto& t : threads) t.join();
     relay.reset();

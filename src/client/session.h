@@ -12,6 +12,12 @@ struct Impair {
 struct LobbyInfo {
   int id = 0, players = 0, max = 0, owner = 0;
   std::string name, map;
+  std::string by;  // the pilot it belongs to
+  int tracks = 0;
+  bool collisions = false, damage = true, tells = false;  // tells: the server is new enough to say all this
+};
+struct Records {  // of one track on this server, fastest first
+  std::vector<std::pair<std::string, uint32_t>> day, week, all;
 };
 struct Score {  // one line of the leaderboard
   int id = 0, colour = 0, laps = 0;
@@ -58,7 +64,8 @@ class NetSession {
   bool joined() const { return session_ != 0; }
   bool mayChangeMap() const { return admin || lobby.owner == id_; }
   int colour() const { return colour_; }
-  std::vector<Score> scores() const;         // best lap first, all on the track below
+  std::vector<Score> scores() const;  // best lap first, all on the track below
+  const Records* records() const { return track_ < (int)records_.size() ? &records_[track_] : nullptr; }  // same track
   int boardTrack() const { return track_; }  // index in world.tracks: the one we flew last
   void sendControl(const json&);
   // Call every frame, or faster. track: whose platform a reset leads to, -1 for the one of the map.
@@ -146,6 +153,7 @@ class NetSession {
   };
   std::map<int, Meta> meta_;
   int colour_ = 0;
+  std::vector<Records> records_;
   uint32_t best_ = 0;
   int track_ = 0;
   int laps_ = 0;

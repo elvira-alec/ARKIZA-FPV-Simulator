@@ -16,10 +16,11 @@ bot() { "$B/fpv_bot" --data "$R/data" --token-file owner.token --port $P --quiet
 for c in "0 0 0" "10 2 0" "25 5 1" "75 10 3"; do set -- $c; o=$(bot --seconds 8 --delay $1 --jitter $2 --loss $3 2>&1); r=$?; echo "     one-way ${1}ms jitter ${2}ms loss ${3}%: $o"; ck $r "flies with ${1} ms delay each way"; done
 bot --seconds 6 >a.txt 2>&1 & b1=$!; bot --seconds 6 --quad air75 >b.txt 2>&1 & b2=$!; wait $b1; r=$?; wait $b2; r=$((r+$?)); grep -q "others=1" a.txt; ck $((r+$?)) "two players see each other"
 bot --seconds 2 --pin 00ff >p.txt 2>&1; grep -q "identity changed" p.txt; ck $? "wrong certificate is refused before the token is sent"
-echo bad > bad.token; "$B/fpv_bot" --data "$R/data" --token-file bad.token --port $P --seconds 1 >d.txt 2>&1; grep -q "Access denied" d.txt; ck $? "wrong token is denied"
+echo bad > bad.token; "$B/fpv_bot" --data "$R/data" --token-file bad.token --port $P --seconds 1 >d.txt 2>&1; grep -q "does not know this token" d.txt; ck $? "wrong token is denied"
 grep -q "result=denied" srv.log; ck $? "denied login is logged"
-for i in 1 2 3 4 5 6; do "$B/fpv_bot" --data "$R/data" --token-file bad.token --port $P --seconds 1 >/dev/null 2>&1; done; grep -q "auth ban" srv.log; ck $? "repeated failures ban the address"
-! bot --seconds 1 >/dev/null 2>&1; ck $? "banned address cannot connect"
+for i in 1 2 3 4 5 6; do "$B/fpv_bot" --data "$R/data" --token-file bad.token --port $P --seconds 1 >/dev/null 2>&1; done; grep -q "auth block" srv.log; ck $? "repeated failures are noticed"
+"$B/fpv_bot" --data "$R/data" --token-file owner.token --port $P --seconds 1 2>&1 | grep -q "in lobby"; ck $? "the right token still gets in from that address"
+grep -q "token_length=3 " srv.log; ck $? "the log tells the length of a wrong token, not the token"
 kill -0 ${pids[0]}; ck $? "server still running"; kill -TERM ${pids[0]}; wait ${pids[0]}; ck $? "clean shutdown"
 # Relay: fresh server that is reachable only through the relay port
 "$B/fpv_relay" --public-port $((P+1)) --tunnel-port $((P+2)) --secret-file relay.secret 2>relay.log & pids+=($!); sleep 0.5

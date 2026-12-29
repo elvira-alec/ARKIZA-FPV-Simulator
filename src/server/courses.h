@@ -16,8 +16,9 @@ class Courses {
   void restart() {  // back at the spawn
     for (auto& c : all_) c.lap = {};
   }
-  void move(const std::vector<Track>& tracks, V3 from, V3 to, int64_t tick) {
-    int now = -1;
+  // The track on which this finished a lap, or -1.
+  int move(const std::vector<Track>& tracks, V3 from, V3 to, int64_t tick) {
+    int now = -1, done = -1;
     for (size_t i = 0; i < all_.size() && i < tracks.size(); i++) {
       Course& c = all_[i];
       const LapState was = c.lap;
@@ -26,9 +27,11 @@ class Courses {
       if (now != track_) now = (int)i;  // where two tracks share an opening, the present one stays
       if (c.lap.laps == was.laps) continue;
       c.laps++;
+      done = (int)i;
       if (!c.best || c.lap.last < c.best) c.best = (uint32_t)c.lap.last;
     }
     if (now >= 0) track_ = (uint8_t)now;
+    return done;
   }
   uint8_t track() const { return track_; }  // whose start portal or next checkpoint was passed last
   const Course& now() const { return all_[track_]; }

@@ -309,6 +309,93 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
   }
   s.crashed = s.fate != kFine;
 }
+bool closeBy(const QuadState& a, const QuadParams& p, const QuadState& b, const QuadParams& q, double room) {
+  const V3 d = a.pos - b.pos;
+  const double r = p.radius + q.radius + room;
+  return dot(d, d) < r * r;
+}
+bool collide(QuadState& a, const QuadParams& pa, QuadState& b, const QuadParams& pb, const Rules& ru, double dt) {
+  if (a.fate || b.fate || !closeBy(a, pa, b, pb, 0.02)) return false;
+  struct Side {
+    QuadState& s;
+    const QuadParams& p;
+    double tip = p.propD / 2 * (p.frame.ducted ? 0.9 : 0.8);  // discs overlap a little less than they are wide
+    V3 at(int i) const { return i ? s.q.rot(p.motorPos[i - 1]) : V3{}; }
+    bool there(int i) const { return !i || s.arm[i - 1] > 0; }
+  } A{a, pa}, B{b, pb};
+  const V3 upA = a.q.rot({0, 0, 1}), upB = b.q.rot({0, 0, 1});
+  // The point of a part that is nearest to c: the frame is a small ball, a propeller a flat disc.
+  auto nearest = [](const Side& x, int i, V3 up, V3 c) {
+    const V3 m = x.s.pos + x.at(i);
+    if (!i) return m;
+    V3 d = c - m;
+    d = d - up * dot(d, up);
+    const double l = len(d);
+    return l > x.tip ? m + d * (x.tip / l) : m + d;
+  };
+  bool hit = false;
+  for (int i = 0; i < 5; i++)
+    for (int k = 0; k < 5; k++) {
+      if (!A.there(i) || !B.there(k)) continue;
+      V3 ca = nearest(A, i, upA, b.pos + B.at(k)), cb = nearest(B, k, upB, ca);
+      ca = nearest(A, i, upA, cb);
+      const double ra = i ? 0.012 : 0.03, rb = k ? 0.012 : 0.03;
+      const V3 d = ca - cb;
+      const double l = len(d), deep = ra + rb - l;
+      if (deep <= 0) continue;
+      const V3 apart = a.pos - b.pos, n = l > 1e-4 ? d * (1 / l) : len(apart) > 1e-6 ? norm(apart) : V3{0, 0, 1};  // towards a
+      hit = true;
+      const double share = pb.mass / (pa.mass + pb.mass);
+      a.pos += n * (deep * 0.4 * share), b.pos += n * (-deep * 0.4 * (1 - share));
+      const V3 at = cb + n * rb, la = at - a.pos, lb = at - b.pos;
+      const V3 v = a.vel + a.q.rot(cross(a.w, a.q.inv(la))) - b.vel - b.q.rot(cross(b.w, b.q.inv(lb)));
+      const double vn = dot(v, n);
+      auto give = [&](const Side& x, V3 arm, V3 dir) {  // how easily this point moves
+        const V3 r = x.s.q.inv(arm), u = x.s.q.inv(dir);
+        return 1 / x.p.mass + dot(u, cross(x.p.inertiaInv * cross(r, u), r));
+      };
+      const bool hurts = ru.damage > 0 && !ru.god;
+      auto blades = [&](Side& x, int part) {
+        if (!part || !hurts || x.p.frame.ducted || x.s.prop[part - 1] <= 0) return;
+        const double w = x.s.motorW[part - 1], q = std::max(0.0, w * x.p.propD / 2 - 45) / 100;
+        x.s.prop[part - 1] = std::max(0.0, x.s.prop[part - 1] - ru.damage * dt * w / (2 * kPi) * x.p.blades * 0.06 * q * q);
+        x.s.motorW[part - 1] *= 0.985;
+      };
+      blades(A, i), blades(B, k);
+      if (vn >= 0) continue;
+      const double im = give(A, la, n) + give(B, lb, n), j = -(1 + (vn < -0.3 ? 0.3 : 0)) * vn / im;
+      if (hurts && vn < -1) {
+        const double E = ru.damage * 0.25 / im * vn * vn;  // each of them takes half
+        auto harm = [&](Side& x, int part) {
+          double e = E;
+          if (part) {
+            const double y = std::max(0.0, e / x.p.armBreakJ - 0.04);
+            double &arm = x.s.arm[part - 1], &prop = x.s.prop[part - 1];
+            arm = std::max(0.0, arm - y);
+            prop = std::max(0.0, prop - (x.p.frame.ducted ? 0.15 : 0.6) * y);
+            if (arm < 0.02) arm = 0;
+            e *= 0.5;
+          }
+          x.s.hull -= std::max(0.0, e / x.p.hullBreakJ - 0.01);
+          if (e / x.p.hullBreakJ > 0.2) x.s.hull = 0;  // the next step sets the battery off
+        };
+        harm(A, i), harm(B, k);
+      }
+      V3 J = n * j;
+      const V3 vt = v - n * vn;
+      if (const double lt = len(vt); lt > 1e-6) {
+        const V3 t = vt * (-1 / lt);
+        J += t * std::min(lt / (give(A, la, t) + give(B, lb, t)), 0.3 * j);
+      }
+      auto push = [&](Side& x, V3 arm, V3 I) {
+        x.s.vel += I * (1 / x.p.mass);
+        x.s.w += x.p.inertiaInv * cross(x.s.q.inv(arm), x.s.q.inv(I));
+        for (int z = 0; z < 3; z++) x.s.w[z] = clampv(x.s.w[z], -60.0, 60.0);
+      };
+      push(A, la, J), push(B, lb, J * -1);
+    }
+  return hit;
+}
 BenchPoint thrustBench(const QuadParams& p, double duty, double V) {
   double D4 = std::pow(p.propD, 4), w = 100;
   for (int i = 0; i < 4000; i++) {

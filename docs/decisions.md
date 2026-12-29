@@ -136,7 +136,7 @@ Source: Betaflight 4.5.2 code. All five types were checked against the running f
 - Nothing has a default password. On first start the server creates an owner token, its certificate and key with random values. Files are readable by the owner only (mode 0600 on Linux).
 - `tokens.json` holds SHA-256 hashes only. Tokens are long random values, so a slow password hash is not needed.
 - The certificate is self-signed. The client stores its fingerprint on first contact and refuses a different one. The token is sent only after that check.
-- Connection attempts are limited per address (a burst of 12, then one every two seconds). Five failed logins ban the address for 10 minutes. UDP packets are limited per player.
+- Connection attempts are limited per address (a burst of 20, then one every two seconds). Five failed logins within ten minutes are logged as a block, but a correct token still gets in: pilots behind one router or a VPN share an address, and 256-bit random tokens cannot be guessed at this rate. UDP packets are limited per player.
 - Attempts, logins and bans are logged. Tokens are never logged.
 - No SSH, shell or separate admin port. The systemd services run without privileges and with a read-only system.
 - The relay forwards encrypted data. It holds neither tokens nor keys of the simulator. It has its own secret, so nobody else can register a home server on it.

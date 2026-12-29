@@ -16,7 +16,7 @@ void NetSession::connect(const std::string& host, int port, const std::string& t
   Sock s = tcpConnect(addr_, 6000);
   if (s == kNoSock) throw std::runtime_error("Cannot reach " + host + ":" + std::to_string(port) + ".");
   ctl_ = tlsConnect(s);
-  if (!ctl_) throw std::runtime_error("Secure connection failed.");
+  if (!ctl_) throw std::runtime_error("The server answered but closed the connection. After many tries in a row, wait a minute.");
   seen = ctl_->peerFingerprint;
   if (pinned.empty()) {
     ctl_->close();
@@ -56,6 +56,8 @@ static LobbyInfo lobbyFrom(const json& j) {
   LobbyInfo l;
   l.id = j.value("id", 0), l.players = j.value("players", 0), l.max = j.value("max", 0), l.owner = j.value("owner", 0);
   l.name = j.value("name", ""), l.map = j.value("map", "");
+  l.tells = j.contains("collisions"), l.collisions = j.value("collisions", false);
+  l.by = j.value("by", ""), l.tracks = j.value("tracks", 0), l.damage = j.value("damage", true);
   return l;
 }
 void NetSession::readLobbies(const json& j) {
@@ -169,6 +171,16 @@ void NetSession::handleControl(const json& j) {
     mapId = j["map"];
     world = World::load(dataDir_ + "/maps/" + mapId + ".json");
   }
+  records_.clear();
+  if (j.contains("records"))
+    for (auto& t : j["records"]) {
+      auto list = [&](const char* k) {
+        std::vector<std::pair<std::string, uint32_t>> v;
+        for (auto& r : t.at(k)) v.emplace_back(r.at(0).get<std::string>(), r.at(1).get<uint32_t>());
+        return v;
+      };
+      records_.push_back({list("day"), list("week"), list("all")});
+    }
   std::map<int, Meta> was;
   was.swap(meta_);
   for (auto& p : j["players"]) {

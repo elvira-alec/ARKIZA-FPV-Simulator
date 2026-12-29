@@ -2,6 +2,17 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.13
+- Online: the leaderboard is only on the screen while you fly a track, and only for that track. It goes away when you leave it.
+- Online: the three fastest pilots of today, this week and all time on that track. The server keeps them.
+- Lobbies are cards now, with a picture of the map, the pilots, the number of tracks, collisions and who opened it.
+- Online: drones can collide. "Drones collide" in the lobby menu decides it for a lobby you open, and can be changed later.
+- Address, token and name are real text boxes: click and type, or press Paste next to them. Enter is not needed any more. Ctrl+Z takes back what you typed or pasted, Ctrl+Y brings it again.
+- The token box shows how many of the 43 characters are there. A token pasted twice used to look right and was refused.
+- A few wrong tokens no longer lock out other pilots behind the same address: a correct token always gets in.
+- After a reset nobody can hit you until you are clear of the others.
+- Online: the lists and collisions need a server of version 1.0.13. Older servers still work without them.
+
 ## 1.0.12
 - Extreme graphics look like a photograph now: natural colours, meadows with dry and lush patches, weathered walls, a real sky and the light response of a camera. The models are the same.
 - Extreme is only a small step heavier than Ultra, before it was several times as heavy.

@@ -112,6 +112,7 @@ struct Settings : fpv::Look {
   // Offline flight
   fpv::Rules rules;
   int simSpeed = 100, autoReset = 0;
+  bool collide = true;        // in a lobby that we open
   int board = 2, trails = 2;  // online: leaderboard off, small, open; trails off, short, long
   bool tags = true;
   template <class F>
@@ -127,7 +128,7 @@ struct Settings : fpv::Look {
     Look::prefs(f);
     f("volume_master", volMaster), f("volume_motors", volMotor), f("volume_wind", volWind), f("volume_effects", volFx);
     f("sim_speed", simSpeed), f("auto_reset_s", autoReset);
-    f("leaderboard", board), f("pilot_trails", trails), f("pilot_names", tags);
+    f("leaderboard", board), f("pilot_trails", trails), f("pilot_names", tags), f("lobby_collisions", collide);
   }
   void clampAll() {
     keys = fpv::clampv(keys, 0, 2);
@@ -263,6 +264,7 @@ enum class Screen {
 };
 static fpv::PadMenu gPadMenu;
 // Arrows, Enter and Esc in the menus, from the keyboard or a gamepad. The arrows repeat while held.
+extern "C" const char* glfwGetKeyName(int key, int scancode);  // the letter on the key of this keyboard
 static bool menuKey(int k) {
   using P = fpv::PadMenu;
   switch (k) {
@@ -674,8 +676,11 @@ struct App {
       return say(kWeb ? "The browser version flies offline only. Install the game to fly online."
                       : "Enter the server address and your access token first.");
     }
+    if (st.token.size() != 43)  // a wrong one counts as a failed try on the server, so do not even send it
+      return say(TextFormat("This token has %d characters, a whole one has 43. Paste it again.", (int)st.token.size()));
     // As people paste it: with spaces, https:// or the port behind it.
     fpv::splitAddress(st.host, st.port);
+    if (!st.port) st.port = 7777;
     try {
       auto e = fpv::validate(db, cfg());
       if (!e.empty()) return say(e[0]);
@@ -743,6 +748,60 @@ struct App {
     return m;
   }
   static std::string mapName(const std::string& id) { return mapNames().count(id) ? mapNames().at(id) : id; }
+  std::map<std::string, Texture2D> previews;  // pictures of the maps, loaded when they are first shown
+  int cardLine = 0;                           // first line of cards on the screen
+  void preview(const std::string& id, float x, float y, float w, float h, unsigned char light = 255) {
+    fpv::drawRect(x, y, w, h, {34, 46, 55});
+    if (!mapNames().count(id)) return fpv::drawText(x + u(), y + h / 2 - u() / 2, u(), id.substr(0, 14), {120, 130, 138}, false);
+    if (!previews.count(id)) {
+      Texture2D t = LoadTexture((data + "/previews/" + id + ".png").c_str());
+      if (t.id) GenTextureMipmaps(&t), SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+      previews[id] = t;
+    }
+    const Texture2D& t = previews[id];
+    if (!t.id) return;
+    const float k = std::min(t.width / w, t.height / h);  // fills the frame, the rest is cut off
+    DrawTexturePro(t, {(t.width - w * k) / 2, (t.height - h * k) / 2, w * k, h * k}, {x, y, w, h}, {0, 0}, 0,
+                   {light, light, light, 255});
+  }
+  bool lobbyCard(int i, const fpv::LobbyInfo& l, float x, float y, float w, float h) {
+    const float s = u(), pic = h - s * 6.4f, in = s * 0.9f;
+    const bool here = net && net->lobby.id == l.id, full = l.players >= l.max, open = !here && !full;
+    const Vector2 m = GetMousePosition(), d = GetMouseDelta();
+    const bool over = m.x >= x && m.x < x + w && m.y >= y && m.y < y + h;
+    if (over && frameNo > 5 && (d.x || d.y)) sel = i;
+    const bool cur = sel == i;
+    if (cur) fpv::drawRect(x - s * 0.25f, y - s * 0.25f, w + s * 0.5f, h + s * 0.5f, {224, 123, 40});
+    fpv::drawRect(x, y, w, h, cur ? fpv::Color3{44, 58, 68} : fpv::Color3{32, 43, 51});
+    preview(l.map, x, y, w, pic, full && !here ? 110 : 255);
+    auto cut = [&](std::string t, float size, float room) {
+      while (t.size() > 3 && fpv::textWidth(t, size) > room) t = t.substr(0, t.size() - 3) + "..";
+      return t;
+    };
+    auto badge = [&](const std::string& t, float right, fpv::Color3 c, float down = 0) {
+      const float bw = fpv::textWidth(t, s * 0.8f) + s * 0.8f;
+      fpv::drawRect(right - bw, y + down + s * 0.4f, bw, s * 1.5f, {16, 23, 28}, 0.8f);
+      fpv::drawText(right - bw + s * 0.4f, y + down + s * 0.75f, s * 0.8f, t, c, false);
+    };
+    badge(std::to_string(l.players) + "/" + std::to_string(l.max), x + w - s * 0.4f,
+          full ? fpv::Color3{255, 130, 110} : fpv::Color3{240, 244, 246});
+    if (here || full) {
+      const std::string t = here ? "YOU ARE HERE" : "FULL";
+      badge(t, x + s * 1.2f + fpv::textWidth(t, s * 0.8f), here ? fpv::Color3{150, 225, 150} : fpv::Color3{255, 130, 110});
+    }
+    if (l.tracks) badge(TextFormat("%d tracks", l.tracks), x + w - s * 0.4f, {160, 205, 225}, pic - s * 2.3f);
+    float ty = y + pic + s * 0.8f;
+    fpv::drawText(x + in, ty, s, cut(l.name, s, w - 2 * in), {255, 255, 255}, false);
+    fpv::drawText(x + in, ty += s * 1.6f, s * 0.8f, cut(mapName(l.map), s * 0.8f, w - 2 * in), {160, 205, 225}, false);
+    if (!l.tells) return cur && open && chosen(over);
+    fpv::drawText(x + in, ty += s * 1.35f, s * 0.8f,
+                  cut(std::string("Collisions ") + onoff(l.collisions) + (l.damage ? "" : ", no damage"), s * 0.8f, w - 2 * in),
+                  l.collisions ? fpv::Color3{255, 190, 120} : fpv::Color3{160, 172, 180}, false);
+    fpv::drawText(x + in, ty += s * 1.35f, s * 0.8f,
+                  cut(l.by.empty() ? "Always open" : "Opened by " + l.by, s * 0.8f, w - 2 * in), {120, 130, 138}, false);
+    return cur && open && chosen(over);
+  }
+  bool chosen(bool over) { return menuKey(KEY_ENTER) || (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)); }
   void lobbyScreen() {
     const float s = u();
     fpv::NetSession* n = net ? net.get() : lounge.get();
@@ -760,48 +819,81 @@ struct App {
     }
     title("LOBBIES");
     fpv::drawText(s * 24, s * 3.5f, s, net ? "you are in: " + net->lobby.name : st.host, {160, 205, 225}, false);
-    float y = s * 8, d = s * 2.3f;
+    // On the left what to do, on the right a card for every open lobby.
+    const float left = s * 30, d = s * 2.3f;
+    float y = s * 8;
     int i = 0;
     json want;  // set once a lobby was chosen
-    if (net) {
-      if (row(i++, y, "Back to flying", "", false) == 2) return void(scr = Screen::Fly);
-    } else if (row(i++, y, "Quick join", "goes where most people are", false) == 2)
+    const float keepW = rowW, keepV = rowValue;
+    rowW = 30, rowValue = 17;
+    bool toGame = false;
+    if (net)
+      toGame = row(i++, y, "Back to flying", "", false) == 2;
+    else if (row(i++, y, "Quick join", "", false) == 2)
       want = json::object();
     y += d * 1.35f;
+    fpv::drawText(s * 4, y, s * 0.9f, "YOUR OWN LOBBY", {224, 123, 40}, false);
+    y += s * 1.8f;
+    preview(st.map, s * 3.4f, y, left, s * 9);
+    y += s * 10.2f;
+    rowValue = 6;
     if (int k = row(i++, y, "Map", mapName(st.map), true)) st.map = cycle(mapNames(), st.map, k);
-    if (row(i++, y += d, "Start my own lobby", n->moreLobbies ? "on this map, others can join" : "no room for another one", false,
-            n->moreLobbies) == 2)
-      want = {{"create", {{"name", ""}, {"map", st.map}}}};
-    if (net && net->mayChangeMap() &&
-        row(i++, y += d, "Move this lobby there", net->mapId == st.map ? "it is there" : "everybody comes along", false,
-            net->mapId != st.map) == 2) {
-      net->sendControl({{"type", "map"}, {"map", st.map}});
+    rowValue = 17;
+    if (row(i++, y += d, "Drones collide", onoff(st.collide), true)) st.collide = !st.collide, st.save();
+    if (row(i++, y += d, n->moreLobbies ? "Start this lobby" : "No room for another", "", false, n->moreLobbies) == 2)
+      want = {{"create", {{"name", ""}, {"map", st.map}, {"collisions", st.collide}}}};
+    json change;
+    if (net && net->mayChangeMap()) {
+      if (net->lobby.tells && net->lobby.collisions != st.collide &&
+          row(i++, y += d, st.collide ? "Collisions on where I am" : "Collisions off where I am", "", false) == 2)
+        change = {{"type", "collisions"}, {"on", st.collide}};
+      if (net->mapId != st.map && row(i++, y += d, "Take my lobby to this map", "", false) == 2)
+        change = {{"type", "map"}, {"map", st.map}};
+    }
+    y = std::max(y + d * 1.35f, s * (net ? 38.0f : 35.7f));
+    const bool other = !net && row(i++, y, "Server and name", "", false) == 2;
+    const bool leave = row(i++, y += net ? 0 : d, "Back", "", false) == 2;
+    rowW = keepW, rowValue = keepV;
+    if (toGame) return void(scr = Screen::Fly);
+    if (other) return go(Screen::Server);
+    if (leave) return back();
+    if (!change.is_null()) {
+      net->sendControl(change);
       scr = Screen::Fly;
       return;
     }
-    y += d * 1.35f;
-    fpv::drawText(s * 4, y, s * 0.9f, "OPEN LOBBIES", {224, 123, 40}, false);
-    y += s * 1.9f;
-    const int total = (int)n->lobbies.size(), room = 8, at = fpv::clampv(sel - i, 0, std::max(0, total - 1)),
-              first = fpv::clampv(at - room + 1, 0, std::max(0, total - room));
-    for (int k = first; k < std::min(total, first + room); k++, y += s * 2.1f) {
-      const auto& l = n->lobbies[k];
-      const bool here = net && net->lobby.id == l.id, full = l.players >= l.max;
-      if (row(i + k, y, l.name,
-              std::to_string(l.players) + " of " + std::to_string(l.max) + "   " + mapName(l.map) +
-                  (here   ? "   you are here"
-                   : full ? "   full"
-                          : ""),
-              false, !here && !full) == 2)
-        want = {{"lobby", l.id}};
+    const float x0 = s * 37, gap = s * 1.2f, wide = W - x0 - s * 3;
+    const int total = (int)n->lobbies.size(), cols = std::max(1, int((wide + gap) / (s * 18 + gap)));
+    const float cw = std::min((wide - gap * (cols - 1)) / cols, s * 24), top = s * 10.2f, high = H - s * 3.5f - top,
+                ch = std::min(cw * 0.45f, std::max((high - gap) / 2 - s * 6.4f, s * 6)) + s * 6.4f;
+    const int fits = std::max(1, int((high + gap) / (ch + gap) + 0.01f)), lines = (total + cols - 1) / cols;
+    const int at = sel >= i ? (sel - i) / cols : 0;
+    if (sel >= i) cardLine = fpv::clampv(cardLine, at - fits + 1, at);
+    cardLine -= (int)GetMouseWheelMove();
+    cardLine = fpv::clampv(cardLine, 0, std::max(0, lines - fits));
+    fpv::drawText(x0, s * 8, s * 0.9f, total == 1 ? "1 OPEN LOBBY" : TextFormat("%d OPEN LOBBIES", total), {224, 123, 40}, false);
+    if (lines > fits)
+      fpv::drawText(x0 + s * 17, s * 8, s * 0.8f, TextFormat("rows %d to %d of %d", cardLine + 1, cardLine + fits, lines),
+                    {120, 130, 138}, false);
+    for (int k = cardLine * cols; k < std::min(total, (cardLine + fits) * cols); k++)
+      if (lobbyCard(i + k, n->lobbies[k], x0 + (k % cols) * (cw + gap), top + (k / cols - cardLine) * (ch + gap), cw, ch))
+        want = {{"lobby", n->lobbies[k].id}};
+    if (sel >= i && total) {
+      int c = std::min(sel - i, total - 1);
+      if (menuKey(KEY_ESCAPE)) return back();
+      if (menuKey(KEY_DOWN)) c = c + cols < total ? c + cols : c / cols < lines - 1 ? total - 1 : c;
+      if (menuKey(KEY_UP)) c = c >= cols ? c - cols : c;
+      const bool out = menuKey(KEY_LEFT);
+      if (menuKey(KEY_RIGHT)) c = std::min(c + 1, total - 1);
+      sel = out && c % cols == 0 ? 0 : i + c - (out ? 1 : 0);
+    } else {
+      const bool choice = sel == 1 || sel == 2;  // left and right turn these
+      if (total && !choice && menuKey(KEY_RIGHT))
+        sel = i + cardLine * cols;
+      else
+        nav(i + total);
     }
-    i += total;
-    if (total > room) fpv::drawText(s * 4, y, s * 0.8f, TextFormat("%d of %d shown", room, total), {120, 130, 138}, false);
-    y = std::max(y + s * 0.8f, s * 33.5f);
-    if (!net && row(i++, y, "Server and name", st.host, false) == 2) return go(Screen::Server);
-    if (row(i++, y += net ? 0 : s * 2.1f, "Back", "", false) == 2) return back();
-    nav(i);
-    footer("A full lobby opens again when somebody leaves.");
+    footer(sel >= i ? "Enter joins. Left leads back to your own lobby." : "Right leads to the open lobbies.");
     if (want.is_null()) return;
     if (!canSteer()) return say(kNoPad);
     if (net) {
@@ -889,11 +981,37 @@ struct App {
       if (c.keyPos == KEY_TAB || c.keyNeg == KEY_TAB) return false;
     return true;
   }
+  void drawRecords() {  // the three fastest pilots of today, this week and all time on this track
+    const fpv::Records* r = net->records();
+    if (!r || r->all.empty()) return;
+    const float s = u() * 0.7f, w = s * 21, x = s * 1.5f, line = s * 1.5f;
+    float y = H * 0.20f;
+    const std::pair<const char*, const std::vector<std::pair<std::string, uint32_t>>*> lists[] = {
+        {"TODAY", &r->day}, {"THIS WEEK", &r->week}, {"ALL TIME", &r->all}};
+    size_t rows = 0;
+    for (auto& [n, l] : lists) rows += l->empty() ? 0 : l->size() + 1;
+    fpv::drawRect(x, y, w, rows * line + s * 1.0f, {10, 16, 22}, 0.55f);
+    y += s * 0.7f;
+    for (auto& [n, l] : lists) {
+      if (l->empty()) continue;
+      fpv::drawText(x + s * 0.6f, y, s, n, {224, 150, 80}, false);
+      y += line;
+      for (size_t i = 0; i < l->size(); i++, y += line) {
+        const auto& [name, ms] = (*l)[i];
+        const fpv::Color3 c = name == st.name ? fpv::Color3{255, 255, 255} : fpv::Color3{205, 214, 220};
+        fpv::drawText(x + s * 0.6f, y, s, std::to_string(i + 1) + " " + name.substr(0, 9), c, false);
+        const std::string t = lapText(ms);
+        fpv::drawText(x + w - s * 0.6f - fpv::textWidth(t, s), y, s, t, c, false);
+      }
+    }
+  }
   void drawBoard() {
     if (!st.board) return;
     if (freeTab() && scr == Screen::Fly && IsKeyPressed(KEY_TAB)) st.board = 3 - st.board, st.save();
+    if (!trial.racing()) return;  // only for the track being flown, gone once the pilot leaves it
     const auto v = net->scores();
     if (v.empty()) return;
+    drawRecords();
     const float s = u() * 0.8f, w = s * 25, x = W - w - s * 1.5f;
     float y = H * 0.20f;
     const bool open = st.board == 2;
@@ -1069,7 +1187,11 @@ struct App {
     return k[(at + d + k.size()) % k.size()];
   }
   bool textField(int f, std::string& v, size_t mx) {
-    if (editField != f) return false;
+    if (editField != f) {
+      undo.erase(200 + f);
+      return false;
+    }
+    const std::string was = edit;
     for (int c = GetCharPressed(); c; c = GetCharPressed())
       if (c >= (f == 0 || f == 4 || f == 50 ? 32 : 33) && c < 127 && edit.size() < mx) edit += (char)c;
     if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !edit.empty()) edit.pop_back();
@@ -1077,6 +1199,10 @@ struct App {
       if (const char* c = GetClipboardText())
         for (; *c; c++)
           if (*c > 32 && *c < 127 && edit.size() < mx) edit += *c;
+    if (edit != was) {
+      changing(200 + f, was, edit.size() < was.size() + 2);
+    } else if (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER))
+      undoKeys(200 + f, edit);
     if (menuKey(KEY_ENTER) || IsKeyPressed(KEY_TAB)) {
       v = edit;
       editField = -1;
@@ -2712,31 +2838,135 @@ struct App {
     if (net->own().out.armed) rc.throttle = fpv::throttleStick(st.profiles[st.prof()], rc.throttle);
     net->update(rc, false);
   }
+  // Text boxes of the online screen: a click puts the cursor in, a box reached with the arrow keys has it at once.
+  enum { kBoxes = 100 };  // editField of the first one
+  // Copied text often brings blanks, line ends or a few words along.
+  static std::string pasted(int id) {
+    const char* c = GetClipboardText();
+    std::string all, first, word, best;
+    for (const char* p = c ? c : "";; p++) {
+      if (*p > 32 && *p < 127) {
+        all += *p, word += *p;
+        continue;
+      }
+      if (first.empty()) first = word;
+      if (word.size() == 43) best = word;
+      word.clear();
+      if (!*p) break;
+    }
+    if (id == 2) return best.empty() ? all : best;  // a terminal may break a token into two lines
+    if (id) return first;
+    std::string name;  // may have blanks inside
+    for (const char* p = c ? c : ""; *p && *p != '\n'; p++)
+      if (*p >= 32 && *p < 127 && (*p != 32 || !name.empty())) name += *p;
+    return name;
+  }
+  struct Undo {  // of one text box
+    std::vector<std::string> past, future;
+    double last = -10;
+  };
+  std::map<int, Undo> undo;
+  // Before v changes. Letters typed in one go are taken back together.
+  void changing(int id, const std::string& v, bool typing) {
+    Undo& h = undo[id];
+    if (!typing || GetTime() - h.last > 1 || h.past.empty()) h.past.push_back(v);
+    if (h.past.size() > 100) h.past.erase(h.past.begin());
+    h.last = typing ? GetTime() : -10;
+    h.future.clear();
+  }
+  bool undoKeys(int id, std::string& v) {  // Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z, as the letters are on this keyboard
+    const bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    auto key = [](int k) { return IsKeyPressed(k) || IsKeyPressedRepeat(k); };
+    auto letter = [&](char want, int k) {
+      for (int q = KEY_A; q <= KEY_Z; q++)
+        if (const char* n = glfwGetKeyName(q, 0); n && (n[0] | 32) == want) return key(q);
+      return key(k);
+    };
+    const bool z = letter('z', KEY_Z), y = letter('y', KEY_Y);
+    if (!z && !y) return false;
+    Undo& h = undo[id];
+    auto &from = y || shift ? h.future : h.past, &to = y || shift ? h.past : h.future;
+    if (from.empty()) return false;
+    to.push_back(v), v = from.back(), from.pop_back();
+    h.last = -10;
+    return true;
+  }
+  void box(int n, int id, float y, const char* label, std::string& v, size_t mx, const char* hint) {
+    const float s = u(), x = s * 20, w = s * 44, h = s * 2.2f, px = x + w + s * 0.8f, pw = s * 7;
+    const Vector2 m = GetMousePosition(), d = GetMouseDelta();
+    const bool level = m.y >= y - s * 0.6f && m.y < y - s * 0.6f + h, over = level && m.x >= s * 4 && m.x < x + w,
+               button = level && m.x >= px && m.x < px + pw;
+    if ((over || button) && editField < 0 && frameNo > 5 && (d.x || d.y)) sel = n;
+    auto paste = [&] {
+      const std::string t = pasted(id).substr(0, mx);
+      if (t.empty()) return say("Nothing to paste. Copy the text first.");
+      changing(id, v, false);
+      v = t, msg.clear(), st.save();
+    };
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && (over || button)) sel = n, editField = kBoxes + id, typed = GetTime();
+    if ((button && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || (over && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))) paste();
+    const bool in = editField == kBoxes + id, cur = in || (editField < 0 && sel == n);
+    if (cur && (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER))) {
+      if (IsKeyPressed(KEY_V)) paste();
+      if (IsKeyPressed(KEY_C) && id != 2 && !v.empty()) SetClipboardText(v.c_str());
+      if (undoKeys(id, v)) st.save();
+      if (in && IsKeyPressed(KEY_BACKSPACE)) changing(id, v, false), v.clear();
+      while (GetCharPressed()) {}
+    } else if (in) {
+      for (int c = GetCharPressed(); c; c = GetCharPressed())
+        if (c >= (id ? 33 : 32) && c < 127 && v.size() < mx) changing(id, v, true), v += (char)c, typed = GetTime();
+      if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !v.empty())
+        changing(id, v, true), v.pop_back(), typed = GetTime();
+      if (IsKeyPressed(KEY_DELETE)) changing(id, v, false), v.clear();
+    }
+    fpv::drawText(s * 4, y, s, label, cur ? fpv::Color3{255, 255, 255} : fpv::Color3{205, 214, 220}, false);
+    const float e = std::max(1.f, s * 0.12f), top = y - s * 0.6f;
+    fpv::drawRect(x, top, w, h, in ? fpv::Color3{255, 150, 70} : cur ? fpv::Color3{150, 166, 176} : fpv::Color3{78, 94, 106});
+    fpv::drawRect(x + e, top + e, w - 2 * e, h - 2 * e, {22, 30, 36});
+    std::string t = id == 2 ? std::string(v.size(), '*') : v;  // the token stays hidden
+    while (!t.empty() && fpv::textWidth(t, s) > w - s * (id == 2 ? 9 : 2)) t.erase(0, 1);
+    if (v.empty() && !in) fpv::drawText(x + s * 0.7f, y, s, hint, {105, 118, 127}, false);
+    fpv::drawText(x + s * 0.7f, y, s, t, {225, 236, 242}, false);
+    if (in && std::fmod(GetTime() - typed, 1.0) < 0.55)
+      fpv::drawRect(x + s * 0.8f + fpv::textWidth(t, s), y - s * 0.2f, std::max(2.f, s * 0.14f), s * 1.4f, {255, 190, 120});
+    if (id == 2 && !v.empty()) {  // stars alone do not show a token that was cut off or pasted twice
+      const bool whole = v.size() == 43;
+      const std::string n = whole ? "43 of 43" : std::to_string(v.size()) + " of 43";
+      fpv::drawText(x + w - s * 0.7f - fpv::textWidth(n, s * 0.8f), y + s * 0.1f, s * 0.8f, n,
+                    whole ? fpv::Color3{130, 215, 140} : fpv::Color3{255, 130, 110}, false);
+    }
+    fpv::drawRect(px, top, pw, h, button ? fpv::Color3{224, 123, 40} : fpv::Color3{44, 58, 68});
+    fpv::drawText(px + (pw - fpv::textWidth("Paste", s)) / 2, y, s, "Paste", {240, 244, 246}, false);
+  }
+  double typed = 0;
   void server() {
     float s = u(), y = s * 8, d = s * 2.6f;
     int i = 0;
     title("ONLINE");
-    std::string port = std::to_string(st.port);
-    auto f = [&](const char* l, std::string& v, size_t mx, bool secret) {
-      const int n = i++;
-      std::string show = editField == n         ? (secret ? std::string(edit.size(), '*') : edit) + "_"
-                         : secret && !v.empty() ? "saved"
-                                                : v;
-      if (show.size() > 44) show = show.substr(show.size() - 44);
-      if (row(n, y, l, show, false) == 2) {
-        editField = n;
-        edit = secret ? "" : v;
-        while (GetCharPressed()) {}
-      } else
-        textField(n, v, mx);
+    std::string port = st.port ? std::to_string(st.port) : "";
+    std::map<int, int> boxes;  // row, id
+    const int had = sel;
+    int go1 = 0;
+    if (editField >= kBoxes) {  // what leads out of a box
+      const bool esc = menuKey(KEY_ESCAPE), enter = menuKey(KEY_ENTER);
+      if (IsKeyPressed(KEY_TAB)) go1 = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) ? -1 : 1;
+      if (esc || go1 || menuKey(KEY_UP) || menuKey(KEY_DOWN) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || enter)
+        editField = -1, st.save();
+      if (enter && !st.host.empty() && !st.token.empty()) return startOnline(false);
+      if (enter) go1 = 1;
+      if (esc) return;
+    }
+    auto f = [&](const char* l, int id, std::string& v, size_t mx, const char* hint) {
+      boxes[i] = id;
+      box(i++, id, y, l, v, mx, hint);
       y += d;
     };
     const bool ready = !st.host.empty() && !st.token.empty();
     if (row(i++, y, "Show lobbies", ready ? "" : "needs an address and a token", false, ready) == 2) return startOnline(false);
     y += d;
-    f("Pilot name", st.name, 20, false);
-    f("Server address", st.host, 200, false);
-    f("Access token", st.token, 100, true);
+    f("Pilot name", 0, st.name, 20, "what others see");
+    f("Server address", 1, st.host, 200, "for example 100.101.102.103");
+    f("Access token", 2, st.token, 100, "from the person who runs the server");
     if (row(i++, y, expand ? "Fewer options" : "More options", expand ? "" : "6 more", false) == 2) expand = !expand;
     y += d;
     if (expand) {
@@ -2750,9 +2980,9 @@ struct App {
       turn("Trails behind pilots", std::vector<const char*>{"off", "short", "long"}[st.trails],
            [&](int r) { st.trails = (st.trails + r + 3) % 3; });
       turn("Names above quads", onoff(st.tags), [&](int) { st.tags = !st.tags; });
-      f("Port", port, 5, false);
-      int p = atoi(port.c_str());
-      if (p > 0 && p < 65536) st.port = p;
+      f("Port", 3, port, 5, "7777");
+      const int p = atoi(port.c_str());
+      if (p >= 0 && p < 65536) st.port = p;  // 0: empty while typing
       static const std::map<std::string, std::string> modes{
           {"auto", "automatic"}, {"client", "this computer"}, {"host", "the server, in the browser"}};
       turn("Picture is drawn by", modes.count(st.mode) ? modes.at(st.mode) : st.mode,
@@ -2764,8 +2994,14 @@ struct App {
       y += d;
     }
     if (row(i++, y, "Back", "", false) == 2) return back();
-    nav(i);
-    footer("Enter edits a field, Ctrl+V pastes");
+    if (go1)
+      sel = (sel + go1 + i) % i;
+    else
+      nav(i);
+    if (scr == Screen::Server && sel != had && editField < 0 && boxes.count(sel) &&
+        (go1 || menuKey(KEY_UP) || menuKey(KEY_DOWN)))  // not when the mouse only passes over it
+      editField = kBoxes + boxes[sel], typed = GetTime();
+    footer("Click a box and type or paste. Ctrl+Z takes it back.");
   }
   void sounds(const fpv::QuadState& s, const fpv::QuadParams& p, bool armed, const fpv::LapState& l, bool paused, bool noGates) {
     auto& y = fpv::gSynth;

@@ -3,6 +3,7 @@
   "state_hz": 200,
   "max_players": 8,
   "map": "race",
+  "collisions": true,
   "data_dir": "/opt/fpvsim/data",
   "web_dir": "/opt/fpvsim/web",
   "state_dir": "/var/lib/fpvsim",

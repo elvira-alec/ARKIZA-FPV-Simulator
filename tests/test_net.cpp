@@ -4,6 +4,7 @@
 #include "config.h"
 #include "courses.h"
 #include "protocol.h"
+#include "records.h"
 using namespace fpv;
 static int n = 0, bad = 0;
 #define CHECK(x)                                                        \
@@ -48,6 +49,42 @@ int main() {
   rc.mode = 2;
   for (int i = 0; i < 12; i++) ip.samples.push_back(packRc(rc, i == 1));
   CHECK(decode(encode(ip), iq) && iq.samples.size() == 12 && iq.newestBlock == 1234);
+  {  // best laps of today, this week and all time
+    const std::string file = "records_test.json";
+    std::remove(file.c_str());
+    Records r(file);
+    const int64_t mon = Records::weekOf(20000) * 7 - 3;
+    CHECK(Records::weekOf(mon) == Records::weekOf(mon + 6) && Records::weekOf(mon) == Records::weekOf(mon - 1) + 1);
+    CHECK(r.lists("x", mon)["all"].empty() && !r.add("x", "Ann", 0, mon));
+    CHECK(r.add("x", "Ann", 30000, mon) && !r.add("x", "Ann", 31000, mon) && r.add("x", "Ann", 29000, mon));
+    CHECK(r.add("x", "Bob", 28000, mon - 1) && r.add("x", "Cy", 35000, mon + 1) && r.add("x", "Dee", 33000, mon + 1));
+    json l = r.lists("x", mon + 1);
+    CHECK(l["day"] == json::parse(R"([["Dee",33000],["Cy",35000]])"));
+    CHECK(l["week"] == json::parse(R"([["Ann",29000],["Dee",33000],["Cy",35000]])"));
+    CHECK(l["all"] == json::parse(R"([["Bob",28000],["Ann",29000],["Dee",33000]])"));
+    CHECK(!r.add("x", "Eve", 60000, mon - 1) || r.lists("x", mon - 1)["day"].size() == 2);
+    CHECK(r.add("x", "Ann", 32000, mon + 1) && r.lists("x", mon + 1)["day"][0][0] == "Ann");  // slower, but the best of the day
+    CHECK(r.lists("y", mon)["all"].empty());
+    {
+      std::ofstream f(file);
+      f << r.text();
+    }
+    CHECK(Records(file).lists("x", mon + 1) == r.lists("x", mon + 1));
+    for (int i = 0; i < 3000; i++) r.add("x", "p" + std::to_string(i % 700), 40000 + i, mon + 8 + i / 700);
+    CHECK(r.text().size() < 40000 && r.lists("x", mon + 9)["all"][0][0] == "Bob");
+    {
+      std::ofstream f(file);
+      f << "{\"x\": [[1";
+    }
+    CHECK(Records(file).lists("x", mon)["all"].empty());
+    CHECK(std::ifstream(file + ".damaged").good());
+    std::remove((file + ".damaged").c_str());
+    Track t;
+    t.id = "a", t.gates.resize(3);
+    const std::string k = Records::key("race", t);
+    t.gates[1].c.x += 1;
+    CHECK(k != Records::key("race", t) && k != Records::key("town", t));
+  }
   {
     auto is = [](std::string h, const std::string& want, int port) {
       int p = 7777;
@@ -97,7 +134,7 @@ int main() {
     CHECK(c.track() == 0 && c.now().lap.next == 1 && c.on(1).lap.next == 1);
     fly(10, 0), fly(20, 0);
     CHECK(c.track() == 0 && c.now().lap.next == 0 && c.on(1).lap.next == 0);  // shared: stays
-    fly(0, 0);
+    CHECK(c.move(w.tracks, {-.5, 0, 2}, {.5, 0, 2}, tick += 1000) == 0);
     CHECK(c.now().laps == 1 && c.now().best == 3000 && !c.on(1).laps);
     fly(0, 50);
     CHECK(c.track() == 1 && c.now().laps == 1 && c.now().best == 5000);

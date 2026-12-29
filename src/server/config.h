@@ -35,6 +35,7 @@ struct ServerConfig {
   int port = 7777, stateHz = 200, maxPlayers = 60, lobbySize = 10, maxLobbies = 12, sitlPlayers = 4, simCore = -1,
       radioLatencyMs = 0;
   Rules rules;
+  bool collisions = true;  // of the main lobby; whoever opens another one chooses
   bool realtime = true, clientRender = true, hostRender = false;
   int hrWidth = 854, hrHeight = 480, hrFps = 60, hrKbps = 4000, hrMax = 1;
   std::string hrEncoder = "libx264", hrGl = "auto";
@@ -42,7 +43,7 @@ struct ServerConfig {
   int relayPort = 7778;
   static json defaults() {
     return json::parse(
-        R"({"bind":"","port":7777,"state_hz":200,"max_players":60,"lobby_size":10,"max_lobbies":12,"map":"race","data_dir":"data","web_dir":"web","state_dir":".",
+        R"({"bind":"","port":7777,"state_hz":200,"max_players":60,"lobby_size":10,"max_lobbies":12,"map":"race","collisions":true,"data_dir":"data","web_dir":"web","state_dir":".",
       "flight_controller":"sitl","sitl_path":"betaflight_sitl","sitl_players":4,"sim_core":-1,"realtime_priority":true,
       "rules":{"damage":1,"god_mode":false,"battery_drain":1,"battery_wear":0,"battery_cold":false,"battery_sag":true,"wind_ms":0,"wind_dir_deg":0},
       "radio_latency_ms":0,
@@ -71,6 +72,7 @@ struct ServerConfig {
     maxLobbies = j["max_lobbies"];
     sitlPlayers = j["sitl_players"];
     map = j["map"];
+    collisions = j["collisions"];
     dataDir = j["data_dir"];
     webDir = j["web_dir"];
     stateDir = j["state_dir"];

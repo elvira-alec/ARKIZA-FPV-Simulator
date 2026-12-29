@@ -26,7 +26,7 @@ static void follow(const std::vector<V3>& line, const Craft& c, size_t& at, RcIn
 }
 int main(int argc, char** argv) {
   std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*", build = "{}", lobby, name = "bot";
-  int port = 7777, secs = 10, track = -1, start = -1;
+  int port = 7777, secs = 10, track = -1, start = -1, lap = 0, meet = 0;
   Impair im;
   bool quiet = false, crash = false, list = false;
   for (int i = 1; i + 1 < argc; i += 2) {
@@ -61,6 +61,10 @@ int main(int argc, char** argv) {
       track = std::stoi(v);
     else if (a == "--start")  // resets to the platform of this track after 3 s and stays there
       start = std::stoi(v);
+    else if (a == "--lap")  // with --track: flies one whole lap
+      lap = std::stoi(v);
+    else if (a == "--meet")  // flies to a place that is the same for everybody
+      meet = std::stoi(v);
     else if (a == "--list")  // print the lobbies and leave
       list = v == "1";
     else if (a == "--crash")  // dives into the ground at full throttle and reports the damage
@@ -93,7 +97,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (size_t c = lobby.find(':'); c != std::string::npos)
-      q["create"] = {{"name", lobby.substr(0, c)}, {"map", lobby.substr(c + 1)}};
+      q["create"] = {{"name", lobby.substr(0, c)}, {"map", lobby.substr(c + 1)}, {"collisions", meet != 2}};
     else if (!lobby.empty())
       q["lobby"] = std::stoi(lobby);
     s.join(name, q);
@@ -103,10 +107,21 @@ int main(int argc, char** argv) {
     size_t wayAt = 0;
     if (track >= 0) {
       const Gate& g = s.world.tracks.at(track).gates.at(0);
-      way = planLeg(s.world, s.world.spawn + V3{0, 0, 3}, {}, g.c, g.dir(), 0.9, 0.5, 0.9);
+      if (lap) start = track;  // from its own platform
+      way = planLeg(s.world, (lap ? s.world.tracks[track].start : s.world.spawn) + V3{0, 0, 3}, {}, g.c, g.dir(), 0.9, 0.5, 0.9);
       if (way.empty()) throw std::runtime_error("No way to the start portal.");
+      if (lap) {
+        const auto& all = s.world.tracks[track].gates;
+        for (size_t i = 0; i < all.size(); i++) {
+          auto leg = planLeg(s.world, all[i], all[(i + 1) % all.size()], 0.9);
+          if (leg.empty()) throw std::runtime_error("No way to checkpoint " + std::to_string(i + 1));
+          way.insert(way.end(), leg.begin() + 1, leg.end());
+        }
+      }
       way.push_back(g.c + g.dir() * 2);
     }
+    if (meet) way = {s.world.spawn + V3{0, 0, 6}};
+    double closest = 1e9;
     uint64_t t0 = nowUs(), sum = 0, n = 0, worst = 0;
     bool flew = false;
     double maxZ = 0;
@@ -135,7 +150,7 @@ int main(int argc, char** argv) {
         if (crash && t > 4) r.throttle = 1, r.pitch = 1, r.roll = r.yaw = 0, r.mode = 0;
       }
       uint64_t a = nowUs();
-      if (start >= 0 && t > 3) r = {};
+      if (start >= 0 && t > 3 && (!lap || t < 4)) r = {}, up = 0, tryAt = 4.2, wayAt = 0;
       s.update(r, start >= 0 && t > 3 && t < 3.2, start);
       uint64_t d = nowUs() - a;
       sum += d;
@@ -146,6 +161,11 @@ int main(int argc, char** argv) {
       hoverZ = c.pos.z;
       flew |= c.pos.z > s.world.spawn.z + 2;
       seen = std::max(seen, (int)s.remotes().size());
+      if (meet)
+        for (auto& o : s.remotes()) {
+          const double d = len(o.pos - s.own().s.pos);
+          closest = std::min(closest, t > 4 ? d : 1e9);
+        }
       if (!s.alive()) throw std::runtime_error("Connection lost. " + s.lastError);
       sleepUs(1000);
     }
@@ -156,11 +176,15 @@ int main(int argc, char** argv) {
              q.arm[2], q.arm[3]);
       return 0;
     }
-    if (start >= 0) {
+    if (start >= 0 && !lap) {
       const double off = len(s.own().s.pos - s.world.tracks.at(start).start);
       printf("start=%d off=%.2f m\n", start, off);
       return off < 1 ? 0 : 1;
     }
+    if (meet) printf("collisions=%d closest=%.3f m hull=%.2f\n", s.lobby.collisions, closest, s.own().s.hull);
+    if (const Records* r = s.records(); lap && r)
+      for (auto* l : {&r->day, &r->week, &r->all})
+        for (auto& [who, ms] : *l) printf("%s %s %u\n", l == &r->day ? "day" : l == &r->week ? "week" : "all", who.c_str(), ms);
     if (track >= 0) printf("track=%d next=%d timed=%d\n", s.boardTrack(), s.lap().next, s.lap().start >= 0);
     auto& k = s.stats;
     printf(
