@@ -64,7 +64,7 @@ static Flown fly(const World& w, const Track& t, const Way& y, const QuadParams&
   c.s.q = Quat::axis(z0, t.gates[0].yaw);
   std::vector<double> duty, thrust;
   for (int i = 0; i <= 40; i++)
-    duty.push_back(i / 40.0), thrust.push_back(4 * p.installed * thrustBench(p, i / 40.0, 3.75 * p.cells).thrustG * kG / 1000);
+    duty.push_back(i / 40.0), thrust.push_back(4 * p.installed * thrustBench(p, escDuty(i / 40.0), 3.75 * p.cells).thrustG * kG / 1000);
   RcInput r;
   uint64_t tick = 0;
   LapState lap;

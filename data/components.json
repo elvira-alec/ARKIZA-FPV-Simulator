@@ -779,6 +779,7 @@
     0.023,
     0.019
    ],
+   "inertia_factor": 1.15,
    "source": "https://www.getfpv.com/tbs-source-one-v5-5-frame-kit.html ; x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL",
    "estimate": [
     "arm_width_mm",
@@ -821,6 +822,7 @@
     0.023,
     0.019
    ],
+   "inertia_factor": 1.15,
    "source": "https://github.com/tbs-trappy/source_one (So1-V6-2025-AUG-19.dxf: wheelbase, arm angle, plate thickness, standoffs) ; x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL",
    "estimate": [
     "mass_g",
@@ -862,6 +864,7 @@
     0.023,
     0.019
    ],
+   "inertia_factor": 1.15,
    "source": "https://www.getfpv.com/impulserc-apex-5-base-frame-kit.html ; x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL",
    "estimate": [
     "arm_width_mm",

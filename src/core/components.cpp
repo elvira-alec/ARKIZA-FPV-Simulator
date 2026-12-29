@@ -34,7 +34,8 @@ void Database::load(const std::string& dir) {
                      e["max_a"],
                      e["cells"][0],
                      e["cells"][1],
-                     e["shaft_mm"]};
+                     e["shaft_mm"],
+                     e.value("rotor_inertia_gcm2", 0.0) * 1e-7};
     }
     for (auto& e : j["props"]) {
       cur = e["id"];
@@ -86,7 +87,8 @@ void Database::load(const std::string& dir) {
                      mm(e["battery_pos_mm"]),
                      e["cda_m2"][0],
                      e["cda_m2"][1],
-                     e["cda_m2"][2]};
+                     e["cda_m2"][2],
+                     e.value("inertia_factor", 1.0)};
     }
     j = readJson(dir + "/quads.json");
     for (auto& e : j["quads"]) {
@@ -247,6 +249,8 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
     for (int i = 0; i < 3; i++)
       for (int k = 0; k < 3; k++) o.inertia.m[i][k] += (i == k ? own[i] + x.m * rr : 0) - x.m * r[i] * r[k];
   }
+  for (auto& row : o.inertia.m)
+    for (double& x : row) x *= f.inertiaFactor;
   o.inertiaInv = o.inertia.inverse();
   // Betaflight "props in": RR and FL clockwise, FR and RL counter-clockwise.
   double s = f.propsOut ? -1 : 1;
@@ -260,6 +264,7 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   o.escAmp = esc.ampPerMotor * 1.3;
   double rb = m.statorD / 2000 * 1.15;  // bell: about 45% of motor mass on a ring just outside the stator
   o.jRotor = 0.45 * m.mass * rb * rb + 0.10 * p.mass * p.diameter * p.diameter / 4;
+  if (m.jRotor > 0) o.jRotor = m.jRotor;
   o.ct0 = p.ct0;
   o.cp0 = p.cp0;
   o.j0 = p.j0;
@@ -270,7 +275,9 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   o.blades = p.blades;
   o.cells = b.cells;
   o.capacityAh = b.mah / 1000;
-  o.rBatt = b.rCell * b.cells + (b.cells > 1 ? 0.004 : 0.012);
+  // In flight packs sag more than their cell resistance says: logs of three quads with 4S and 6S, docs/blackbox.md. No log
+  // of a 1S pack was found.
+  o.rBatt = b.cells > 1 ? 1.3 * b.rCell * b.cells + 0.011 : b.rCell + 0.012;
   o.vCellMax = b.vMax;
   o.cda = {f.cdaX, f.cdaY, f.cdaZ};
   o.radius = L + p.diameter / 2;

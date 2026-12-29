@@ -10,6 +10,7 @@ struct Motor {
   double kv, statorD, statorH, mass, rDc, rEff, i0, iMax;
   int cellsMin, cellsMax;
   double shaft;
+  double jRotor = 0;  // kg m2 with propeller, where a log gave it; 0 = from the masses
 };
 struct Prop {
   std::string id, name;
@@ -39,6 +40,7 @@ struct Frame {
   bool ducted, propsOut;
   V3 batteryPos;
   double cdaX, cdaY, cdaZ;
+  double inertiaFactor = 1;  // inertia of the quad against the sum of its parts, where logs show a difference
 };
 struct Extra {
   std::string name;

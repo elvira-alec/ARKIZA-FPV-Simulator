@@ -9,7 +9,8 @@ static double table(const double (*t)[2], int n, double x) {
 double escDuty(double u) {
   // DShot sets the duty of the ESC directly. Test benches of motor makers show more power at low throttle, because their
   // signal and ESC settings differ. With such a curve a 5-inch hovered at 10 %, real ones need about 20 %.
-  return clampv(u, 0.0, 1.0);
+  // A running motor gets about 1.5 % more duty than DShot asks for: logs with RPM of three quads say 1.4 to 2.0 %.
+  return u <= 0 ? 0 : clampv(0.015 + u, 0.0, 1.0);
 }
 double openCircuitCell(double soc, double vMax) {
   static const double t[][2] = {{-.05, .5},  {-.02, 2.7}, {0, 3.27},   {.05, 3.61}, {.1, 3.69},  {.2, 3.75},
@@ -161,7 +162,8 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
     }
     // Motor: V = I R + ke w. Solved implicitly because the electrical damping is stiff on small motors.
     // No-load current is given near full speed. Most of it is iron loss, which fades as the motor slows down.
-    const double i0 = p.i0 * (0.25 + 0.75 * clampv(w * p.ke / std::max(v, 1.0), 0.0, 1.0));
+    // Only part of it brakes the shaft (logs with RPM: 0.2 to 0.3 of it), the rest just heats motor and ESC.
+    const double iron = p.i0 * (0.25 + 0.75 * clampv(w * p.ke / std::max(v, 1.0), 0.0, 1.0)), i0 = 0.3 * iron;
     double tauAero = Q, dnew;
     if (duty[i] > 0) {
       double a = p.ke * p.ke / p.rEff, b = p.ke * duty[i] * v / p.rEff - p.ke * i0 - tauAero + 2 * tauAero,
@@ -172,7 +174,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
         I = clampv(I, -lim, lim);
         dnew = w + dt / p.jRotor * (p.ke * (I - i0) - tauAero);
       }
-      s.amps += I * duty[i];
+      s.amps += (I + iron - i0) * duty[i];
     } else
       dnew = w - dt / p.jRotor * (tauAero + p.ke * i0);
     dnew = std::max(dnew, 0.0);
