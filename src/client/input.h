@@ -39,7 +39,30 @@ struct PadState {
 // Call every frame. calm: a pause of some milliseconds does not matter. True when Windows lists a controller.
 bool lookForPads(double now, bool calm, bool have, bool radio);
 int padRank(const PadState&, const std::string& guid);  // the highest one flies, 0 is no controller
-PadState readPad();  // first connected controller; RC transmitters in USB joystick mode included
+// The controller that flies; RC transmitters in USB joystick mode included. With calm (nobody is flying) one that is moved
+// or pressed takes over from the others.
+PadState readPad(bool calm = false);
+class PadChoice {  // which of several controllers was used last
+ public:
+  void look(const PadState&, bool calm);
+  int extra(int id) const { return id == last_ ? 10 : 0; }
+
+ private:
+  int last_ = -1;
+  std::vector<PadState> rest_;
+};
+// Steers the menus with a gamepad: D-pad or left stick, A to choose, B to go back. Radios are left out, their sticks
+// do not spring back.
+class PadMenu {
+ public:
+  enum Key { kUp, kDown, kLeft, kRight, kOk, kBack, kKeys };
+  void step(const PadState&, bool inMenu, bool stick, double dt);  // stick: the left stick may move the choice
+  bool hit(Key k) const { return hit_[k]; }
+
+ private:
+  bool hit_[kKeys] = {}, was_[kKeys] = {};
+  float held_ = 0;
+};
 enum class PadKind { Keyboard, Gamepad, Radio, ElrsBluetooth };
 PadKind kindOf(const PadState&);
 Bindings defaultBindings(PadKind);
@@ -74,6 +97,7 @@ class Pilot {
   bool reset = false, viewPressed = false, markPressed = false, menuPressed = false,
        trackPressed = false;          // true for one read per press
   bool camKeys = false;               // up and down arrows tilt the camera, so they do not fly
+  void settle() { settle_ = true; }   // what is held at the next read was pressed for the menu, not for the quad
   void setMode(int m) { mode_ = m; }  // 0 acro, 1 angle, 2 horizon
   // There is no arm switch. Pulling the throttle all the way down once starts a short countdown, then the quad is armed
   // until it lands, breaks or is reset. The caller tells every frame how the flight controller sees it.
@@ -91,7 +115,8 @@ class Pilot {
 
  private:
   void launch(bool low, double dt);
-  bool landed_ = false, on_ = false, force_ = false, live_ = false;  // live_: the mode channel has shown a switch position
+  bool settle_ = false, landed_ = false, on_ = false, force_ = false,
+       live_ = false;  // live_: the mode channel has shown a switch position
   float t_ = 0, off_ = 0;
   float rest_[4] = {}, lo_[4] = {}, hi_[4] = {}, sum_[4] = {};  // where the sticks are when nobody touches them
   int n_ = 0;
@@ -100,5 +125,5 @@ class Pilot {
   bool pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false;
   float key_[4] = {};
 };
-std::string describe(const Binding&, bool stick, bool pad);
+std::string describe(const Binding&, bool stick, bool pad, bool gamepad = false);  // gamepad: names as on an Xbox pad
 }  // namespace fpv

@@ -76,19 +76,22 @@ fpvsim-linux-x86_64/fpvsim
 A controller is found as soon as you plug it in. Every function can be changed under "Controls", to keys, sticks, switches or buttons.
 The flying keys below work only while "Fly with" is set to "keyboard only" and no controller is plugged in.
 
-| Function | Keyboard | Gamepad |
+| Function | Keyboard | Xbox controller and other gamepads |
 |---|---|---|
 | Roll, pitch | Arrow keys | Right stick |
 | Throttle, yaw | W/S, A/D | Left stick |
-| Flight mode | M | Button 1 |
-| Reset (new quad) | R | Button 2 |
-| Change view | V | Button 3 |
-| Set checkpoint | C | |
-| Track on/off | T | |
-| Pause menu | P or Esc | |
+| Flight mode | M | B |
+| Reset (new quad) | R | X |
+| Change view | V | Y |
+| Set checkpoint | C | RB |
+| Track on/off | T | View button |
+| Pause menu | P or Esc | Menu button |
+| Menus | Arrows, Enter, Esc | D-pad or left stick, A, B |
 | Full screen | F11 | |
 | Camera tilt | Page Up/Down, or Up/Down arrows while a controller flies | |
 
+- **Gamepad throttle:** the middle of the left stick is zero, all the way up is full throttle.
+- **Two controllers:** the one you move or press in the menu flies.
 - **WASD and mouse:** change "Fly with" on the first screen or under Settings, Controls. WASD tilts like the right stick, moving the mouse left and right turns, SPACE is the throttle. Letting go of SPACE cuts the throttle. "Letting go of throttle" can also be set to sink slowly, which is easier.
 - **Your own keys:** Settings, Controls, Assign keys. Click a line, then press the new key, button or switch: it replaces what was there. The small **+** adds one more instead. Delete removes them. Each controller and each keyboard style keeps its own set.
 - **Camera tilt** is saved for each quad.

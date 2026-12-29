@@ -261,6 +261,25 @@ enum class Screen {
   Pause,
   Fly
 };
+static fpv::PadMenu gPadMenu;
+// Arrows, Enter and Esc in the menus, from the keyboard or a gamepad. The arrows repeat while held.
+static bool menuKey(int k) {
+  using P = fpv::PadMenu;
+  switch (k) {
+    case KEY_UP:
+      return IsKeyPressed(k) || IsKeyPressedRepeat(k) || gPadMenu.hit(P::kUp);
+    case KEY_DOWN:
+      return IsKeyPressed(k) || IsKeyPressedRepeat(k) || gPadMenu.hit(P::kDown);
+    case KEY_LEFT:
+      return IsKeyPressed(k) || IsKeyPressedRepeat(k) || gPadMenu.hit(P::kLeft);
+    case KEY_RIGHT:
+      return IsKeyPressed(k) || IsKeyPressedRepeat(k) || gPadMenu.hit(P::kRight);
+    case KEY_ENTER:
+      return IsKeyPressed(k) || gPadMenu.hit(P::kOk);
+    default:
+      return IsKeyPressed(k) || gPadMenu.hit(P::kBack);
+  }
+}
 struct App {
   fpv::Database db;
   std::string data;
@@ -390,9 +409,11 @@ struct App {
   void banner(const std::string& a, const std::string& b, bool ok) { bannerTop = a, bannerSub = b, bannerGood = ok, bannerT = 4; }
   void findPad() {
     padListed = fpv::lookForPads(GetTime(), scr != Screen::Fly, !padSeen.empty(), padRadio);
-    pad = fpv::readPad();
+    pad = fpv::readPad(scr != Screen::Fly);
     const std::string raw = pad.present ? pad.name : "";
     padRadio = pad.present && fpv::kindOf(pad) != fpv::PadKind::Gamepad;
+    // Before it is put aside: a gamepad that does not fly still works the menus.
+    gPadMenu.step(pad, scr != Screen::Fly && bindCh < 0 && wizard < 0, !net, GetFrameTime());
     const bool ignored = pad.present && st.keys && raw == st.ignorePad;
     if (ignored) pad = {};
     if (raw != padSeen) {
@@ -410,6 +431,7 @@ struct App {
     }
     loadBinds();
   }
+  bool xbox() const { return fpv::kindOf(pad) == fpv::PadKind::Gamepad; }
   // The three ways to fly. A controller that is plugged in goes first until the pilot chooses otherwise.
   std::string flyWith() const {
     static const char* const k[3] = {"controller", "WASD and mouse", "keyboard only"};
@@ -922,9 +944,9 @@ struct App {
       fpv::drawText(x + s * rowValue, y, s, choice && cur ? "< " + v + " >" : v,
                     cur ? fpv::Color3{255, 190, 120} : fpv::Color3{160, 205, 225}, false);
     if (!cur || !on || editField >= 0 || bindCh >= 0 || wizard >= 0) return 0;
-    if (choice && (IsKeyPressed(KEY_LEFT) || IsKeyPressedRepeat(KEY_LEFT))) return -1;
-    if (choice && (IsKeyPressed(KEY_RIGHT) || IsKeyPressedRepeat(KEY_RIGHT))) return 1;
-    if (IsKeyPressed(KEY_ENTER)) return choice ? 1 : 2;
+    if (choice && (menuKey(KEY_LEFT))) return -1;
+    if (choice && (menuKey(KEY_RIGHT))) return 1;
+    if (menuKey(KEY_ENTER)) return choice ? 1 : 2;
     if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
       return choice ? (m.x < x + s * (rowValue + 3) && m.x > x + s * (rowValue - 1) ? -1 : 1) : 2;
     if (hov && choice && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) return -1;
@@ -932,10 +954,10 @@ struct App {
   }
   void nav(int n) {
     if (editField >= 0 || bindCh >= 0 || wizard >= 0) return;
-    if (IsKeyPressed(KEY_DOWN) || IsKeyPressedRepeat(KEY_DOWN)) sel = (sel + 1) % n;
-    if (IsKeyPressed(KEY_UP) || IsKeyPressedRepeat(KEY_UP)) sel = (sel + n - 1) % n;
+    if (menuKey(KEY_DOWN)) sel = (sel + 1) % n;
+    if (menuKey(KEY_UP)) sel = (sel + n - 1) % n;
     sel = std::min(sel, n - 1);
-    if (IsKeyPressed(KEY_ESCAPE)) {
+    if (menuKey(KEY_ESCAPE)) {
       if (scr == Screen::Menu)
         sel = n - 1;  // the Quit row
       else if (scr == Screen::Pause)
@@ -1044,13 +1066,13 @@ struct App {
       if (const char* c = GetClipboardText())
         for (; *c; c++)
           if (*c > 32 && *c < 127 && edit.size() < mx) edit += *c;
-    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_TAB)) {
+    if (menuKey(KEY_ENTER) || IsKeyPressed(KEY_TAB)) {
       v = edit;
       editField = -1;
       st.save();
       return true;
     }
-    if (IsKeyPressed(KEY_ESCAPE)) editField = -1;
+    if (menuKey(KEY_ESCAPE)) editField = -1;
     return false;
   }
 
@@ -1172,9 +1194,9 @@ struct App {
       fpv::drawText(x + s * 13, y + s * 0.2f, s, choice && cur ? "< " + v + " >" : v,
                     cur ? fpv::Color3{255, 196, 128} : fpv::Color3{176, 214, 232});
     if (!cur) return 0;
-    if (choice && (IsKeyPressed(KEY_LEFT) || IsKeyPressedRepeat(KEY_LEFT))) return -1;
-    if (choice && (IsKeyPressed(KEY_RIGHT) || IsKeyPressedRepeat(KEY_RIGHT))) return 1;
-    if (IsKeyPressed(KEY_ENTER)) return choice && !opens ? 1 : 2;
+    if (choice && (menuKey(KEY_LEFT))) return -1;
+    if (choice && (menuKey(KEY_RIGHT))) return 1;
+    if (menuKey(KEY_ENTER)) return choice && !opens ? 1 : 2;
     if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
       if (!choice || (opens && m.x < x + s * 12)) return 2;
       return m.x > x + s * 12 && m.x < x + s * 15 ? -1 : 1;  // on the left arrow
@@ -1813,10 +1835,10 @@ struct App {
         if (((ch >= '0' && ch <= '9') || ch == '.' || ch == ',') && edit.size() < 5) edit += ch == ',' ? '.' : (char)ch;
       if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !edit.empty()) edit.pop_back();
       const bool tab = IsKeyPressed(KEY_TAB);
-      if (tab || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+      if (tab || menuKey(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
         commit();
         if (tab) sel = (sel + 1) % n;
-      } else if (IsKeyPressed(KEY_ESCAPE))
+      } else if (menuKey(KEY_ESCAPE))
         editField = -1;
       else if (click && !todo)
         commit();
@@ -1835,14 +1857,14 @@ struct App {
       if (IsKeyPressed(KEY_PAGE_DOWN) || IsKeyPressedRepeat(KEY_PAGE_DOWN)) q = -1;
       if (q && c.number)
         todo = [f = c.step, q = q * (IsKeyDown(KEY_LEFT_SHIFT) ? 10 : 1)] { f(q); };
-      else if (editField < 0 && IsKeyPressed(KEY_ENTER)) {
+      else if (editField < 0 && menuKey(KEY_ENTER)) {
         if (c.number)
           begin();
         else if (c.on)
           todo = [f = c.step] { f(1); };
       }
       if (editField < 0) {  // arrow keys go to the nearest box in that direction, or change a choice
-        auto key = [](int k) { return IsKeyPressed(k) || IsKeyPressedRepeat(k); };
+        auto key = [](int k) { return menuKey(k); };
         const int dx = key(KEY_RIGHT) - key(KEY_LEFT), dy = key(KEY_DOWN) - key(KEY_UP);
         if (dx && sel < 2)
           todo = [f = c.step, dx] { f(dx); };
@@ -1858,7 +1880,7 @@ struct App {
           }
           sel = to;
         }
-        if (IsKeyPressed(KEY_ESCAPE)) act = 1;
+        if (menuKey(KEY_ESCAPE)) act = 1;
       }
     }
 
@@ -2100,7 +2122,7 @@ struct App {
       const int at = i++;
       bool wait = bindCh == c;
       const bool idle = bindCh < 0 && wizard < 0;
-      const std::string have = fpv::describe(binds.ch[c], c < 4, sticks);
+      const std::string have = fpv::describe(binds.ch[c], c < 4, sticks, xbox());
       // A small + behind what is assigned adds another one.
       bool plus = false;
       float px = 0;
@@ -2498,7 +2520,7 @@ struct App {
     const char* text[3][2] = {
         {"1 of 2: Move both sticks around their full edge a few times,", "and flip every switch. Then press Enter."},
         {"2 of 2: Let go of the sticks and put the throttle all the way down.", "Wait a moment, then press Enter."},
-        {"Done. Check that every bar follows its stick and reaches both ends.", "Press Enter to finish."}};
+        {"Done. Check that every bar follows its stick and reaches both ends.", "Press Enter (A on a gamepad) to finish."}};
     for (int i = 0; i < 2; i++) fpv::drawText(s * 4, y + i * s * 1.7f, s, text[calStep][i], {240, 244, 246}, false);
     y += s * 5.4f;
     for (size_t i = 0; i < pad.axes.size() && i < 10; i++) {
@@ -2518,7 +2540,7 @@ struct App {
       fpv::drawText(x + w + s, y, s, TextFormat("%+.2f", v), {160, 205, 225}, false);
       y += s * 2;
     }
-    if (IsKeyPressed(KEY_ENTER) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+    if (menuKey(KEY_ENTER) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
       if (calStep == 0) {
         std::string miss;
         for (int c : calib.unmoved(binds)) miss += (miss.empty() ? "" : ", ") + std::string(fpv::kChannelName[c]);
@@ -2533,8 +2555,8 @@ struct App {
       } else
         return back();
     }
-    if (IsKeyPressed(KEY_ESCAPE)) return back();
-    footer("Enter continues, Esc cancels");
+    if (menuKey(KEY_ESCAPE)) return back();
+    footer(xbox() ? "A continues, B cancels" : "Enter continues, Esc cancels");
   }
   void pause() {
     float s = u(), y = s * 7.4f, d = s * 2.05f;
@@ -2545,7 +2567,7 @@ struct App {
       scr = Screen::Fly;
       return;
     }
-    if (row(i++, y += d, "New quad at the start", fpv::describe(binds.ch[fpv::kReset], false, pad.present), false) == 2) {
+    if (row(i++, y += d, "New quad at the start", fpv::describe(binds.ch[fpv::kReset], false, pad.present, xbox()), false) == 2) {
       askReset = true;
       scr = Screen::Fly;
       return;
@@ -2564,7 +2586,7 @@ struct App {
     }
     nav(i);
     y += d * 1.3f;
-    footer(net ? "The server keeps running, and a controller still flies." : "Esc resumes");
+    footer(net ? "The server keeps running, and a controller still flies." : xbox() ? "B or Esc resumes" : "Esc resumes");
   }
   std::string trackName() {
     static const char* kC[3] = {"tracks of the map", "my own course", "off, only freestyle"};
@@ -2591,13 +2613,15 @@ struct App {
       st.save();
     }
     if (row(i++, y += d, recording ? "Stop recording" : "Record my own course",
-            recording ? std::to_string(draft.size()) + " checkpoints so far"
-                      : "press " + fpv::describe(binds.ch[fpv::kMark], false, pad.present) + " in flight for each checkpoint",
+            recording
+                ? std::to_string(draft.size()) + " checkpoints so far"
+                : "press " + fpv::describe(binds.ch[fpv::kMark], false, pad.present, xbox()) + " in flight for each checkpoint",
             false) == 2) {
       if (recording)
         recording = false;
       else
-        note("PRESS " + fpv::describe(binds.ch[fpv::kMark], false, pad.present) + " WHERE THE START LINE SHOULD BE"), toastT = 6;
+        note("PRESS " + fpv::describe(binds.ch[fpv::kMark], false, pad.present, xbox()) + " WHERE THE START LINE SHOULD BE"),
+            toastT = 6;
       scr = Screen::Fly;
       return;
     }
@@ -2659,6 +2683,7 @@ struct App {
     tellPilot();
     fpv::Bindings b = binds;
     for (auto& c : b.ch) c.keyPos = c.keyNeg = 0;
+    pilot.settle();  // the buttons work the menu now
     rc = pilot.read(b, pad, 0);
     if (!pad.present) rc.throttle = 0, rc.roll = rc.pitch = rc.yaw = 0;
     if (net->own().out.armed) rc.throttle = fpv::throttleStick(st.profiles[st.prof()], rc.throttle);
@@ -2743,7 +2768,7 @@ struct App {
     tellPilot();
     bool rst = false;
     if (paused)
-      keepOnline();
+      keepOnline(), pilot.settle();
     else {
       bool used = false;  // arrows fly the quad when a keyboard pilot uses them
       for (auto& c : binds.ch)
@@ -3131,7 +3156,8 @@ struct App {
     if (net && !net->lastError.empty()) fpv::drawText(u() * 4, H * 0.3f, u(), net->lastError, {255, 150, 120});
     if (toastT > 0 && !paused) fpv::drawText((W - fpv::textWidth(toast, u())) / 2, H * 0.30f, u(), toast, {255, 224, 120});
     if (flight < 3 && !demo && !paused && toastT <= 0) {
-      std::string h = std::string("Esc: menu   ") + fpv::describe(binds.ch[fpv::kReset], false, pad.present) + ": reset";
+      std::string h = std::string((xbox() ? "Menu button or Esc: menu   " : "Esc: menu   ")) +
+                      fpv::describe(binds.ch[fpv::kReset], false, pad.present, xbox()) + ": reset";
       fpv::drawText((W - fpv::textWidth(h, u())) / 2, H * 0.22f, u(), h, {220, 226, 230});
     }
     if (!paused && !demo && !s->crashed && fpv::canFly(*s, *p)) {
@@ -3146,7 +3172,7 @@ struct App {
       else if (!pilot.on() && brokenT <= 0) {
         const std::string w1 = !pilot.landed() ? "THROTTLE ALL THE WAY DOWN TO START"
                                : s->q.rot({0, 0, 1}).z < 0.8
-                                   ? "MOTORS OFF. " + fpv::describe(binds.ch[fpv::kReset], false, pad.present) +
+                                   ? "MOTORS OFF. " + fpv::describe(binds.ch[fpv::kReset], false, pad.present, xbox()) +
                                          " RESETS, OR THROTTLE UP AND DOWN TO START"
                                    : "MOTORS OFF. THROTTLE UP AND DOWN TO START";
         fpv::drawText((W - fpv::textWidth(w1, u())) / 2, H * 0.40f, u(), w1, {255, 224, 120});
@@ -3341,7 +3367,7 @@ int main(int argc, char** argv) {
             a.say("Connection to the server was lost.");
           }
         } else
-          a.rc = a.pilot.read(a.binds, a.pad, dt);
+          a.pilot.settle(), a.rc = a.pilot.read(a.binds, a.pad, dt);
         if (a.scr == Screen::Menu)
           a.landScene(dt);
         else {

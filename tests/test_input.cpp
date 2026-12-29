@@ -210,6 +210,92 @@ int main() {
   CHECK(r.roll == 1 && r.pitch == 1 && r.throttle == 0 && !r.arm);
   Bindings c = bindingsFromJson(bindingsToJson(b), Bindings{});
   CHECK(c.ch[kPitch].invert && c.ch[kThrottle].axis == 1 && c.throttleFromCentre);
+  {  // Xbox controller: throttle from the middle, every button, names, menus
+    const Bindings x = defaultBindings(PadKind::Gamepad);
+    PadState p = gp;
+    p.axes = {0, 0, 0, 0, -1, -1};
+    Pilot q;
+    CHECK(start(q, x, p, 2));  // the stick rests at zero throttle, so it starts by itself
+    p.axes[1] = -1;
+    CHECK(isNear(q.read(x, p, .004).throttle, 1));
+    p.axes[1] = -.53f;
+    CHECK(isNear(q.read(x, p, .004).throttle, .5f));
+    p.axes[1] = .8f;
+    CHECK(q.read(x, p, .004).throttle == 0);
+    p.axes = {.05f, 0, -.05f, .05f, -1, -1};  // worn thumb sticks
+    RcInput c = q.read(x, p, .004);
+    CHECK(c.roll == 0 && c.pitch == 0 && c.yaw == 0);
+    auto press = [&](int k) {
+      p.buttons.assign(15, 0);
+      q.read(x, p, .004);
+      p.buttons[k] = 1;
+      return q.read(x, p, .004).mode;
+    };
+    CHECK(press(1) == 1 && press(0) == 1);
+    press(3);
+    CHECK(q.viewPressed && !q.markPressed);
+    press(5);
+    CHECK(q.markPressed);
+    press(6);
+    CHECK(q.trackPressed);
+    press(7);
+    CHECK(q.menuPressed && !q.reset);
+    press(2);
+    CHECK(q.reset);
+    p.buttons.assign(15, 0);
+    q.read(x, p, .004);
+    p.buttons[1] = p.buttons[2] = 1;  // pressed in the menu and still held when the flight goes on
+    q.settle();
+    CHECK(q.read(x, p, .004).mode == 1 && !q.reset);
+    CHECK(q.read(x, p, .004).mode == 1 && !q.reset);
+    CHECK(describe(x.ch[kReset], false, true, true) == "X, R" && describe(x.ch[kMenu], false, true, true) == "MENU BUTTON, P");
+    CHECK(describe(x.ch[kReset], false, true) == "BUTTON 2, R");
+    PadMenu m;
+    p = gp;
+    p.axes = {0, 0, 0, 0, -1, -1};
+    p.buttons.assign(15, 0);
+    auto hits = [&](PadMenu::Key k, bool menu, bool stick, double secs) {
+      int n = 0;
+      for (double t = 0; t < secs; t += .016) m.step(p, menu, stick, .016), n += m.hit(k);
+      return n;
+    };
+    CHECK(hits(PadMenu::kDown, true, true, 1) == 0);
+    p.axes[1] = 1;
+    CHECK(hits(PadMenu::kDown, true, true, .3) == 1);
+    CHECK(hits(PadMenu::kDown, true, true, 1) >= 6);  // held: goes on
+    CHECK(hits(PadMenu::kDown, true, false, 1) == 0);
+    p.axes[1] = 0, p.buttons[12] = 1;
+    CHECK(hits(PadMenu::kRight, true, false, .2) == 1);
+    p.buttons.assign(15, 0);
+    p.buttons[7] = 1;
+    CHECK(hits(PadMenu::kBack, false, true, .2) == 0 && hits(PadMenu::kBack, true, true, .2) == 0);  // it opened the menu
+    p.buttons[7] = 0;
+    hits(PadMenu::kBack, true, true, .1);
+    p.buttons[7] = 1;
+    CHECK(hits(PadMenu::kBack, true, true, .9) == 1);
+    p.buttons[7] = 0, p.buttons[0] = 1;
+    CHECK(hits(PadMenu::kOk, true, true, .9) == 1);
+    p.name = "Radiomaster Pocket", p.axes[1] = 1;
+    CHECK(hits(PadMenu::kDown, true, true, .5) == 0);  // a radio does not steer the menu
+  }
+  {  // a radio and a gamepad together: the one used last flies, but never changes in flight
+    PadState radio = usb, x = gp;
+    radio.id = 0, x.id = 1;
+    x.axes = {0, 0, 0, 0, -1, -1};
+    PadChoice c;
+    auto look = [&](bool calm) { c.look(radio, calm), c.look(x, calm); };
+    look(true), look(true);
+    CHECK(c.extra(0) == 0 && c.extra(1) == 0);
+    x.buttons[0] = 1;
+    look(true);
+    CHECK(c.extra(1) > 0 && c.extra(0) == 0);
+    radio.axes[0] += .8f;
+    look(false), look(true);
+    CHECK(c.extra(1) > 0);
+    radio.axes[0] -= .8f;
+    look(true);
+    CHECK(c.extra(0) > 0 && c.extra(1) == 0);
+  }
   {  // calibration of a worn radio: short travel, off centre, jitter
     PadState p;
     p.present = true;

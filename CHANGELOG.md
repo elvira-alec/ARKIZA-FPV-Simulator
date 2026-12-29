@@ -2,6 +2,12 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.9
+- Xbox controllers work completely: X resets, Y changes the view, B changes the flight mode, RB sets a checkpoint, the View button switches the tracks, the Menu button pauses.
+- The menus can be used with a gamepad: D-pad or left stick, A to choose, B to go back.
+- Hints and the list of keys show the names on the controller, like X or RB.
+- With a radio and a gamepad plugged in, the one you move or press in the menu flies.
+
 ## 1.0.8
 - Several tracks on every map: split-S, power loops, orbits round a post, slaloms, dives through a roof and out of a window.
 - A white dot marks the start of every track, also through walls. Fly through one and that track begins, the others disappear until you leave it.

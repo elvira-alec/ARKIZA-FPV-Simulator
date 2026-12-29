@@ -55,7 +55,10 @@ Bindings defaultBindings(PadKind kind) {
     case PadKind::Gamepad:
       axes({2, 3, 1, 0});
       b.ch[kPitch].invert = b.ch[kThrottle].invert = true;
-      for (int i = 0; i < 4; i++) b.ch[kArm + i].button = i;
+      // A 0, B 1, X 2, Y 3, LB 4, RB 5, View 6, Menu 7. A stays free, it chooses in the menus.
+      b.ch[kMode].button = 1, b.ch[kReset].button = 2, b.ch[kView].button = 3;
+      b.ch[kMark].button = 5, b.ch[kTrack].button = 6, b.ch[kMenu].button = 7;
+      b.deadband = 0.06;  // sprung thumb sticks come to rest a little off the middle
       b.throttleFromCentre = true;
       break;
     case PadKind::Radio:  // EdgeTX and OpenTX over USB: CH1-CH8 are axes 0-7 (usbd_hid_joystick.c)
@@ -124,12 +127,47 @@ int padRank(const PadState& p, const std::string& guid) {
   if (p.mapped) return 3;
   return p.axes.size() >= 4 ? 4 : p.axes.size() >= 2 ? 1 : 0;  // some keyboards and mice pretend to be a joystick
 }
-PadState readPad() {
+void PadChoice::look(const PadState& p, bool calm) {
+  for (auto& r : rest_)
+    if (r.id == p.id && r.name == p.name && r.axes.size() == p.axes.size() && r.buttons.size() == p.buttons.size()) {
+      bool used = false;
+      for (size_t i = 0; i < p.axes.size(); i++) used |= std::fabs(p.axes[i] - r.axes[i]) > 0.5f;
+      for (size_t i = 0; i < p.buttons.size(); i++) used |= p.buttons[i] && !r.buttons[i];
+      if (used || !calm) r = p;
+      if (used && calm) last_ = p.id;
+      return;
+    }
+  rest_.erase(std::remove_if(rest_.begin(), rest_.end(), [&](const PadState& r) { return r.id == p.id; }), rest_.end());
+  if (last_ == p.id) last_ = -1;  // another one in the same place
+  rest_.push_back(p);
+}
+void PadMenu::step(const PadState& p, bool inMenu, bool stick, double dt) {
+  bool now[kKeys] = {};
+  if (kindOf(p) == PadKind::Gamepad && p.axes.size() >= 2 && p.buttons.size() >= 15) {
+    const float x = stick ? p.axes[0] : 0, y = stick ? p.axes[1] : 0;
+    const bool tall = std::fabs(y) >= std::fabs(x);
+    now[kUp] = p.buttons[11] || (tall && y < -0.6f), now[kDown] = p.buttons[13] || (tall && y > 0.6f);
+    now[kLeft] = p.buttons[14] || (!tall && x < -0.6f), now[kRight] = p.buttons[12] || (!tall && x > 0.6f);
+    now[kOk] = p.buttons[0], now[kBack] = p.buttons[1] || p.buttons[7];
+  }
+  bool any = false;
+  for (int k = 0; k < kOk; k++) any |= now[k] && was_[k];
+  held_ = any ? held_ + (float)dt : 0;
+  const bool again = held_ > 0.45f;  // held: goes on by itself
+  if (again) held_ -= 0.09f;
+  for (int k = 0; k < kKeys; k++) {
+    hit_[k] = inMenu && now[k] && (!was_[k] || (again && k < kOk));
+    was_[k] = now[k];
+  }
+}
+PadState readPad(bool calm) {
+  static PadChoice choice;
   PadState best;
   int top = 0;
   auto take = [&](const PadState& p) {
     const char* g = glfwGetJoystickGUID(p.id);
-    const int r = padRank(p, g ? g : "");
+    int r = padRank(p, g ? g : "");
+    if (r) choice.look(p, calm), r += choice.extra(p.id);
     if (r > top) top = r, best = p;
   };
   for (int i = 0; i < 16; i++) {
@@ -316,7 +354,7 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   auto pressed = [&](int c, bool& was) {  // buttons, keys and switches alike
     bool n = down(c);
     each(c, [&](const Binding& k) { n |= value(k, v) && v > 0.5f; });
-    bool hit = n && !was;
+    bool hit = n && !was && !settle_;
     was = n;
     return hit;
   };
@@ -343,12 +381,13 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   // middle for ever and is left alone. Buttons and keys go through the modes.
   if (value(b.ch[kMode], v) && (live_ = live_ || std::fabs(v) > 0.5f)) mode_ = v < -0.33f ? 0 : v > 0.33f ? 1 : 2;
   bool m = down(kMode);
-  if (m && !pMode_) mode_ = (mode_ + 1) % 3;
+  if (m && !pMode_ && !settle_) mode_ = (mode_ + 1) % 3;
   pMode_ = m;
   viewPressed = pressed(kView, pView_);
   markPressed = pressed(kMark, pMark_);
   menuPressed = pressed(kMenu, pMenu_);
   trackPressed = pressed(kTrack, pTrack_);
+  settle_ = false;
   if (mouse.on && mouse.rates) {
     // Every movement turns the quad by the same angle, whatever the yaw rates are.
     const float top = betaflightRate(*mouse.rates, 2, 1);
@@ -404,14 +443,30 @@ static std::string keyName(int k) {
   }
   return "KEY" + std::to_string(k);
 }
-std::string describe(const Binding& b, bool stick, bool pad) {
+std::string describe(const Binding& b, bool stick, bool pad, bool gamepad) {
+  static const char* const kButton[15] = {"A",
+                                          "B",
+                                          "X",
+                                          "Y",
+                                          "LB",
+                                          "RB",
+                                          "VIEW BUTTON",
+                                          "MENU BUTTON",
+                                          "XBOX BUTTON",
+                                          "LEFT STICK PRESS",
+                                          "RIGHT STICK PRESS",
+                                          "D-PAD UP",
+                                          "D-PAD RIGHT",
+                                          "D-PAD DOWN",
+                                          "D-PAD LEFT"};
+  static const char* const kStick[6] = {"LEFT STICK X", "LEFT STICK Y", "RIGHT STICK X", "RIGHT STICK Y", "LT", "RT"};
   std::string s;
   auto add = [&](const std::string& t) { s += (s.empty() ? "" : ", ") + t; };
   auto one = [&](const Binding& k) {
     if (pad && k.axis >= 0)
-      add("AXIS " + std::to_string(k.axis) + (k.invert ? " INV" : ""));
+      add((gamepad && k.axis < 6 ? kStick[k.axis] : "AXIS " + std::to_string(k.axis)) + (k.invert && !gamepad ? " INV" : ""));
     else if (pad && k.button >= 0)
-      add("BUTTON " + std::to_string(k.button));
+      add(gamepad && k.button < 15 ? kButton[k.button] : "BUTTON " + std::to_string(k.button));
     std::string n = k.keyPos ? keyName(k.keyPos) : "";
     if (stick && k.keyNeg) n = (n.empty() ? "-" : n) + "/" + keyName(k.keyNeg);
     if (!n.empty()) add(n);
