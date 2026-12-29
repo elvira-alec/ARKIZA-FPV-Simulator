@@ -4,6 +4,7 @@ The newest part is shown in the game when it offers the update. One short line f
 
 ## 1.0.9
 - Xbox controllers work completely: X resets, Y changes the view, B changes the flight mode, RB sets a checkpoint, the View button switches the tracks, the Menu button pauses.
+- Wireless Xbox 360 controllers on the PC receiver work too, also when they are switched on after the game has started.
 - The menus can be used with a gamepad: D-pad or left stick, A to choose, B to go back.
 - Hints and the list of keys show the names on the controller, like X or RB.
 - With a radio and a gamepad plugged in, the one you move or press in the menu flies.

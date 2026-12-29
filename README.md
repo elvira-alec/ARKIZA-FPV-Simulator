@@ -91,6 +91,7 @@ The flying keys below work only while "Fly with" is set to "keyboard only" and n
 | Camera tilt | Page Up/Down, or Up/Down arrows while a controller flies | |
 
 - **Gamepad throttle:** the middle of the left stick is zero, all the way up is full throttle.
+- **Xbox 360 wireless:** plug in the PC receiver, switch the controller on and pair it. That also works while the game is running.
 - **Two controllers:** the one you move or press in the menu flies.
 - **WASD and mouse:** change "Fly with" on the first screen or under Settings, Controls. WASD tilts like the right stick, moving the mouse left and right turns, SPACE is the throttle. Letting go of SPACE cuts the throttle. "Letting go of throttle" can also be set to sink slowly, which is easier.
 - **Your own keys:** Settings, Controls, Assign keys. Click a line, then press the new key, button or switch: it replaces what was there. The small **+** adds one more instead. Delete removes them. Each controller and each keyboard style keeps its own set.

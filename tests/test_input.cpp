@@ -170,6 +170,7 @@ int main() {
     p.axes[6] = 1, pl.read(b, p, .01);
     CHECK(pl.reset);
   }
+  for (int i = 0; i < 3; i++) lookForPads(i, true, false, false);  // on Windows: asks the system for Xbox pads
   {  // which of several devices flies
     PadState odd = usb, pad = usb, mouse = usb;
     odd.mapped = mouse.mapped = false;
