@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <random>
 #include "config.h"
+#include "courses.h"
 #include "protocol.h"
 using namespace fpv;
 static int n = 0, bad = 0;
@@ -55,11 +56,50 @@ int main() {
   s.own.s.pos = {1.25, -3.5, 7};
   s.own.attErr[1] = -2.5f;
   s.own.armed = true;
+  s.own.track = 3, s.own.lap.next = 7, s.own.best = 45678, s.own.laps = 12;
   for (int i = 0; i < 31; i++) s.others.push_back({});
-  s.others[30].id = 200;
+  s.others[30].id = 200, s.others[30].best = 34567, s.others[30].laps = 9;
   Bytes e = encode(s);
   CHECK(decode(e, t) && t.others.size() == 31 && t.others[30].id == 200 && t.own.s.pos.y == -3.5 && t.own.armed);
   CHECK(std::fabs(t.own.attErr[1] + 2.5f) < 0.01);
+  CHECK(t.own.track == 3 && t.own.lap.next == 7 && t.own.best == 45678 && t.own.laps == 12);
+  CHECK(t.others[30].best == 34567 && t.others[30].laps == 9);
+  {  // laps are counted on every track at once, and the track flown last is the present one
+    World w;
+    auto gate = [](double x, double y) {
+      Gate g;
+      g.c = {x, y, 2};
+      return g;
+    };
+    // Tracks 0 and 1 share the opening at (20, 0).
+    w.tracks = {{"a", "A", {gate(0, 0), gate(10, 0), gate(20, 0)}}, {"b", "B", {gate(0, 50), gate(20, 0)}}};
+    Courses c;
+    CHECK(c.track() == 0 && !c.now().laps && !c.on(5).best);
+    c.enter(w);
+    int64_t tick = 0;
+    auto fly = [&](double x, double y) { c.move(w.tracks, {x - .5, y, 2}, {x + .5, y, 2}, tick += 1000); };
+    fly(10, 0);
+    CHECK(c.track() == 0 && c.now().lap.start < 0);
+    fly(0, 50);
+    CHECK(c.track() == 1 && c.now().lap.next == 1);
+    fly(0, 0);
+    CHECK(c.track() == 0 && c.now().lap.next == 1 && c.on(1).lap.next == 1);
+    fly(10, 0), fly(20, 0);
+    CHECK(c.track() == 0 && c.now().lap.next == 0 && c.on(1).lap.next == 0);  // shared: stays
+    fly(0, 0);
+    CHECK(c.now().laps == 1 && c.now().best == 3000 && !c.on(1).laps);
+    fly(0, 50);
+    CHECK(c.track() == 1 && c.now().laps == 1 && c.now().best == 5000);
+    fly(20, 0);
+    CHECK(c.track() == 1);
+    c.restart();
+    CHECK(c.track() == 1 && c.now().lap.start < 0 && c.now().laps == 1 && c.on(0).best == 3000);
+    fly(0, 0), fly(10, 0), tick += 5000, fly(20, 0), fly(0, 0);
+    CHECK(c.track() == 0 && c.now().laps == 2 && c.now().best == 3000);  // a slower lap changes nothing
+    w.tracks.pop_back();
+    c.enter(w);
+    CHECK(c.track() == 0 && !c.now().laps && !c.now().best && !c.on(1).laps);
+  }
   printf("state packet: %zu bytes alone, %zu with 31 others (Ethernet limit 1472)\n", encode(StatePacket{}).size() + kUdpOverhead,
          e.size() + kUdpOverhead);
   CHECK(e.size() + kUdpOverhead <= 1472);

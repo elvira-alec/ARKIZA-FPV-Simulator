@@ -75,19 +75,23 @@ class Pilot {
        trackPressed = false;          // true for one read per press
   bool camKeys = false;               // up and down arrows tilt the camera, so they do not fly
   void setMode(int m) { mode_ = m; }  // 0 acro, 1 angle, 2 horizon
-  // There is no arm switch. With the throttle all the way down a short countdown runs, then the quad is armed until it
-  // breaks or is reset. The caller tells every frame how the flight controller sees it.
+  // There is no arm switch. Pulling the throttle all the way down once starts a short countdown, then the quad is armed
+  // until it lands, breaks or is reset. The caller tells every frame how the flight controller sees it.
   bool fcArmed = false, broken = false;
   bool skipCount = false;                                     // a reset puts the quad back in the air at once
   static constexpr float kCount = 0.6f, kReady = 3 * kCount;  // seconds for one number, and for all three
   void restart(bool now = false);
+  void land() {  // motors off after a landing or when stuck; starts again after throttle up and down
+    if (on_) restart(), landed_ = true;
+  }
+  bool landed() const { return landed_; }
   int count() const { return on_ || t_ <= 0 ? 0 : 3 - std::min(2, int(t_ / kCount)); }  // 3, 2, 1, or 0
   bool on() const { return on_; }
   bool goes() const { return on_ && t_ < kReady + 0.7f; }  // just started
 
  private:
   void launch(bool low, double dt);
-  bool on_ = false, force_ = false, live_ = false;  // live_: the mode channel has shown a switch position
+  bool landed_ = false, on_ = false, force_ = false, live_ = false;  // live_: the mode channel has shown a switch position
   float t_ = 0, off_ = 0;
   float rest_[4] = {}, lo_[4] = {}, hi_[4] = {}, sum_[4] = {};  // where the sticks are when nobody touches them
   int n_ = 0;

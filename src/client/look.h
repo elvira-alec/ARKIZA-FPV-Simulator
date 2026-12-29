@@ -1,0 +1,87 @@
+// The graphics settings as one block, so that a quality level sets every single one of them and a single change starts
+// the pilot's own choice from there.
+#pragma once
+#include <string>
+#include "hd.h"
+namespace fpv {
+enum { kLow, kMedium, kHigh, kUltra, kOwnLook, kExtreme };  // as stored in the settings file, not in order of quality
+struct LookValues {
+  HdOptions hd;
+  bool msaa = true, shadows = true, detail = true, textures = true;  // the last three only count without the enhanced renderer
+  int scale = 100, range = 100;                                      // percent
+  template <class F>
+  void each(const std::string& pre, F f) {
+    auto g = [&](const char* k, auto& v) { f((pre + k).c_str(), v); };
+    g("msaa", msaa), g("shadows", shadows), g("grass", detail), g("textures", textures), g("render_scale", scale),
+        g("view_distance", range);
+    g("hd_shadows", hd.shadows), g("hd_shadow_size", hd.shadowSize), g("hd_reflections", hd.reflections), g("hd_ao", hd.ao),
+        g("hd_gi", hd.gi), g("hd_rays", hd.rays), g("hd_displacement", hd.displacement), g("hd_texture_size", hd.texSize),
+        g("hd_trees", hd.trees), g("hd_grass", hd.grass), g("hd_water", hd.water), g("hd_clouds", hd.clouds),
+        g("hd_textures", hd.textures), g("hd_splat", hd.splat), g("hd_masks", hd.masks), g("hd_sss", hd.sss),
+        g("hd_edge_wear", hd.wear), g("hd_wind", hd.wind), g("hd_fxaa", hd.fxaa), g("hd_bloom", hd.bloom),
+        g("hd_exposure", hd.exposure), g("hd_sharpen", hd.sharpen), g("hd_motion_blur", hd.blur), g("hd_lens", hd.lens),
+        g("hd_particles", hd.particles);
+  }
+  void clamp() {
+    auto c = [](int& v, int lo, int hi) { v = clampv(v, lo, hi); };
+    c(scale, 25, 200), c(range, 30, 100);
+    c(hd.shadows, 0, 4), c(hd.reflections, 0, 2), c(hd.ao, 0, 4), c(hd.gi, 0, 3), c(hd.rays, 0, 4), c(hd.displacement, 0, 3),
+        c(hd.trees, 0, 3), c(hd.grass, 0, 5), c(hd.water, 0, 2), c(hd.clouds, 0, 3), c(hd.particles, 0, 4), c(hd.bloom, 0, 200),
+        c(hd.exposure, 50, 200), c(hd.sharpen, 0, 100), c(hd.blur, 0, 100), c(hd.lens, 0, 100);
+    hd.shadowSize = hd.shadowSize < 1500 ? 1024 : hd.shadowSize < 3000 ? 2048 : 4096;
+    hd.texSize = hd.texSize < 400 ? 256 : hd.texSize < 800 ? 512 : hd.texSize < 1500 ? 1024 : 2048;
+  }
+};
+inline LookValues lookPreset(int level) {
+  LookValues v;
+  v.hd = hdPreset(level);
+  if (level == kLow) v.range = 80;
+  if (level == kExtreme) v.scale = 150;
+  return v;
+}
+struct Look : LookValues {
+  int gfx = kMedium;
+  bool gfxAuto = true;   // go down by itself while the pilot has not chosen
+  bool classic = false;  // the pilot's own choice started from the low level, without the enhanced renderer
+  LookValues mine;       // the pilot's own choice, kept while a level is chosen
+  bool enhanced() const { return gfx != kLow && !(gfx == kOwnLook && classic); }
+  LookValues& values() { return *this; }
+  void level(int l) {  // sets everything
+    if (gfx == kOwnLook && l != kOwnLook) mine = values();
+    gfx = l;
+    values() = l == kOwnLook ? mine : lookPreset(l);
+  }
+  void next(int step) {
+    static const int order[6] = {kLow, kMedium, kHigh, kUltra, kExtreme, kOwnLook};
+    int at = 0;
+    while (order[at] != gfx) at++;
+    level(order[(at + step + 6) % 6]);
+    gfxAuto = false;
+  }
+  void touch() {  // before a single setting changes
+    if (gfx != kOwnLook) classic = gfx == kLow;
+    gfx = kOwnLook, gfxAuto = false;
+  }
+  int lower(bool far_too_slow) const {  // the level to try when this one is too slow
+    return far_too_slow ? kLow : gfx == kExtreme ? kUltra : gfx == kOwnLook ? kMedium : std::max(gfx - 1, (int)kLow);
+  }
+  template <class F>
+  void prefs(F f) {
+    f("graphics", gfx), f("graphics_auto", gfxAuto), f("graphics_classic", classic);
+    each("", f), mine.each("own_", f);
+  }
+  // After reading a file. Up to 1.0.7 resolution, view distance and smoothing did not belong to the levels.
+  void loaded(bool old) {
+    gfx = clampv(gfx, 0, 5);
+    if (old) {
+      const LookValues d;
+      const bool changed = msaa != d.msaa || scale != d.scale || range != d.range ||
+                           (gfx == kLow && (shadows != d.shadows || detail != d.detail || textures != d.textures));
+      if (gfx != kOwnLook && changed) hd = hdPreset(gfx), touch();
+      if (gfx != kExtreme) mine = values();
+    }
+    if (gfx != kOwnLook) values() = lookPreset(gfx);
+    clamp(), mine.clamp();
+  }
+};
+}  // namespace fpv

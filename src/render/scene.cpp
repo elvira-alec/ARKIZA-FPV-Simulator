@@ -208,7 +208,7 @@ struct Layer {
 static struct {
   uint32_t uid = 0;
   unsigned shader = 0, tex[3] = {};
-  int mvp, eye, fog, params, drawn = 0;
+  int mvp, eye, fog, params, sun, drawn = 0;
   Layer ground, props, detail, shadow, water;
   Mesh back;
 } gW;
@@ -220,18 +220,19 @@ static void loadShader() {
                        "float;\n#endif\n#define IN varying\n#define COL gl_FragColor\n#define texture texture2D\n"
                      : "#version 330\n#define IN in\nout vec4 COL;\n";
   v += "IN vec3 vertexPosition;IN vec4 vertexColor;IN vec2 vertexTexCoord;IN vec4 vertexNormal;uniform mat4 mvp;uniform vec3 "
-       "eye;uniform vec4 params;OUT vec4 c;OUT vec4 m;OUT vec2 t;OUT float g;"
+       "eye;uniform vec4 params;uniform vec3 sun;OUT vec4 c;OUT vec4 m;OUT vec2 t;OUT float g;OUT float s;"
        "void main(){c=vertexColor;m=vertexNormal;t=vertexTexCoord+vec2(params.w,params.w*0.6);vec3 d=vertexPosition-eye;float "
-       "l=length(d)/params.x;g=(1.0-exp(-l*l))*params.y;"
+       "l=length(d)/params.x;g=(1.0-exp(-l*l))*params.y;s=max(dot(d,sun)/max(length(d),0.01),0.0);s*=s;s*=s*g;"
        "gl_Position=mvp*vec4(d,1.0);gl_Position.z-=params.z*gl_Position.w;}";
-  f += "IN vec4 c;IN vec4 m;IN vec2 t;IN float g;uniform vec4 fog;uniform sampler2D texture0;"
+  f += "IN vec4 c;IN vec4 m;IN vec2 t;IN float g;IN float s;uniform vec4 fog;uniform sampler2D texture0;"
        "void main(){float k=dot(texture(texture0,t),m)-0.5*dot(m,vec4(1.0));"
-       "COL=vec4(mix(c.rgb*(1.0+k*fog.a),fog.rgb,g),c.a);}";
+       "COL=vec4(mix(c.rgb*(1.0+k*fog.a),fog.rgb,g)+s*vec3(0.20,0.14,0.06),c.a);}";  // haze glows towards the sun
   gW.shader = rlLoadShaderCode(v.c_str(), f.c_str());
   gW.mvp = rlGetLocationUniform(gW.shader, "mvp");
   gW.eye = rlGetLocationUniform(gW.shader, "eye");
   gW.fog = rlGetLocationUniform(gW.shader, "fog");
   gW.params = rlGetLocationUniform(gW.shader, "params");
+  gW.sun = rlGetLocationUniform(gW.shader, "sun");
   int zero = 0;
   rlEnableShader(gW.shader);
   rlSetUniform(rlGetLocationUniform(gW.shader, "texture0"), &zero, RL_SHADER_UNIFORM_INT, 1);
@@ -581,6 +582,8 @@ static void setMaterial(double fogDist, double fogMax, double bias, double drift
   rlSetUniform(gW.eye, e, RL_SHADER_UNIFORM_VEC3, 1);
   rlSetUniform(gW.fog, f, RL_SHADER_UNIFORM_VEC4, 1);
   rlSetUniform(gW.params, p, RL_SHADER_UNIFORM_VEC4, 1);
+  float s[3] = {(float)gSun.x, (float)gSun.y, (float)gSun.z};
+  rlSetUniform(gW.sun, s, RL_SHADER_UNIFORM_VEC3, 1);
 }
 static bool visible(V3 lo, V3 hi) {  // box against the view frustum, in camera-relative coordinates
   lo = lo - gEye;
@@ -618,15 +621,22 @@ static void drawSky(const Theme& t) {
   auto mixc = [](Color3 a, Color3 b, double k) {
     return Color3{u8(a.r + (b.r - a.r) * k), u8(a.g + (b.g - a.g) * k), u8(a.b + (b.b - a.b) * k)};
   };
-  const double el[6] = {-1.57, -0.02, 0.10, 0.32, 0.75, 1.57};
-  const Color3 c[6] = {t.fog, t.fog, t.skyLow, mixc(t.skyLow, t.skyTop, 0.5), t.skyTop, t.skyTop};
+  const double el[8] = {-1.57, -0.02, 0.10, 0.20, 0.32, 0.52, 0.75, 1.57};
+  const Color3 mid = mixc(t.skyLow, t.skyTop, 0.5),
+               c[8] = {t.fog, t.fog, t.skyLow, mixc(t.skyLow, mid, 0.5), mid, mixc(mid, t.skyTop, 0.6), t.skyTop, t.skyTop};
   auto P = [&](double a, double e) { return gEye + V3{std::cos(a) * std::cos(e), std::sin(a) * std::cos(e), std::sin(e)} * 50; };
-  for (int b = 0; b < 5; b++)
-    for (int i = 0; i < 20; i++) {
-      double a0 = i * kPi / 10, a1 = (i + 1) * kPi / 10;
+  for (int b = 0; b < 7; b++)
+    for (int i = 0; i < 32; i++) {
+      double a0 = i * kPi / 16, a1 = (i + 1) * kPi / 16;
       rlCheckRenderBatchLimit(6);
       rlBegin(RL_TRIANGLES);
-      auto V = [&](double a, int k) { col(c[k]), vtx(P(a, el[k])); };
+      auto V = [&](double a, int k) {  // brighter and warmer towards the sun
+        const V3 p = P(a, el[k]);
+        double s = std::max(0.0, dot(p - gEye, t.sun) / 50);
+        s *= s, s *= s * (el[k] < -1 ? 0.0 : 1.0);
+        auto up = [&](int v, double d) { return u8(std::min(255.0, v + d * s)); };
+        col({up(c[k].r, 58), up(c[k].g, 42), up(c[k].b, 18)}), vtx(p);
+      };
       V(a0, b), V(a1, b), V(a1, b + 1), V(a0, b), V(a1, b + 1), V(a0, b + 1);
       rlEnd();
     }
@@ -644,10 +654,6 @@ static void drawSky(const Theme& t) {
     }
     rlEnd();
   }
-}
-void drawWorld(int next) {
-  const World& w = *gCur;
-  drawWorld(next >= 0 && next < (int)w.gates.size() ? &w.gates[next] : nullptr);
 }
 void drawWorld(const Gate* gate) {
   const World& w = *gCur;
@@ -708,7 +714,10 @@ return 0.03;
 #endif
 }
 void main(){
- if(box.z<0.5){ // arrow: a rounded chevron, bright at the tip and fading along its wings
+ if(box.z>1.5){ // dot with a dark rim, readable against the sky as well
+  float r=length(t),w=wide(r),a=1.0-smoothstep(1.0-w,1.0,r),b=1.0-smoothstep(0.72-w,0.72+w,r);
+  COL=vec4(c.rgb*b,c.a*a*mix(0.45,1.0,b));
+ }else if(box.z<0.5){ // arrow: a rounded chevron, bright at the tip and fading along its wings
   vec2 p=vec2(abs(t.x),t.y);
   float d=seg(p,vec2(0.0,0.42),vec2(0.62,-0.20))-0.115,w=wide(d);
   float body=smoothstep(w,-w,d),halo=exp(-max(d,0.0)*7.0)*0.34*smoothstep(1.0,0.55,length(t));
@@ -763,8 +772,23 @@ static const Color3 kGo{44, 255, 104};
 void drawCheckpoint(const Gate& g, float strength, float grow) {
   const double y = g.w / 2 * (1 + grow), z = g.h / 2 * (1 + grow), m = 1.25;
   glowShader((float)y, (float)z, 1, (float)std::fmod(seconds(), 1000.0));
-  glowQuad(g.c, V3{-std::sin(g.yaw), std::cos(g.yaw), 0} * (y * m), {0, 0, z * m}, float(y * m), float(z * m), kGo, strength);
+  glowQuad(g.c, g.side() * (y * m), g.up() * (z * m), float(y * m), float(z * m), kGo, strength);
   glowDone();
+}
+void drawBeacons(const std::vector<V3>& at, double pixel) {
+  glowShader(1, 1, 2, 0);
+  rlDisableDepthTest();
+  for (auto& p : at) {
+    const V3 e = p - gEye;
+    const double away = len(e), size = std::max(0.24, away * pixel * 6.5), al = clampv((away - 3) / 4, 0.0, 1.0);
+    if (al <= 0) continue;
+    const V3 v = e * (1 / away);
+    V3 x = cross(v, V3{0, 0, 1});
+    x = len(x) > 1e-3 ? norm(x) : V3{1, 0, 0};
+    glowQuad(p, x * size, cross(x, v) * size, 1, 1, {255, 255, 255}, float(al * 0.92));
+  }
+  glowDone();
+  rlEnableDepthTest();
 }
 // Chevrons drifting along the flying line, always turned so that the pilot can read them. They run
 // on through the checkpoint, fainter, to show where the course goes next. gate: length of the first leg.

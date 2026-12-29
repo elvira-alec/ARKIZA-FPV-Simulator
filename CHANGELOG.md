@@ -2,6 +2,22 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.8
+- Several tracks on every map: split-S, power loops, orbits round a post, slaloms, dives through a roof and out of a window.
+- A white dot marks the start of every track, also through walls. Fly through one and that track begins, the others disappear until you leave it.
+- The construction site track no longer leads through a wall of bars. All tracks were flown from start to finish by an autopilot with the real physics, with the 5-inch and the Air75.
+- The guide line is a smooth curve through the middle of every opening and clips nothing.
+- Pull the throttle down once and the countdown runs to the end, even when you push it up again.
+- The motors stop when the quad has landed or is stuck and the throttle is down. Throttle up and down starts them again.
+- New places: Old Town has a church, a town hall and a big square, Castle Ruins a village church, a watermill and a stone circle, Alpine Valley a chapel, a cable car and a covered bridge, the construction site a gantry crane, a viaduct and a concrete plant, Lighthouse Island a harbour, a temple and wind turbines.
+- New graphics level above Ultra: Extreme. It needs a strong graphics card.
+- Choosing a graphics level sets every single graphics setting, like shadows, clouds and textures. Change one and it becomes your own choice.
+- Nicer picture at the same speed from Medium up: better clouds, glass windows, sun glow, light patterns in shallow water, wind waves in the grass, warmer light.
+- Containers and other metal no longer flicker, and containers look like painted steel in every colour.
+- Online: best laps are kept for each track, and the leaderboard shows the track you are flying.
+- Best laps start fresh, because the tracks changed.
+- Online needs a server of the same version.
+
 ## 1.0.7
 - Much less power low on the throttle for every quad. They hover at 25 to 30 % now instead of 10 to 16 %, so small stick movements are easier to control.
 - The 5-inch has an everyday motor and the weight of a real build. It climbs about 30 % less in the first second and reaches 152 instead of 177 km/h.

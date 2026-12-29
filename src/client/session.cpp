@@ -223,6 +223,7 @@ void NetSession::simTo(uint32_t target) {
 void NetSession::reconcile(const StatePacket& p) {
   lap_ = p.own.lap;
   best_ = p.own.best, laps_ = p.own.laps;
+  track_ = p.own.track < world.tracks.size() ? p.own.track : 0;
   auto adopt = [&](Craft& c) {
     QuadState k = c.s;
     c.s = p.own.s;

@@ -225,7 +225,7 @@ Bindings mouseBindings() {
   return b;
 }
 void Pilot::restart(bool now) {
-  on_ = false;
+  on_ = landed_ = false;
   force_ = now;
   // The flight controller has to see the quad disarmed for a moment, or it does not arm.
   t_ = now ? kReady - 0.12f : 0;
@@ -244,10 +244,7 @@ void Pilot::launch(bool low, double dt) {
     if (off_ > 0.5f) restart(true);  // it did not take the command: once more
     return;
   }
-  if (!low && !force_) {
-    t_ = 0, n_ = 0;
-    return;
-  }
+  if (!low && !force_ && t_ <= 0) return;  // once it counts, it counts to the end, wherever the throttle goes
   t_ += (float)dt;
   if (t_ >= kReady) on_ = true, force_ = false, off_ = 0;
 }
@@ -326,7 +323,8 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   reset = pressed(kReset, pReset_);
   if (reset) restart(skipCount);
   const bool was = on_;
-  launch(r.throttle < 0.05f, dt);
+  if (r.throttle > 0.2f || down(kThrottle)) landed_ = false;
+  launch(r.throttle < 0.05f && !landed_, dt);
   // During the countdown nobody steers yet: a small steady value is where the stick rests, not a wish to turn.
   if (!on_ && t_ > 0 && !force_) {
     bool calm = true;

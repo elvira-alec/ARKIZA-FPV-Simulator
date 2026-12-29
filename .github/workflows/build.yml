@@ -15,6 +15,7 @@ jobs:
       - run: tools/package.sh linux
       - run: |
           build/pkg-linux/test_damage data build/sitl-x86_64/betaflight_sitl
+          build/pkg-linux/test_tracks data
           build/pkg-linux/test_net
           build/pkg-linux/test_input
           tests/net_test.sh build/pkg-linux "$PWD/build/sitl-x86_64/betaflight_sitl"
@@ -55,7 +56,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: windows-tests, path: t }
       - shell: bash
-        run: t/test_core.exe data | tail -3 && t/test_damage.exe data | tail -3 && t/test_net.exe | tail -3 && t/test_input.exe | tail -3
+        run: t/test_core.exe data | tail -3 && t/test_damage.exe data | tail -3 && t/test_tracks.exe data | tail -40 && t/test_net.exe | tail -3 && t/test_input.exe | tail -3
       - name: Install, update, uninstall
         shell: pwsh
         run: tests/installer_test.ps1

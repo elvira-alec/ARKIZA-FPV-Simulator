@@ -2,7 +2,7 @@
 # Loopback tests: login, prediction under delay and loss, security rejections, relay.
 # usage: tests/net_test.sh <build-dir> [sitl-path]
 B=$(cd "$1" && pwd); R=$(cd "$(dirname "$0")/.." && pwd); SITL=${2:-$R/build/betaflight_sitl}
-W=$(mktemp -d); cd "$W"; fail=0; P=27770; pids=()
+W=$(mktemp -d); cd "$W"; fail=0; P=${PORT:-27770}; pids=()
 trap 'kill ${pids[@]} 2>/dev/null; wait 2>/dev/null; rm -rf "$W"' EXIT
 ck() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "FAIL $2"; fail=1; fi; }
 cat > server.json <<J

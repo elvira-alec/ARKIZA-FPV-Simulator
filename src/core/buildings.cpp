@@ -293,17 +293,21 @@ void crane(Build& b) {  // tower crane with a load on the hook
 }
 void containerAt(Build& b, V3 o, Quat r, C c, bool open) {
   const double L = 6.06, W = 2.6, H = 2.7, t = .09;
+  const uint8_t m = b.mat;
   auto P = [&](double x, double y, double z, V3 s, C k) { b.box(o + r.rot({x, y, z}), s, k, r); };
+  b.mat = 9;  // painted steel, whatever the colour. No two faces lie in the same plane, that would flicker.
   P(0, W / 2, H / 2, {L, t, H}, c);
   P(0, -W / 2, H / 2, {L, t, H}, c);
-  P(0, 0, H - t / 2, {L, W, t}, b.vary(c));
-  P(0, 0, .06, {L, W, .12}, kDarkWood);
+  P(0, 0, H - t, {L - .02, W - t, t}, b.vary(c));
   if (!open)
-    for (int s = -1; s <= 1; s += 2) P(s * L / 2, 0, H / 2, {t, W, H}, b.vary(c, .1));
+    for (int s = -1; s <= 1; s += 2) P(s * (L / 2 - .08), 0, H / 2 - .03, {t, W - t, H - .1}, b.vary(c, .1));
   else
-    for (int s = -1; s <= 1; s += 2) P(L / 2 + .55, s * (W / 2 + .4), H / 2, {1.25, t, H - .2}, b.vary(c, .1));
+    for (int s = -1; s <= 1; s += 2) P(L / 2 + .64, s * (W / 2 + .4), H / 2, {1.25, t, H - .2}, b.vary(c, .1));
   for (int i = -2; i <= 2; i++)
-    for (int s = -1; s <= 1; s += 2) P(i * 1.15, s * (W / 2 + .06), H / 2, {.5, .05, H - .3}, b.vary(c, .08));
+    for (int s = -1; s <= 1; s += 2) P(i * 1.15, s * (W / 2 + .06), H / 2, {.5, .06, H - .3}, b.vary(c, .08));
+  b.mat = 5;
+  P(0, 0, .08, {L - .06, W - t, .12}, kDarkWood);
+  b.mat = m;
 }
 C crateColour(Build& b) {
   static const C k[] = {{184, 64, 48}, {44, 98, 142}, {58, 122, 92}, {214, 132, 48}, {120, 124, 130}};
@@ -604,6 +608,89 @@ void clockTower(Build& b) {  // passage below, open belfry above
 void stairs(Build& b) {
   for (int i = 0; i < 8; i++) b.box({-1.6 + i * .42, 0, .1 + i * .13}, {.44, 2.2, .3 + i * .26}, b.vary(kStone));
 }
+// ---- made for the tracks ----
+C trackColour(const Build& b) {
+  static const C k[] = {{236, 92, 40}, {40, 128, 214}, {228, 60, 110}, {244, 190, 40}};
+  return k[b.d.seed % 4];
+}
+void raceGate(Build& b) {  // opening w x h, its lower edge at height length; variant: number of openings one above the other
+  const double w = b.d.w, h = b.d.h, z = b.d.len, t = .16;
+  const int n = std::max(1, b.d.variant);
+  const C c = trackColour(b);
+  b.mat = 9;
+  for (int s = -1; s <= 1; s += 2) {
+    const double y = s * (w / 2 + t / 2), top = z + n * (h + t);
+    b.box({0, y, (top + b.groundAt(0, y) - .3) / 2}, {t, t, top - b.groundAt(0, y) + .3}, kWhite);
+    for (int i = 0; i < n; i++)  // cloth on the sides, easy to see from afar
+      b.box({0, y + s * .3, z + i * (h + t) + h / 2}, {.05, .5, h}, i & 1 ? kWhite : c);
+    if (top > 5)
+      for (int e = -1; e <= 1; e += 2)
+        b.beam({e * 1.6, y + s * 1.2, b.groundAt(e * 1.6, y + s * 1.2) - .1}, {0, y, top * .8}, .03, kIron, 4);
+  }
+  for (int i = 0; i <= n; i++) {
+    const double y = z + i * (h + t) - (i ? t / 2 : 0);
+    if (i || z > .3) b.box({0, 0, y - (i ? 0 : t / 2)}, {t, w + 2 * t, t}, kWhite);
+    if (i == n) b.box({0, 0, y + .32}, {.05, w + 1.3, .5}, c);
+  }
+}
+void diveGate(Build& b) {  // flat frame high up, to be flown from above; opening w x w at height h
+  const double w = b.d.w, h = b.d.h, r = w / 2 + .1;
+  const C c = trackColour(b);
+  b.mat = 9;
+  for (int s = 0; s < 4; s++) {
+    const double x = (s & 1 ? 1 : -1) * r, y = (s & 2 ? 1 : -1) * r, g = b.groundAt(x * 1.5, y * 1.5);
+    b.beam({x * 1.5, y * 1.5, g - .2}, {x, y, h}, .08, kWhite, 5);
+    const Quat q = yawQ(s * kPi / 2);
+    b.box(q.rot({r, 0, h}), {.2, w + .4, .2}, c, q);
+    b.box(q.rot({r + .3, 0, h}), {.45, w + 1.3, .05}, c, q);
+  }
+}
+void post(Build& b) {  // striped mast to fly round; height h
+  const double H = b.d.h ? b.d.h : 9, g = b.groundAt(0, 0) - .3;
+  const C c = trackColour(b);
+  const int n = std::max(3, (int)std::lround(H / 1.2));
+  for (int i = 0; i < n; i++) b.cone({0, 0, g + (H - g) * i / n}, .3, .3, (H - g) / n, 9, i & 1 ? kWhite : c, kWhite);
+  b.cone({0, 0, H}, .5, .1, .7, 9, c, c);
+}
+void raceFlag(Build& b) {  // feather flag for a slalom
+  const C c = trackColour(b);
+  b.beam({0, 0, b.groundAt(0, 0) - .3}, {0, 0, 5.2}, .06, kWhite, 5);
+  for (int i = 0; i < 4; i++) b.box({-.45 + .04 * i, 0, 1.6 + i * .95}, {.9 - .08 * i, .05, .94}, i & 1 ? kWhite : c);
+}
+// House to drop into from above: a big hatch in the roof towards the back, an opening for two storeys at the front.
+// len x w x h; variant 0 plaster, 1 castle keep, 2 raw concrete, 3 boards.
+void diveHouse(Build& b) {
+  const double L = b.d.len, W = b.d.w, H = b.d.h, z = b.low(L, W), hole = 3.8, hx = -L / 2 + 3;
+  static const C wallC[] = {{222, 196, 158}, {170, 160, 142}, {166, 164, 160}, {150, 66, 50}},
+                 edgeC[] = {{98, 68, 46}, {140, 132, 116}, {146, 146, 146}, {236, 230, 214}};
+  const int v = clampv(b.d.variant, 0, 3);
+  const C c = wallC[v], e = edgeC[v];
+  if (v == 1) b.mat = 4;
+  if (v == 2) b.mat = 8;
+  if (v == 3) b.mat = 5;
+  const double t = v == 1 ? .7 : .35;
+  for (int s = -1; s <= 1; s += 2) {
+    std::vector<Hole> h;
+    for (double x = 2; x < L - 1.5; x += 3) h.push_back({x, 1.1, H * .55, H * .55 + 1.6});
+    wall(b, {-L / 2, s * W / 2, 0}, {L / 2, s * W / 2, 0}, H, t, c, h, 0, z);
+  }
+  wall(b, {-L / 2, -W / 2, 0}, {-L / 2, W / 2, 0}, H, t, c, {}, 0, z);
+  wall(b, {L / 2, -W / 2, 0}, {L / 2, W / 2, 0}, H, t, c, {{W / 2, 4, .5, 4.7}}, 0, z);
+  for (int s = -1; s <= 1; s += 2) b.box({L / 2, s * 2.12, 2.6}, {t + .15, .24, 4.4}, e);
+  b.box({L / 2, 0, 4.82}, {t + .15, 4.5, .24}, e);
+  b.box({L / 2, 0, .4}, {t + .15, 4.5, .2}, e);
+  slab(b, -L / 2, -W / 2, L / 2, W / 2, .08, .3 - z, e);
+  slab(b, -L / 2 - .25, -W / 2 - .25, L / 2 + .25, W / 2 + .25, H + .2, .3, c, hx, 0, hole);
+  for (int s = 0; s < 4; s++) {  // a rim that shows the hatch from above
+    const Quat q = yawQ(s * kPi / 2);
+    b.box(V3{hx, 0, H + .3} + q.rot({hole / 2 + .12, 0, 0}), {.24, hole + .48, .24}, trackColour(b), q);
+  }
+  if (v == 1)
+    for (int s = -1; s <= 1; s += 2) {
+      for (double x = -L / 2 + .3; x < L / 2; x += 1.5) b.box({x, s * (W / 2 + .05), H + .7}, {.8, .4, 1}, c);
+      for (double y = -W / 2 + .3; y < W / 2; y += 1.5) b.box({s * (L / 2 + .05), y, H + .7}, {.4, .8, 1}, c);
+    }
+}
 }  // namespace
 void addBuildings(std::map<std::string, PropFn>& m) {
   std::map<std::string, PropFn> n{{"great_ruin", greatRuin},
@@ -637,7 +724,12 @@ void addBuildings(std::map<std::string, PropFn>& m) {
                                   {"fountain", fountain},
                                   {"market_hall", marketHall},
                                   {"clock_tower", clockTower},
-                                  {"stairs", stairs}};
+                                  {"stairs", stairs},
+                                  {"race_gate", raceGate},
+                                  {"dive_gate", diveGate},
+                                  {"post", post},
+                                  {"race_flag", raceFlag},
+                                  {"dive_house", diveHouse}};
   m.insert(n.begin(), n.end());
 }
 }  // namespace fpv

@@ -9,6 +9,27 @@ struct TrialLap {
   std::vector<float> trace;         // x, y, z every 0.1 s
   std::vector<float> split, speed;  // per checkpoint: time since the start line, speed through it
 };
+// There is no arm switch, so somebody has to stop the motors: once the quad has flown and now lies or hangs somewhere
+// with the throttle all the way down, step() says so.
+struct RestWatch {
+  V3 from, at;
+  bool flew = false;
+  double still = 0;
+  // The motors, still trying to level the quad, can push it along the ground, so touching something counts as well as
+  // not moving.
+  bool step(const World& w, V3 p, const Quat& q, float throttle, bool on, double dt) {
+    const bool tipped = q.rot({0, 0, 1}).z < 0.8;
+    if (!on) flew = false, from = p, still = 0;
+    flew |= tipped || len(p - from) > 0.6;
+    V3 n;
+    double d;
+    const bool touching = p.z - w.ground(p.x, p.y) < 0.2 || w.contact(p, 0.2, n, d);
+    if (throttle > 0.05f || (len(p - at) > 0.25 && !touching)) at = p, still = 0;
+    if (!on || !flew || (still += dt) <= (tipped ? 0.8 : 1.5)) return false;
+    still = 0;
+    return true;
+  }
+};
 // Nobody has to choose between racing and freestyle: the start gate begins the laps, and flying
 // somewhere else ends them.
 struct LeaveWatch {
@@ -100,6 +121,8 @@ struct Trial {
     }
     if (lap.next == was.next && lap.start == was.start) return;
     pass = {};
+    const bool again = was.next && lap.start != was.start;  // began anew at the start portal
+    if (again) was.next = 0, was.start = -1;
     pass.gate = was.next;
     pass.speed = (float)speed;
     passed = true;

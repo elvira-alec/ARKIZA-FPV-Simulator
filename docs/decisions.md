@@ -150,22 +150,16 @@ Source: Betaflight 4.5.2 code. All five types were checked against the running f
 
 ## 7. Laps, guide line and route planner
 
-- Checkpoints are the gates of the map, or your own points recorded in flight. No objects are added to the map.
-- The guide line is planned with A* on a grid of 0.6 to 2 m through the map's collision shapes, pulled straight, then rounded. Clearance is 0.9 m (5-inch) or 0.45 m (whoop).
+- A map has several tracks. Checkpoints are openings of the map, points in the air, or your own points recorded in flight. They can be tilted, for dives and loops.
+- The guide line first tries the curve a pilot would draw from one opening straight into the next. If something is in the way, the curve is bent round it so that it stays as smooth as possible, and if that fails, A* finds the way and the result is bent into shape. Wanted clearance: 0.9 m (5-inch) or 0.6 m (whoop), less only where an opening is narrower.
+- `tests/test_tracks.cpp` checks every track with the 5-inch and the Air75: the room beside the line, the tightest turn, and an autopilot that flies the whole lap with the real physics and flight controller.
 - It is planned again when you leave it. Planning runs in the background.
-- Tested on every section of all five maps: no line passes through an obstacle.
 
-| Map | Line length | Planning time in the container |
-|---|---|---|
-| Alpine Valley | 387 m | 6 ms |
-| Castle Ruins | 460 m | 22 ms |
-| Lighthouse Island | 933 m | 26 ms |
-| Construction Site | 340 m | 8 ms |
-| Old Town | 447 m | 15 ms |
+There are five tracks on each of the five maps. The longest line takes about 0.25 s to plan in the container, in the background.
 
 ### Laps and freestyle on one map
 
-There is no mode to choose. Free flight is the normal state, the start gate begins the laps, and flying away ends them: 2 s when far from the planned line, 4 s when a bit beside it, or when the next checkpoint takes much longer than usual. The distances (15 m, half for whoops) and times are ESTIMATES. Without this, a freestyle flight would drag a running timer along. The track key (T) removes gates, arrows and timer completely, for pilots who fly their own lines through the same objects.
+There is no mode to choose. Free flight is the normal state, a start portal begins its track, and flying away ends them: 2 s when far from the planned line, 4 s when a bit beside it, or when the next checkpoint takes much longer than usual. The distances (15 m, half for whoops) and times are ESTIMATES. Without this, a freestyle flight would drag a running timer along. The track key (T) removes gates, arrows and timer completely, for pilots who fly their own lines through the same objects.
 
 ## 8. Controllers
 

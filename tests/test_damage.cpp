@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <memory>
 #include "physics.h"
+#include "trial.h"
 using namespace fpv;
 static int checks = 0, fails = 0;
 #define CHECK(c, ...)                            \
@@ -154,6 +155,71 @@ int main(int argc, char** argv) {
   CHECK(c[1] < 45, "still controllable with one blade gone, tilt %.0f", c[1]);
   CHECK(d[2] > 6000 && d[1] < 20, "a cracked arm holds in hover and snaps in the hard manoeuvre");
   CHECK(e[0] > 200 && e[1] > 30, "an arm gone means losing control");
+  {  // thrown against walls in every attitude, throttle all the way down: the motors must stop
+    const World town = World::load(data + "/maps/town.json");
+    std::srand(5);
+    auto U = [](double lo, double hi) { return lo + (hi - lo) * std::rand() / RAND_MAX; };
+    int thrown = 0, over = 0, never = 0;
+    double slowest = 0;
+    while (thrown < 80) {
+      const double x = U(-80, 80), y = U(-60, 60), yaw = U(-kPi, kPi);
+      const V3 from{x, y, town.ground(x, y) + 1.5}, dir{std::cos(yaw), std::sin(yaw), 0};
+      double d;
+      V3 n;
+      Color3 k;
+      if (town.contact(from, 0.4, n, d) || !town.raycast(from, dir, 6, d, n, k) || std::fabs(n.z) > 0.1) continue;
+      thrown++;
+      const QuadParams& p = thrown % 2 ? big : whoop;
+      Craft c;
+      resetQuad(c.s, p, town);
+      c.s.pos = from, c.s.vel = dir * 4;
+      const V3 axis = norm(V3{U(-1, 1), U(-1, 1), U(-1, 1)});
+      c.s.q = Quat::axis(axis, U(-kPi, kPi));
+      SimOptions o;
+      o.rules.god = true;
+      RestWatch watch;
+      int off = -1;
+      for (int i = 0; i < 12000 && off < 0; i++) {
+        RcInput r;
+        r.arm = i > 20;
+        c.step(p, town, r, i / 4 + 1, o, i);
+        if (c.s.crashed) off = i, over++;
+        if (i % 16 == 0 && i > 50 && watch.step(town, c.s.pos, c.s.q, 0, true, 0.016)) off = i;
+      }
+      if (off < 0) {
+        never++;
+        const V3 u = c.s.q.rot({0, 0, 1});
+        printf("  still running: %s at %.1f %.1f %.1f, up %.2f %.2f %.2f, turning %.1f rad/s\n", thrown % 2 ? "5-inch" : "Air75",
+               c.s.pos.x, c.s.pos.y, c.s.pos.z, u.x, u.y, u.z, len(c.s.w));
+      }
+      slowest = std::max(slowest, off / 1000.0);
+      if (off > 5000)
+        printf("  %.1f s: %s at %.1f %.1f %.1f\n", off / 1000.0, thrown % 2 ? "5-inch" : "Air75", c.s.pos.x, c.s.pos.y,
+               c.s.pos.z);
+    }
+    printf("against walls: %d thrown, %d ended upside down, motors off after %.1f s at the latest\n", thrown, over, slowest);
+    // In the air it must never fire: long falls, throws and rolls with the throttle down.
+    int wrong = 0;
+    for (int k = 0; k < 40; k++) {
+      const QuadParams& p = k % 2 ? big : whoop;
+      Craft c;
+      resetQuad(c.s, p, sky);
+      c.s.pos.z = 400, c.s.vel = V3{U(-20, 20), U(-20, 20), U(-5, 18)};
+      SimOptions o;
+      o.rules.god = true;
+      RestWatch watch;
+      const float roll = (float)U(-1, 1), pitch = (float)U(-1, 1);
+      for (int i = 0; i < 6000; i++) {
+        RcInput r;
+        r.arm = i > 20;
+        r.roll = k % 3 ? roll : 0, r.pitch = k % 3 ? pitch : 0;
+        c.step(p, sky, r, i / 4 + 1, o, i);
+        if (i % 16 == 0 && i > 50 && watch.step(sky, c.s.pos, c.s.q, 0, true, 0.016)) wrong++;
+      }
+    }
+    CHECK(wrong == 0, "motors never stop in the air, %d times", wrong);
+    CHECK(never == 0 && slowest < 5, "motors stop when stuck, %d kept running", never);
+  }
   printf("%d checks, %d failures\n", checks, fails);
   return fails != 0;
 }

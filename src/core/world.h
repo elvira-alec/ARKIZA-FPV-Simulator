@@ -35,7 +35,16 @@ struct Gate {
   V3 c;
   double yaw = 0, w = 2, h = 2;
   bool lap = false;
-};  // yaw: direction of travel
+  double pitch = 0;  // direction of travel: up +, straight down -pi/2
+  V3 dir() const { return {std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch)}; }
+  V3 side() const { return {-std::sin(yaw), std::cos(yaw), 0}; }
+  V3 up() const { return cross(dir(), side()); }
+};
+// Checkpoints in flying order. The first one is the start portal, and no other part of the track leads through it.
+struct Track {
+  std::string id, name;
+  std::vector<Gate> gates;
+};
 struct Path {
   std::vector<V3> p;  // left and right edge points, alternating
   Color3 col;
@@ -58,7 +67,7 @@ struct World {
   std::vector<V3> verts;
   std::vector<Face> faces;
   std::vector<Solid> solids;
-  std::vector<Gate> gates;
+  std::vector<Track> tracks;
   std::vector<Path> paths;
   std::vector<Plant> plants;
   Theme theme;
@@ -81,14 +90,17 @@ struct World {
   int gridN_ = 0;
   std::vector<uint32_t> cellStart_, cellItems_;
 };
-// Sequential gate progress: gates must be taken in order and in the marked direction.
+// Sequential gate progress: gates must be taken in order and in the marked direction. The start portal begins a new
+// lap at any time.
 struct LapState {
   int next = 0;
   int laps = 0;
   int64_t start = -1, last = 0, best = 0;
 };
 void updateLap(const std::vector<Gate>&, LapState&, V3 from, V3 to, int64_t tick);
-inline void updateLap(const World& w, LapState& s, V3 a, V3 b, int64_t tick) { updateLap(w.gates, s, a, b, tick); }
+// The curve a pilot would draw from one opening to the next, if nothing were in the way. k: wider or tighter.
+std::vector<V3> swing(V3 a, V3 da, V3 b, V3 db, double k = 1);
+bool passes(const Gate&, V3 from, V3 to);  // through the opening in the right direction
 
 // Scenery catalogue, see scenery.cpp.
 struct PropDef {

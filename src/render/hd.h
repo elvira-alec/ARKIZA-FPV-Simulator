@@ -4,20 +4,36 @@
 #include "scene.h"
 namespace fpv {
 struct HdOptions {
-  int shadows = 2;                                  // 0 off, 1 simple, 2 soft, 3 soft with real penumbra
-  int shadowSize = 2048;                            // pixels per side
-  int reflections = 1;                              // 0 sky only, 1 half size, 2 full size
-  int ao = 1, gi = 1, rays = 1;                     // ambient occlusion 0-3, global illumination 0-2, volumetric light 0-3
-  int displacement = 1;                             // 0 off, 1 or 2 steps of relief
-  int texSize = 512;                                // pixels per material
-  int trees = 1, grass = 2, water = 1, clouds = 1;  // fractal trees 0-2, grass 0-4, water 0-2, clouds 0-2
+  int shadows = 2;               // 0 off, 1 simple, 2 soft, 3 soft with real penumbra, 4 also where small things touch
+  int shadowSize = 2048;         // pixels per side
+  int reflections = 1;           // 0 sky only, 1 half size, 2 full size
+  int ao = 1, gi = 1, rays = 1;  // ambient occlusion 0-4, global illumination 0-3, volumetric light 0-4
+  int displacement = 1;          // 0 off, 1 to 3 steps of relief
+  int texSize = 512;             // pixels per material
+  int trees = 1, grass = 2, water = 1, clouds = 1;  // fractal trees 0-3, grass 0-5, water 0-2, clouds 0-3
   bool textures = true, splat = true, masks = true, sss = true, wear = true, wind = true, fxaa = true;
   int bloom = 50, exposure = 100, sharpen = 0, blur = 0, lens = 0;  // percent
-  int particles = 1;                                                // 0 off to 3 many
+  int particles = 1;                                                // 0 off to 4 very many
   double range = 1;
 };
-HdOptions hdPreset(int level);  // 1 medium, 2 high, 3 ultra
-const char* hdStart();          // null when ready, otherwise why this computer cannot run it
+inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 extreme (4 stands for the pilot's own choice)
+  HdOptions o;
+  if (l <= 0) {
+    o.shadows = o.reflections = o.ao = o.gi = o.rays = o.displacement = o.trees = o.grass = o.water = o.clouds = o.bloom =
+        o.particles = 0;
+    o.shadowSize = 1024, o.texSize = 256, o.textures = o.splat = o.masks = o.sss = o.wear = o.wind = o.fxaa = false;
+  }
+  if (l == 1) o.grass = 1, o.rays = 0, o.bloom = 40;
+  if (l == 2) o.reflections = 2, o.ao = 2, o.rays = 1, o.texSize = 1024, o.grass = 3, o.water = 2, o.particles = 2;
+  if (l >= 3)
+    o.shadows = 3, o.shadowSize = 4096, o.reflections = 2, o.ao = 3, o.gi = 2, o.rays = 3, o.displacement = 2, o.texSize = 1024,
+    o.trees = 2, o.grass = 4, o.water = 2, o.clouds = 2, o.particles = 3;
+  if (l >= 5)
+    o.shadows = 4, o.ao = 4, o.gi = 3, o.rays = 4, o.displacement = 3, o.texSize = 2048, o.trees = 3, o.grass = 5, o.clouds = 3,
+    o.particles = 4;
+  return o;
+}
+const char* hdStart();  // null when ready, otherwise why this computer cannot run it
 void hdSet(const HdOptions&, bool on);
 bool hdOn();
 const char* hdInfo();  // what the background light bake is doing

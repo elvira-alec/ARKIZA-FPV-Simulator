@@ -83,12 +83,13 @@ void World::buildGrid() {
   gridHalf_ = std::max(terrain.half, size) + 8;
   gridN_ = (int)std::ceil(2 * gridHalf_ / gridCell_);
   cellStart_.assign(size_t(gridN_) * gridN_ + 1, 0);
+  constexpr double kReach = 1.5;  // largest query radius
   auto each = [&](auto f) {
     for (uint32_t s = 0; s < solids.size(); s++) {
       if (!solids[s].hard) continue;
       auto c = [&](double v) { return clampv((int)std::floor((v + gridHalf_) / gridCell_), 0, gridN_ - 1); };
-      for (int j = c(solids[s].lo.y - 0.5); j <= c(solids[s].hi.y + 0.5); j++)  // 0.5 m: largest query radius
-        for (int i = c(solids[s].lo.x - 0.5); i <= c(solids[s].hi.x + 0.5); i++) f(size_t(j) * gridN_ + i, s);
+      for (int j = c(solids[s].lo.y - kReach); j <= c(solids[s].hi.y + kReach); j++)
+        for (int i = c(solids[s].lo.x - kReach); i <= c(solids[s].hi.x + kReach); i++) f(size_t(j) * gridN_ + i, s);
     }
   };
   each([&](size_t c, uint32_t) { cellStart_[c + 1]++; });
@@ -240,6 +241,17 @@ static double lineDist(const std::vector<V3>& l, double x, double y) {
     best = std::min(best, std::hypot(x - ax - bx * t, y - ay - by * t));
   }
   return best;
+}
+std::vector<V3> swing(V3 a, V3 da, V3 b, V3 db, double k) {
+  const double L = len(b - a), t = std::acos(clampv(dot(da, db), -1.0, 1.0)),
+               h = k * (t < 0.1 ? L / 3 : L * 0.6667 * std::tan(t / 4) / std::sin(t / 2));
+  const V3 p = a + da * h, q = b - db * h;
+  std::vector<V3> f;
+  for (int i = 0; i <= 60; i++) {
+    const double x = i / 60.0, y = 1 - x;
+    f.push_back(a * (y * y * y) + p * (3 * y * y * x) + q * (3 * y * x * x) + b * (x * x * x));
+  }
+  return f;
 }
 static std::vector<V3> curve(const std::vector<V3>& p, bool closed) {  // Catmull-Rom through the points
   std::vector<V3> o;
@@ -408,15 +420,42 @@ World World::load(const std::string& path) {
       return p;
     };
     for (auto& e : j.value("props", json::array())) place(e);
+    std::vector<Gate> open;
     for (auto& e : j.value("gates", json::array())) {  // a gate is a prop with an opening
       PropDef p = place(e);
       Gate g;
       g.w = p.w;
       g.h = p.h;
       g.yaw = p.yaw;
-      g.lap = w.gates.empty();
       g.c = p.pos + V3{0, 0, e.value("sill", 0.0) + p.h / 2};
-      w.gates.push_back(g);
+      open.push_back(g);
+    }
+    for (auto& e : j.value("tracks", json::array())) {
+      Track t;
+      t.id = e["id"], t.name = e["name"];
+      for (auto& q : e["gates"]) {
+        Gate g;
+        if (q.contains("gate")) {
+          g = open.at(q["gate"].get<size_t>());
+          if (q.value("reverse", false)) g.yaw += kPi;
+        } else {
+          double x = q["at"][0], y = q["at"][1];
+          const auto on = q.value("ground_at", std::vector<double>{x, y});
+          g.c = {x, y, q["up"].get<double>() + w.ground(on.at(0), on.at(1))};
+          g.yaw = q.value("yaw_deg", 0.0) * kPi / 180;
+          g.pitch = q.value("pitch_deg", 0.0) * kPi / 180;
+          g.w = q["width"], g.h = q["height"];
+        }
+        g.lap = t.gates.empty();
+        t.gates.push_back(g);
+      }
+      // Nothing grows and nobody drops things where the line runs low.
+      for (size_t i = 0; i < t.gates.size(); i++) {
+        const Gate &a = t.gates[i], &b = t.gates[(i + 1) % t.gates.size()];
+        for (auto& p : swing(a.c, a.dir(), b.c, b.dir()))
+          if (p.z - w.ground(p.x, p.y) < 9 && len(p - V3{keep.back().x, keep.back().y, p.z}) > 1.5) keep.push_back({p.x, p.y, 3});
+      }
+      w.tracks.push_back(std::move(t));
     }
     uint32_t rs = 5000;
     for (auto& e : j.value("scatter", json::array())) {
@@ -459,14 +498,20 @@ World World::load(const std::string& path) {
   w.buildGrid();
   return w;
 }
+bool passes(const Gate& g, V3 a, V3 b) {
+  const V3 f = g.dir();
+  double da = dot(a - g.c, f), db = dot(b - g.c, f);
+  if (!(da < 0 && db >= 0)) return false;
+  V3 p = a + (b - a) * (da / (da - db)) - g.c;
+  return std::fabs(dot(p, g.side())) <= g.w / 2 && std::fabs(dot(p, g.up())) <= g.h / 2;
+}
 void updateLap(const std::vector<Gate>& gates, LapState& s, V3 a, V3 b, int64_t tick) {
   if (gates.empty()) return;
-  const Gate& g = gates[s.next];
-  V3 f{std::cos(g.yaw), std::sin(g.yaw), 0}, side{-f.y, f.x, 0};
-  double da = dot(a - g.c, f), db = dot(b - g.c, f);
-  if (!(da < 0 && db >= 0)) return;
-  V3 p = a + (b - a) * (da / (da - db)) - g.c;
-  if (std::fabs(dot(p, side)) > g.w / 2 || std::fabs(p.z) > g.h / 2) return;
+  if (s.next && passes(gates[0], a, b)) {
+    s.start = tick, s.next = 1 % (int)gates.size();
+    return;
+  }
+  if (!passes(gates[s.next], a, b)) return;
   if (s.next == 0) {
     if (s.start >= 0) {
       s.laps++;

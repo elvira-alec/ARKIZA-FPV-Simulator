@@ -3,7 +3,7 @@
 #include "net.h"
 #include "physics.h"
 namespace fpv {
-constexpr int kProto = 5, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
+constexpr int kProto = 6, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
 constexpr int kLobbySize = 10;         // most pilots on one map, one colour for each
 enum : uint8_t { kInput = 1, kState = 2 };
 // Paint numbers (kPaint) of the pilots of a lobby, told apart even when far away.
@@ -75,8 +75,9 @@ struct OwnState {
   float motor[4] = {};
   bool armed = false;
   uint8_t epoch = 0;
+  uint8_t track = 0;  // the one flown last; lap, best and laps belong to it
   LapState lap;
-  uint32_t best = 0;  // on this map since joining the lobby, a reset does not clear them
+  uint32_t best = 0;  // on this track since joining the lobby, a reset does not clear them
   uint16_t laps = 0;
 };
 struct OtherState {
@@ -86,7 +87,7 @@ struct OtherState {
   uint8_t rpm[4] = {};
   uint8_t flags = 0;   // 1 crashed, 2 armed, 4 exploded, 8 in water, 16-128 arm 0-3 missing
   uint8_t blades = 0;  // blades lost, two bits per prop
-  uint32_t best = 0;   // best lap in ms, 0 = none
+  uint32_t best = 0;   // best lap in ms on the track of the pilot who gets this packet, 0 = none
   uint16_t laps = 0;
 };  // rpm in units of 25 rad/s
 struct StatePacket {
@@ -133,6 +134,7 @@ inline Bytes encode(const StatePacket& p) {
   w.put((uint16_t)std::lround(std::max(s.hull, 0.0) * 65535));
   w.put(s.fate);
   w.put(o.epoch);
+  w.put(o.track);
   w.put((uint8_t)o.lap.next);
   w.put((uint16_t)o.lap.laps);
   w.put((int32_t)(o.lap.start));
@@ -191,6 +193,7 @@ inline bool decode(const Bytes& b, StatePacket& p) {
   s.hull = r.get<uint16_t>() / 65535.0;
   s.fate = r.get<uint8_t>();
   o.epoch = r.get<uint8_t>();
+  o.track = r.get<uint8_t>();
   o.lap.next = r.get<uint8_t>();
   o.lap.laps = r.get<uint16_t>();
   o.lap.start = r.get<int32_t>();

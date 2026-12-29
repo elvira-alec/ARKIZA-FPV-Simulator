@@ -16,7 +16,7 @@ float ground(vec2 p){ // the same two triangles per cell as the collision
  float a=texelFetch(uHeight,i,0).r,b=texelFetch(uHeight,i+ivec2(1,0),0).r,c=texelFetch(uHeight,i+ivec2(0,1),0).r,d=texelFetch(uHeight,i+ivec2(1),0).r;
  return f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(d-c)*f.x+(c-a)*f.y;}
 float cloudCover(vec2 p){vec2 w=eye.w*vec2(.0011,.0006);
- float n=texture(uNoise,p*.00042+w).r*.62+texture(uNoise,p*.0013+w*1.7).g*.27+texture(uNoise,p*.0047-w).b*.11;return smoothstep(.53,.74,n);}
+ float n=texture(uNoise,p*.00042+w).r*.62+texture(uNoise,p*.0013+w*1.7).g*.27+texture(uNoise,p*.0047-w).b*.11;return smoothstep(.57,.92,n);}
 float cloudShade(vec3 wp){if(o3.w<.5)return 1.;vec2 p=wp.xy+sun.xy/max(sun.z,.2)*(420.-wp.z);return 1.-.62*cloudCover(p);}
 float cascade(int c,vec3 wp,vec3 n,float rot,int taps){
  vec3 p=(sm[c]*vec4(wp+n*(c==0?.035:.22)*smr[c]/(c==0?28.:160.),1.)).xyz*.5+.5;
@@ -31,7 +31,8 @@ float sunVis(vec3 wp,vec3 n){float cs=cloudShade(wp);if(o1.x<.5)return cs;
  float rot=ign(gl_FragCoord.xy)*6.2832;int taps=o1.x<1.5?4:o1.x<2.5?8:16;
  float s=cascade(0,wp,n,rot,taps);if(s<0.)s=cascade(1,wp,n,rot,taps);return (s<0.?1.:s)*cs;}
 vec3 skyBase(vec3 d){float z=max(d.z,0.);vec3 c=mix(skyLow.rgb,skyTop.rgb,pow(z,.55));c=mix(fogCol.rgb,c,smoothstep(-.02,.16,d.z));
- float s=max(dot(d,sun.xyz),0.);return c+sunCol.rgb*(.035*pow(s,8.)+.10*pow(s,90.));}
+ float s=max(dot(d,sun.xyz),0.),s2=s*s,h=1.-z;h*=h;h*=h;s2*=s2; // the air glows towards the sun, most of all above the horizon
+ return c+sunCol.rgb*(vec3(.075,.050,.026)*s2*h+.030*s2*s2+.10*pow(s,90.));}
 vec3 ambient(vec3 wp,vec3 n){ // light that did not come straight from the sun
  vec3 up=mix(skyLow.rgb,skyTop.rgb,.55),dn=fogCol.rgb*vec3(.34,.30,.24);
  vec3 flat_=mix(dn,up,.5+.5*n.z)*.92;
@@ -150,6 +151,14 @@ void main(){vec4 v=vec4(fbm(t,4.,0.),fbm(t.yx,5.,8.),fbm(t,8.,16.),fbm(t.yx,16.,
 inline const char* kFull = R"(#version 330 core
 out vec2 t;void main(){t=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);gl_Position=vec4(t*2.-1.,1.,1.);}
 )";
+// The sun glare is worked out once per picture, in the corners of the triangle.
+inline const char* kGlareV = R"(
+out vec2 t;flat out vec3 glare;uniform sampler2D uDep;uniform float veil;
+void main(){t=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);gl_Position=vec4(t*2.-1.,1.,1.);
+ vec4 q=vp*vec4(sun.xyz*1000.,1.);glare=vec3(0);if(q.w<=0.||veil<=0.)return;
+ vec2 u=q.xy/q.w*.5+.5;float s=0.;for(int i=0;i<16;i++){vec2 e=u+PD[i]*vec2(.009*res.y*res.z,.009);s+=all(greaterThan(e,vec2(0)))&&all(lessThan(e,vec2(1)))?step(.99999,textureLod(uDep,e,0.).r):0.;}
+ vec2 m=min(u,1.-u);glare=vec3(u,veil*s/16.*smoothstep(-.01,.06,min(m.x,m.y))*(1.-.8*cloudCover(eye.xy+sun.xy/max(sun.z+.10,.12)*480.)*step(.5,o2.w)));}
+)";
 // ---- geometry ----
 inline const char* kStaticV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec3 aUv;layout(location=2) in vec3 aN;layout(location=3) in vec3 aT;layout(location=4) in vec4 aC;layout(location=5) in vec4 aM;
@@ -177,15 +186,15 @@ void main(){vec2 o=tile.xy+iP.xy;vec4 s=textureLod(uSplat,(o/terr.x)*.5+.5,0.);f
  float k=sat((tile.z-d)/(tile.z*.35))*step(.45+.3*fract(iP.z*7.3),g);float z=ground(o);
  if(k<=.01||z<sun.w+.15){gl_Position=vec4(2.,2.,2.,1.);return;}
  float c=cos(iP.w),sn=sin(iP.w);vec3 p=aP*(.7+.6*iP.z)*vec3(.8,.8,.55*k);p.xy=mat2(c,sn,-sn,c)*p.xy;
- float t=eye.w;vec2 w=vec2(sin(t*1.7+o.x*.35+o.y*.2),cos(t*1.3+o.y*.4))*.5+.35*(textureLod(uNoise,o*.02+t*.04,0.).rg*2.-1.);
+ float t=eye.w;vec2 gu,w=vec2(sin(t*1.7+o.x*.35+o.y*.2),cos(t*1.3+o.y*.4))*.5+.35*((gu=textureLod(uNoise,o*.02+t*.04,0.).rg)*2.-1.);
  p.xy+=w*o3.y*.16*aUv.y*aUv.y;wp=vec3(o,z-.02)+p;vn=normalize(vec3(p.xy*.8,1.));vt=vec3(1,0,0);uv=vec3(aUv.xy,1.);vm=vec4(15.,1.,1.,0.);
  float v=textureLod(uNoise,o*.013,0.).r;vec2 hq=(o+terr.x)/terr.y;ivec2 hi=ivec2(hq);vec2 hf=fract(hq);
  #define GC(a,b) texelFetch(uHeight,clamp(hi+ivec2(a,b),ivec2(0),ivec2(int(terr.z)-1)),0).gba
- vec3 gc=mix(mix(GC(0,0),GC(1,0),hf.x),mix(GC(0,1),GC(1,1),hf.x),hf.y);gc=mix(vec3(dot(gc,vec3(.3,.6,.1))),gc,.82);vc=vec4(gc*mix(vec3(1.06,1.02,.86),vec3(.94,1.,.94),v),aUv.y);
+ vec3 gc=mix(mix(GC(0,0),GC(1,0),hf.x),mix(GC(0,1),GC(1,1),hf.x),hf.y);gc=mix(vec3(dot(gc,vec3(.3,.6,.1))),gc,.82);vc=vec4(gc*mix(vec3(1.06,1.02,.86),vec3(.94,1.,.94),v)*(1.+(gu.x-.5)*.28*o3.y),aUv.y); // gusts run over the meadow as lighter bands
  gl_Position=vp*vec4(wp-eye.xyz,1.);}
 )";
 inline const char* kDepthF = R"(
-in vec3 uv;in vec4 vm;in vec4 vc;void main(){if(vm.y>.5&&texture(uA,vec3(uv.xy,vm.x)).a<(vm.x==14.?.16:.35))discard;}
+in vec3 uv;in vec4 vm;in vec4 vc;void main(){if(vm.y>.5&&texture(uA,vec3(uv.xy,vm.x)).a<(abs(vm.x-14.)<.5?.16:.35))discard;}
 )";
 inline const char* kSurfaceF = R"(
 in vec3 wp;in vec3 vn;in vec3 vt;in vec3 uv;in vec4 vc;in vec4 vm;out vec4 o;
@@ -223,10 +232,14 @@ void main(){
  alb*=.80+.42*big;
  float wet=smoothstep(.45,.0,wp.z-sun.w);alb*=mix(1.,.45,wet);rg=mix(rg,.25,wet); // wet shore
 #else
- float L=vm.x;
+ float L=floor(vm.x+.5); // blended across the triangle it is only almost a whole number
  if(vm.y>.5){ // leaf card
   vec4 A=texture(uA,vec3(uv.xy,L));vec2 fx=fwidth(uv.xy)*float(textureSize(uA,0).x);A.a*=1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*(L==14.?.75:.35);if(A.a<.45)discard;alb*=A.rgb*2.;n=N;thin=1.;rg=.62;f0=.04;cav=.55+.45*vm.z;if(!gl_FrontFacing&&L<14.5)n=normalize(N+V*.3);
   if(L>14.5&&L<15.5){alb=pow(vc.rgb,vec3(2.2))*A.rgb*1.8;vec4 s=texture(uSplat,(wp.xy/terr.x)*.5+.5);cav=.35+.65*vc.a;n=normalize(mix(vec3(0,0,1),N,.35));}
+ }else if(vm.z>.5&&L>18.5){ // window pane: slightly wavy glass in front of a dark room
+  vec3 q=texture(uNoise,vec2(wp.x+wp.y,wp.z)*.09).rgb-.5,R=reflect(-V,N);n=normalize(N+q*.12);o=light(wp,n,N,V,alb*.22,.05,.26,0.,1.);
+  o.rgb*=mix(.38,1.,smoothstep(-.03,.05,R.z-.16+.35*(texture(uNoise,R.xy*.23+wp.xy*.004).g-.5))); // the houses across the street
+  return;
  }else{
   surf(L,uv.xy,N,T,V,d,1.,alb,n,rg,cav,ht);
   if(L<3.5&&L>2.5)thin=.6;
@@ -244,14 +257,14 @@ void main(){
 // ---- sky, water, screen passes ----
 inline const char* kSkyF = R"(
 in vec2 t;out vec4 o;
-float dens(vec3 p){vec2 w=eye.w*vec2(.0011,.0006);float n=texture(uNoise,p.xy*.00042+w).r*.62+texture(uNoise,p.xy*.0013+w*1.7).g*.27+texture(uNoise,p.xy*.0047-w).b*.11;
+float dens(vec3 p){vec2 w=eye.w*vec2(.0011,.0006);float n=(o2.w>2.5?.055*(.5-texture(uNoise,p.xy*.016+vec2(p.z*.004,-p.z*.003)-w*4.).b):0.)+texture(uNoise,p.xy*.00042+w).r*.62+texture(uNoise,p.xy*.0013+w*1.7).g*.27+texture(uNoise,p.xy*.0047-w).b*.11;
  float h=(p.z-380.)/150.;return max(n-.565-.55*abs(h-.32)*abs(h-.32)*(h>.32?1.:4.),0.)*3.2;}
 void main(){vec4 q=ivp*vec4(t*2.-1.,1.,1.);vec3 d=normalize(q.xyz/q.w);if(o3.z>.5)d.z=-d.z;vec3 c=skyBase(d);
  float s=dot(d,sun.xyz);
  if(o2.w>.5&&d.z>.025){vec3 sc=sunCol.rgb;float fade=smoothstep(.025,.16,d.z);
-  if(o2.w<1.5){vec2 p=eye.xy+d.xy/d.z*430.;float k=cloudCover(p);float k2=cloudCover(p+sun.xy*70.);c=mix(c,mix(skyTop.rgb*.35+skyLow.rgb*.35,sc*.40+.22,sat(1.15-k2*.75-k*k*.35)),k*fade*.92);}
+  if(o2.w<1.5){vec2 p=eye.xy+d.xy/(d.z+.10)*480.;float k=cloudCover(p);float k2=cloudCover(p+sun.xy*70.);c=mix(c,mix(skyTop.rgb*.30+skyLow.rgb*.38,sc*(.40+.30*pow(sat(s),6.))+.24,max(1.25-k2*.95-k*.55,.12)),smoothstep(0.,.38,k)*fade*.95);}
   else{ // march through the cloud layer, with a short look towards the sun at every step
-   float T=1.;vec3 acc=vec3(0);float j=ign(gl_FragCoord.xy),n=14.;float a=300./d.z,b=min(540./d.z,6000.),ds=(b-a)/n;
+   float T=1.;vec3 acc=vec3(0);float j=ign(gl_FragCoord.xy),n=o2.w>2.5?30.:14.;float a=300./d.z,b=min(540./d.z,6000.),ds=(b-a)/n;
    for(float i=0.;i<n&&T>.03;i++){vec3 p=vec3(eye.xy,0.)+d*(a+(i+j)*ds);float r=dens(p);if(r<=.001)continue;float l=dens(p+sun.xyz*26.)+dens(p+sun.xyz*70.);
     float lit=exp(-l*1.5),ex=exp(-r*min(ds,60.)*.055);acc+=T*(1.-ex)*(sc*(.46*lit+.35*lit*pow(sat(s),12.))+mix(skyLow.rgb,skyTop.rgb,.5)*.62);T*=ex;}
    c=mix(c,c*T+acc,fade);}}
@@ -283,6 +296,8 @@ void main(){vec3 V=eye.xyz-wp;float d=length(V);V/=d;float t=eye.w;vec2 uvs=gl_F
  vec3 ab=exp(-path*(vec3(.52,.17,.12)+(1.-body)*.10));float vis=sunVis(vec3(wp.xy,wp.z),vec3(0,0,1));
  vec3 scat=body*(ambient(wp+vec3(0,0,.5),vec3(0,0,1))*.75+sunCol.rgb*vis*.16*max(sun.z,0.));
  if(o2.x>.5)scat+=body*vec3(.6,1.1,.9)*sunCol.rgb*vis*.12*pow(sat(dot(V,-sun.xyz)*.5+.5),3.)*(1.+2.*length(g));
+ if(o2.z>.5&&deep>.02&&deep<4.){ // light bundled by the waves dances on the bed
+  float a=texture(uNoise,f2.xy*.115+t*.013).b,b=texture(uNoise,f2.yx*.10-t*.011).a,k=sat(1.-abs(a-b)*7.);base*=1.+1.3*k*k*vis*sat(deep*3.)*exp(-deep*.7);}
  vec3 refr=base*ab+scat*(1.-ab);
  float fr=.02+.98*pow(1.-max(dot(N,V),0.),5.);vec3 R=reflect(-V,N);R.z=abs(R.z)+.01;vec3 rc=skyBase(normalize(R));
  if(hasRef>.5)rc=texture(uRef,clamp(uvs+N.xy*vec2(.10,.14)*sat(.3+12./d),.002,.998)).rgb;
@@ -321,13 +336,24 @@ void main(){vec2 e=k.xy;vec3 c=texture(uTex,t).rgb*4.;c+=texture(uTex,t+e).rgb+t
  if(k.z>0.){float l=max(c.r,max(c.g,c.b));c=min(c,vec3(12.))*smoothstep(k.z,k.z*2.2,l);}o=vec4(c,k.w);}
 )";
 inline const char* kResolveF = R"(
-in vec2 t;out vec4 o;uniform sampler2D uCol,uDep,uAo,uRays,uBloom;uniform vec4 k; // ao, rays, bloom, exposure
+in vec2 t;flat in vec3 glare;out vec4 o;uniform sampler2D uCol,uDep,uAo,uRays,uBloom;uniform vec4 k; // ao, rays, bloom, exposure
+uniform float contact;
+float lin(float z){return clip.z*clip.w/(clip.w-z*(clip.w-clip.z));}
+float touch(vec3 p,float d){ // short march towards the sun through the depth buffer: shadows of blades, joints and pebbles
+ float L=.22+.018*d,b=.006+.0022*d,j=ign(gl_FragCoord.xy);
+ for(float i=0.;i<14.;i++){vec4 q=vp*vec4(p+sun.xyz*(b*2.+L*(i+j)/14.),1.);vec2 u=q.xy/q.w*.5+.5;if(q.w<=0.||any(lessThan(u,vec2(0)))||any(greaterThan(u,vec2(1))))break;
+  float e=q.w-lin(texture(uDep,u).r);if(e>b&&e<L*.9)return mix(1.,.35,1.-i/14.*.7);}
+ return 1.;}
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){vec4 c=texture(uCol,t);float z=texture(uDep,t).r;vec4 q=ivp*vec4(vec3(t,z)*2.-1.,1.);vec3 p=q.xyz/q.w;float d=length(p);
  float ao=mix(1.,texture(uAo,t).r,k.x);c.rgb*=mix(1.,ao,mix(.25,1.,c.a));
+ if(contact>.5&&z<.99999&&d<70.&&c.a<.85)c.rgb*=mix(1.,mix(touch(p,d),1.,smoothstep(45.,70.,d)),1.-c.a);
  if(z<.99999){vec3 v=p/d;float l=d/clip.y;float f=(1.-exp(-l*l))*.90;vec3 h=normalize(vec3(v.xy,max(v.z,.04)));c.rgb=mix(c.rgb,skyBase(h),f);}
  c.rgb+=texture(uRays,t).rgb*k.y*.6;c.rgb+=texture(uBloom,t).rgb*k.z;
- vec3 x=aces(c.rgb*k.w);x=mix(vec3(lum(x)),x,1.10);o=vec4(pow(x,vec3(1./2.2)),1.);}
+ if(glare.z>0.){vec2 r=(t-glare.xy)*vec2(res.x*res.w,1.);float a=dot(r,r);c.rgb+=sunCol.rgb*glare.z*(.040/(1.+a*70.)+.012/(1.+a*9.)+.020/(1.+a*30.+abs(r.x*r.y)*2600.));} // veil and star of a small lens
+ vec3 x=aces(c.rgb*k.w);float l=lum(x),s=max(x.r,max(x.g,x.b))-min(x.r,min(x.g,x.b));
+ x=mix(vec3(l),x,1.20-.16*s);x*=mix(vec3(.955,.995,1.075),vec3(1.025,1.,.965),smoothstep(0.,.65,l));x=mix(x,x*x*(3.-2.*x),.10); // cool shadows, warm light, some more punch
+ o=vec4(pow(x,vec3(1./2.2)),1.);}
 )";
 inline const char* kFinalF = R"(
 in vec2 t;out vec4 o;uniform sampler2D uTex,uDep;uniform vec4 k; // fxaa, motion blur, lens, sharpen

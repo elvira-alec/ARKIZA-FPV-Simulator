@@ -1,6 +1,7 @@
 // Controller handling with simulated devices. EdgeTX and ExpressLRS reports are built the way their firmware does.
 #include <cstdio>
 #include "input.h"
+#include "look.h"
 #include "raylib.h"
 #include "update.h"
 using namespace fpv;
@@ -43,6 +44,43 @@ int main() {
   fly(usb, "RadioMaster Pocket, USB");
   usb.mapped = true;  // even if a controller database claims it is a gamepad
   fly(usb, "same, listed as gamepad");
+  {  // a quality level sets every graphics setting, a single change starts the pilot's own choice from there
+    auto same = [](LookValues a, LookValues b) {
+      std::vector<double> x, y;
+      a.each("", [&](const char*, auto& v) { x.push_back(v); });
+      b.each("", [&](const char*, auto& v) { y.push_back(v); });
+      return x == y && x.size() == 31;
+    };
+    Look l;
+    for (int k : {kLow, kUltra, kExtreme, kMedium, kHigh}) {
+      l.hd.clouds = 2, l.scale = 60, l.msaa = false, l.shadows = false;
+      l.level(k);
+      CHECK(l.gfx == k && same(l, lookPreset(k)) && l.enhanced() == (k != kLow));
+    }
+    CHECK(!same(lookPreset(kUltra), lookPreset(kExtreme)));
+    l.touch(), l.hd.clouds = 3;
+    CHECK(l.gfx == kOwnLook && l.enhanced() && l.hd.ao == hdPreset(kHigh).ao && !l.gfxAuto);
+    LookValues own = l;
+    l.next(1);
+    CHECK(l.gfx == kLow && !l.enhanced());
+    l.next(-1);
+    CHECK(l.gfx == kOwnLook && same(l, own));  // still there after looking at another level
+    l.level(kLow), l.touch(), l.textures = false;
+    CHECK(l.gfx == kOwnLook && !l.enhanced());
+    l.level(kUltra), l.next(1);
+    CHECK(l.gfx == kExtreme && l.lower(false) == kUltra && l.lower(true) == kLow);
+    for (int k = kLow; k <= kUltra; k++) {  // files of older versions
+      Look f;
+      f.gfx = k, f.loaded(true);
+      CHECK(f.gfx == k && f.gfxAuto && same(f, lookPreset(k)));
+      Look g;
+      g.gfx = k, g.scale = 70, g.loaded(true);
+      CHECK(g.gfx == kOwnLook && g.scale == 70 && g.enhanced() == (k > 0) && g.hd.grass == hdPreset(k).grass);
+    }
+    Look o;
+    o.gfx = kOwnLook, o.hd.grass = 2, o.scale = 90, o.loaded(true);
+    CHECK(o.gfx == kOwnLook && o.hd.grass == 2 && o.scale == 90 && o.enhanced());
+  }
   {  // the throttle arms: down, three numbers, off you go
     PadState four = usb;
     four.axes = {0, 0, -.2f, 0, 0, 0, -1, 0};
@@ -55,9 +93,9 @@ int main() {
     CHECK(!start(pl, b, four, .6) && pl.count() == 2);
     CHECK(!start(pl, b, four, .6) && pl.count() == 1);
     four.axes[2] = 0;
-    CHECK(!start(pl, b, four, .1) && pl.count() == 0);  // too early: from the beginning
-    four.axes[2] = -1;
-    CHECK(!start(pl, b, four, 1.7) && start(pl, b, four, .2));
+    CHECK(!start(pl, b, four, .1) && pl.count() == 1);  // throttle up again: it goes on counting
+    CHECK(pl.read(b, four, .01).throttle == 0);
+    CHECK(start(pl, b, four, .3) && isNear(pl.read(b, four, .01).throttle, .5f));
     four.axes[2] = 1;
     CHECK(start(pl, b, four, 5) && pl.read(b, four, .01).throttle == 1);
     pl.broken = true;
@@ -79,6 +117,21 @@ int main() {
       CHECK(r.throttle == 0);
     }
     CHECK(off);
+  }
+  {  // landed or stuck: motors off, and on again only after throttle up and down
+    PadState p = usb;
+    p.axes = {0, 0, -1, 0, 0, 0, 0, 0};
+    Pilot pl;
+    Bindings b = defaultBindings(PadKind::Radio);
+    CHECK(start(pl, b, p, 2));
+    pl.land();
+    CHECK(pl.landed() && !start(pl, b, p, 5) && pl.count() == 0);
+    p.axes[2] = 0;
+    CHECK(!start(pl, b, p, 3) && !pl.landed());
+    p.axes[2] = -1;
+    CHECK(!start(pl, b, p, 1.7) && start(pl, b, p, .2));
+    pl.land(), pl.restart();
+    CHECK(start(pl, b, p, 2));  // a reset starts as always
   }
   {  // sticks that do not rest in the middle must not turn the quad
     PadState p = usb;

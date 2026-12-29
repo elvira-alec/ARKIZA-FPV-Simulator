@@ -473,7 +473,10 @@ void buildThings(const World& w) {
       }
     for (int f = 0; f < s.nf; f++) {
       auto& F = w.faces[s.f0 + f];
-      int mt = s.hard ? materialOf(F) : kPlain;
+      const Color3 q0 = F.c;  // the colour of window glass
+      const bool pane =
+          s.hard && q0.r > 70 && q0.r < 106 && q0.g > 104 && q0.g < 148 && q0.b > q0.g + 8 && q0.b < 170 && q0.b > q0.r + 40;
+      int mt = s.hard && !pane ? materialOf(F) : kPlain;
       V3 along;
       if (mt == kPlanks || std::fabs(F.n.z) > .985)
         for (int k = 0; k < F.nv; k++) {
@@ -501,6 +504,7 @@ void buildThings(const World& w) {
       auto V = [&](V3 p, double e) {
         o.push_back(vertex(p, N(p), U, float(dot(p, U) / tile - u0), float(dot(p, W) / tile - w0 + ov), (float)e, F.c,
                            mt == kPlain ? 19 : mt));
+        if (pane) o.back().m[2] = 255;
       };
       for (int k = 0; k < F.nv; k++) {  // fan around the middle, so that the distance to the edge is known everywhere
         V3 A = w.verts[F.v0 + k], B = w.verts[F.v0 + (k + 1) % F.nv], e = B - A;
@@ -555,14 +559,14 @@ void bake(const World& w) {
   if (!S.o.gi) return;
   S.gi = std::make_unique<Gi>();
   Gi* g = S.gi.get();
-  g->n = S.o.gi > 1 ? 128 : 80;
+  g->n = S.o.gi > 2 ? 176 : S.o.gi > 1 ? 128 : 80;
   for (auto& d : g->d) d.assign(size_t(g->n) * g->n * kProbeZ * 4, 0);
   S.giHalf = std::min(w.terrain.half, w.size * 1.05);
   const double half = S.giHalf;
   auto W = std::make_shared<World>(w);
   auto valid = std::make_shared<std::vector<uint8_t>>(size_t(g->n) * g->n * kProbeZ, 0);
   auto left = std::make_shared<std::atomic<int>>(0);
-  const int rays = S.o.gi > 1 ? 96 : 48, T = clampv((int)std::thread::hardware_concurrency() - 2, 1, 12);
+  const int rays = S.o.gi > 2 ? 128 : S.o.gi > 1 ? 96 : 48, T = clampv((int)std::thread::hardware_concurrency() - 2, 1, 12);
   *left = T;
   std::array<double, 12> k;  // sun, sky top, sky low, ground colours in linear light
   for (int i = 0; i < 3; i++)
@@ -645,8 +649,8 @@ void giUpload() {
   S.giMix = 1e-3;
 }
 void sizes(int w, int h) {
-  if (S.w == w && S.h == h && S.rq == S.o.reflections) return;
-  S.w = w, S.h = h, S.rq = S.o.reflections;
+  if (S.w == w && S.h == h && S.rq == S.o.reflections * 2 + (S.o.ao > 3)) return;
+  S.w = w, S.h = h, S.rq = S.o.reflections * 2 + (S.o.ao > 3);
   S.hasPrev = false;
   for (Tex* t : {&S.col, &S.dep, &S.col2, &S.dep2, &S.ldr, &S.refl, &S.reflD, &S.aoT[0], &S.aoT[1], &S.raysT[0], &S.raysT[1]})
     drop(*t);
@@ -659,7 +663,8 @@ void sizes(int w, int h) {
   S.col = hdr(w, h), S.dep = dp(w, h), S.col2 = hdr(w, h), S.dep2 = dp(w, h);
   S.ldr = tex(w, h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr, true, false);
   S.refl = hdr(rw, rh), S.reflD = dp(rw, rh);
-  for (auto& t : S.aoT) t = tex(a, b, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr, true, false);
+  for (auto& t : S.aoT)
+    t = tex(S.o.ao > 3 ? w : a, S.o.ao > 3 ? h : b, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr, true, false);
   for (auto& t : S.raysT) t = hdr(a, b);
   for (int i = 0; i < 5; i++) S.bloom[i] = hdr(std::max(1, w >> (i + 1)), std::max(1, h >> (i + 1)));
   target(S.fCol, S.col.id, w, h, S.dep.id);
@@ -713,7 +718,7 @@ void drawPlants(Prog& pr, const Mat4& cull, bool persp, bool mirror, int lodBias
     V3 lo = t.lo, hi = t.hi;
     if (mirror) lo.z = 2 * wz - t.hi.z, hi.z = 2 * wz - t.lo.z;
     if (!inside(cull, lo, hi, persp)) continue;
-    double d = std::hypot(t.i.p[0] - S.eye.x, t.i.p[1] - S.eye.y) / S.o.range / (S.o.trees > 1 ? 1.5 : 1);
+    double d = std::hypot(t.i.p[0] - S.eye.x, t.i.p[1] - S.eye.y) / S.o.range / (S.o.trees > 2 ? 2.6 : S.o.trees > 1 ? 1.5 : 1);
     if (d > reach) continue;
     int lod = std::min(2, (d < 32 ? 0 : d < 95 ? 1 : 2) + lodBias);
     list[t.kind * 100 + t.variant * 10 + lod].push_back(t.i);
@@ -722,7 +727,7 @@ void drawPlants(Prog& pr, const Mat4& cull, bool persp, bool mirror, int lodBias
     if (v.empty()) continue;
     auto it = S.plants.find(key);
     if (it == S.plants.end())
-      it = S.plants.emplace(key, upload(hd::plant(char(key / 100), key / 10 % 10, key % 10, S.o.trees))).first;
+      it = S.plants.emplace(key, upload(hd::plant(char(key / 100), key / 10 % 10, key % 10, std::min(S.o.trees, 2)))).first;
     glBindVertexArray(it->second.vao);
     glBindBuffer(GL_ARRAY_BUFFER, S.instBuf);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(v.size() * sizeof(Inst)), v.data(), GL_STREAM_DRAW);
@@ -802,7 +807,7 @@ void opaque(bool mirror) {
   if (!mirror && S.o.grass && S.o.masks) {
     if (S.grassQ != S.o.grass) {
       S.grassQ = S.o.grass;
-      static const double gap[5] = {1, .85, .60, .44, .33};
+      static const double gap[6] = {1, .85, .60, .44, .33, .26};
       auto p = hd::poissonDisk(12, gap[S.o.grass], 11);
       std::vector<float> f;
       for (auto& q : p) f.insert(f.end(), {(float)q.x, (float)q.y, (float)q.z, float(hash01((uint32_t)f.size(), 2, 2) * 6.28)});
@@ -824,7 +829,7 @@ void opaque(bool mirror) {
       glVertexAttribPointer(6, 4, GL_FLOAT, false, 16, nullptr);
       glVertexAttribDivisor(6, 1);
     }
-    static const double far_[5] = {0, 26, 38, 52, 72};
+    static const double far_[6] = {0, 26, 38, 52, 72, 105};
     const double R = far_[S.o.grass] * S.o.range;
     S.grass.use();
     glBindVertexArray(S.grassB.vao);
@@ -856,7 +861,7 @@ const char* hdStart() {
     S.plant = link(VC + kPlantV, C + kSurfaceF), S.grass = link(VC + kGrassV, C + kSurfaceF);
     S.sDepth = link(VC + kStaticV, C + kDepthF), S.pDepth = link(VC + kPlantV, C + kDepthF);
     S.sky = link(F, C + kSkyF), S.water = link(VC + kWaterV, C + kWaterF), S.ao = link(F, C + kAoF), S.rays = link(F, C + kRaysF);
-    S.blur = link(F, C + kBlurF), S.down = link(F, C + kDownF), S.resolve = link(F, C + kResolveF),
+    S.blur = link(F, C + kBlurF), S.down = link(F, C + kDownF), S.resolve = link(VC + kGlareV, C + kResolveF),
     S.final_ = link(F, C + kFinalF);
     glGenBuffers(1, &S.ubo), glGenBuffers(1, &S.instBuf), glGenVertexArrays(1, &S.empty);
     for (GLuint* f : {&S.fCol, &S.fCopy, &S.fLdr, &S.fRefl, &S.fAny, &S.fSm}) glGenFramebuffers(1, f);
@@ -960,7 +965,13 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   set(fr.res, w, h, 1.0 / w, 1.0 / h);
   set(fr.clip, 0, T.fogDist * 1.15, n, far_);
   set(fr.terr, t4.half, t4.cell, t4.n, S.giHalf);
-  set(fr.o1, S.o.shadows, S.o.textures ? (S.o.displacement == 0 ? 0 : S.o.displacement == 1 ? 14 : 30) : 0, S.o.splat, S.o.wear);
+  set(fr.o1, S.o.shadows,
+      S.o.textures ? (S.o.displacement == 0   ? 0
+                      : S.o.displacement == 1 ? 14
+                      : S.o.displacement == 2 ? 30
+                                              : 56)
+                   : 0,
+      S.o.splat, S.o.wear);
   set(fr.o2, S.o.sss, S.o.gi ? S.giMix : 0, S.o.water, S.o.clouds);
   set(fr.o3, S.o.textures, S.o.wind ? 1 : 0, 0, S.o.clouds ? 1 : 0);
   set(fr.smr, 28, std::min(180.0, t4.half), 1.0 / std::max(1, S.o.shadowSize), S.o.shadows > 2);
@@ -1019,13 +1030,17 @@ static void draw() {
   };
   if (S.o.ao) {
     target(S.fAny, S.aoT[0].id, S.aoT[0].w, S.aoT[0].h);
-    S.ao.use(), S.ao.tex("uDep", 0, S.dep.id), S.ao.f("taps", S.o.ao == 1 ? 8.f : S.o.ao == 2 ? 16.f : 32.f);
+    S.ao.use(), S.ao.tex("uDep", 0, S.dep.id), S.ao.f("taps", S.o.ao == 1 ? 8.f : S.o.ao == 2 ? 16.f : S.o.ao == 3 ? 32.f : 48.f);
     full();
     blur(S.aoT);
   }
   if (S.o.rays && S.o.shadows) {
     target(S.fAny, S.raysT[0].id, S.raysT[0].w, S.raysT[0].h);
-    S.rays.use(), S.rays.tex("uDep", 0, S.dep.id), S.rays.f("steps", S.o.rays == 1 ? 12.f : S.o.rays == 2 ? 24.f : 48.f);
+    S.rays.use(), S.rays.tex("uDep", 0, S.dep.id),
+        S.rays.f("steps", S.o.rays == 1   ? 12.f
+                          : S.o.rays == 2 ? 24.f
+                          : S.o.rays == 3 ? 48.f
+                                          : 80.f);
     full();
     blur(S.raysT);
   }
@@ -1054,6 +1069,7 @@ static void draw() {
   glActiveTexture(GL_TEXTURE0 + 14);
   glBindTexture(GL_TEXTURE_2D, S.bloom[0].id);
   glUniform1i(S.resolve.at("uBloom"), 14);
+  S.resolve.f("veil", S.o.bloom * .02f), S.resolve.f("contact", S.o.shadows > 3);
   S.resolve.f("k", S.o.ao ? 1.f : 0.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f, S.o.exposure * .0056f);
   full();
   target(S.fLdr, 0, w, h);
@@ -1080,15 +1096,6 @@ static void end() {
   for (int i = 1; i >= 0; i--) glActiveTexture(GL_TEXTURE0 + i), glBindTexture(GL_TEXTURE_2D, 0);
   glBindVertexArray(0), glUseProgram(0);
   glEnable(GL_BLEND), glDepthMask(true);
-}
-HdOptions hdPreset(int l) {
-  HdOptions o;
-  if (l <= 1) o.grass = 1, o.rays = 0, o.bloom = 40;
-  if (l == 2) o.reflections = 2, o.ao = 2, o.rays = 1, o.texSize = 1024, o.grass = 3, o.water = 2, o.particles = 2;
-  if (l >= 3)
-    o.shadows = 3, o.shadowSize = 4096, o.reflections = 2, o.ao = 3, o.gi = 2, o.rays = 3, o.displacement = 2, o.texSize = 1024,
-    o.trees = 2, o.grass = 4, o.water = 2, o.clouds = 2, o.particles = 3;
-  return o;
 }
 void drawSprites(const std::vector<Sprite>& v, const Camera& eye) {
   static unsigned int soft = 0;

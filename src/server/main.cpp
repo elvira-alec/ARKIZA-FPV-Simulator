@@ -7,6 +7,7 @@
 #include <set>
 #include <thread>
 #include "config.h"
+#include "courses.h"
 #include "protocol.h"
 #include "tunnel.h"
 #include "../render/worker_proto.h"
@@ -69,8 +70,7 @@ struct Lobby {
 struct Player {
   int id = 0;
   std::shared_ptr<Lobby> lobby;
-  uint32_t best = 0;
-  uint16_t laps = 0;
+  Courses courses;
   uint64_t lobbyUs = 0;
   std::string name, ip, tokenName;
   bool admin = false, host = false;
@@ -85,7 +85,6 @@ struct Player {
   Craft craft;
   std::unique_ptr<SitlFc> sitl;
   uint8_t epoch = 0;
-  LapState lap;
   bool resetHeld = false;
   int slot = 0;
   struct In {
@@ -200,7 +199,7 @@ struct Server {
       if (o.get() != &p && o->lobby == l) used.insert(o->slot);
     p.slot = 0;
     while (used.count(p.slot)) p.slot++;
-    p.best = 0, p.laps = 0;
+    p.courses.enter(*l->world);
     respawn(p);
   }
   void tidy(std::shared_ptr<Lobby> l) {  // somebody left l
@@ -258,7 +257,7 @@ struct Server {
       b->map = m, b->world = w;
       for (auto& [s, o] : players)
         if (o->lobby == b) {
-          o->best = 0, o->laps = 0;
+          o->courses.enter(*w);
           respawn(*o);
         }
     }
@@ -277,7 +276,7 @@ struct Server {
     resetQuad(p.craft.s, p.params, *p.lobby->world, p.slot);
     p.epoch++;
     p.flightTicks = 0;
-    p.lap = {};
+    p.courses.restart();
   }
 
   // ---- simulation thread ----
@@ -403,12 +402,7 @@ struct Server {
       const World& w = *p.lobby->world;
       p.craft.apply(p.params, w, out[i], opt, tick);
       if (p.craft.out.armed) p.flightTicks++;
-      const int laps = p.lap.laps;
-      if (!p.craft.s.crashed) updateLap(w, p.lap, a, p.craft.s.pos, tick);
-      if (p.lap.laps > laps) {
-        p.laps++;
-        if (!p.best || p.lap.last < p.best) p.best = (uint32_t)p.lap.last;
-      }
+      if (!p.craft.s.crashed) p.courses.move(w.tracks, a, p.craft.s.pos, tick);
     }
   }
   void sitlDied(Player& p) {
@@ -488,8 +482,7 @@ struct Server {
       if (s.arm[i] <= 0) o.flags |= 16 << i;
       o.blades |= std::min(3, bladesLost(s.prop[i], p.params.blades)) << (2 * i);
     }
-    o.best = p.best, o.laps = p.laps;
-    return o;
+    return o;  // best and laps depend on who gets the packet, see txLoop
   }
   void txLoop() {
     uint32_t seen = 0, round = 0;
@@ -509,8 +502,8 @@ struct Server {
         std::lock_guard<std::mutex> l(mu);
         uint64_t now = nowUs();
         round++;
-        std::map<const Lobby*, std::vector<OtherState>> all;
-        for (auto& [s, p] : players) all[p->lobby.get()].push_back(other(*p));
+        std::map<const Lobby*, std::vector<std::pair<OtherState, const Player*>>> all;
+        for (auto& [s, p] : players) all[p->lobby.get()].push_back({other(*p), p.get()});
         for (auto& [s, p] : players) {
           if (!p->peer.set || p->host) continue;
           StatePacket k;
@@ -525,14 +518,19 @@ struct Server {
           k.own.armed = p->craft.out.armed;
           for (int i = 0; i < 2; i++) k.own.attErr[i] = p->craft.out.attErr[i];
           k.own.epoch = p->epoch;
-          k.own.lap = p->lap;
-          k.own.best = p->best, k.own.laps = p->laps;
+          const Course& mine = p->courses.now();
+          k.own.track = p->courses.track(), k.own.lap = mine.lap;
+          k.own.best = mine.best, k.own.laps = mine.laps;
           // In a full lobby each of the others comes in every second or fourth packet, or a server with several would need more
           // than the upload of a home connection. The clients draw the way between two reports.
           auto& v = all[p->lobby.get()];
           const unsigned part = v.size() <= 7 ? 1 : v.size() <= 12 ? 2 : 4;
           for (size_t i = 0; i < v.size(); i++)
-            if (v[i].id != p->id && (i + round) % part == 0) k.others.push_back(v[i]);
+            if (auto& [st, who] = v[i]; who != p.get() && (i + round) % part == 0) {
+              k.others.push_back(st);
+              const Course c = who->courses.on(p->courses.track());  // on the track that this pilot flies
+              k.others.back().best = c.best, k.others.back().laps = c.laps;
+            }
           o.push_back({p, k, p->peer});
         }
       }
@@ -1016,7 +1014,7 @@ struct Server {
     f.magic = kWorkerMagic;
     f.inputId = me.appliedInputId;
     f.tick = tick;
-    snprintf(f.map, sizeof f.map, "%s", me.lobby->map.c_str());
+    snprintf(f.map, sizeof f.map, "%s#%d", me.lobby->map.c_str(), me.courses.track());  // map#track
     int n = 0;
     auto add = [&](Player& p) {
       auto& q = f.quads[n++];
@@ -1062,11 +1060,13 @@ struct Server {
     o.rtt = -1;
     o.loss = 0;
     o.lq = 100;
-    o.lap = me.lap.laps;
-    o.lapMs = me.lap.start >= 0 ? float(tick - me.lap.start) : -1;
-    o.bestMs = (float)me.lap.best;
-    o.gate = me.lap.next;
-    o.gates = (int)world.gates.size();
+    const LapState& lap = me.courses.now().lap;
+    o.lap = lap.laps;
+    o.lapMs = lap.start >= 0 ? float(tick - lap.start) : -1;
+    o.bestMs = (float)lap.best;
+    o.gate = lap.next;
+    const size_t track = me.courses.track();
+    o.gates = track < world.tracks.size() ? (int)world.tracks[track].gates.size() : 0;
     o.flightMs = (float)me.flightTicks;
   }
 #else

@@ -58,7 +58,7 @@ fpvsim-linux-x86_64/fpvsim
 ### First flight
 
 1. Plug in your controller and choose "FLY". Without a controller, first change "Fly with".
-2. Pull the throttle all the way down. After 3, 2, 1 the motors run and you can go. There is no arm switch.
+2. Pull the throttle all the way down once. After 3, 2, 1 the motors run and you can go. There is no arm switch. After a landing, or when the quad is stuck, the motors stop by themselves with the throttle down. Throttle up and down again starts them.
 3. The mode switch, or M on the keyboard, changes the flight mode. Angle mode levels itself and is the easiest start.
 4. Press R for a new quad.
 
@@ -124,12 +124,12 @@ For a gamepad whose throttle stick springs back, set "Throttle" to "zero at stic
 
 There is no race mode to choose. You load a map and fly.
 
-- **Free flight** is the normal state: no timer, no arrows, only the start gate is faintly visible.
-- **Fly through the start gate** and the laps begin: timer, arrows and checkpoints appear. Laps run one after another without stopping.
-- **Fly away from the track** and after 2 to 4 seconds everything disappears again. Your best lap is kept. A crash also ends the lap.
+- **Free flight** is the normal state: no timer, no arrows. Every map has several tracks, and a white dot marks the start portal of each. The dots are visible through walls. Look at one to read its name.
+- **Fly through a start portal** and that track begins: timer, arrows and checkpoints appear, the other portals disappear. Laps run one after another without stopping.
+- **Fly away from the track** and after 2 to 4 seconds you are back in free flight and see all portals again. Your best lap is kept. A crash also ends the lap.
 - **Press T** (or a switch you choose under "Controls") to turn the track off completely, so nothing can start by accident. The choice is remembered.
 
-In the pause menu, "Track" chooses between the gates of the map, your own course, and off.
+In the pause menu, "Track" chooses between the tracks of the map, your own course, and off.
 
 - **Timer** at the top: green when you are ahead, red when behind. It compares with your best lap or the lap before.
 - **Checkpoints** are bright green panes. Speed and split time appear as you pass.
@@ -165,7 +165,7 @@ Settings are stored in `~/.config/fpvsim/client.json` (Linux) or `%APPDATA%\fpvs
 
 ## Graphics
 
-Settings > Graphics has five presets. They change only the picture, never the physics.
+Settings > Graphics has five levels and your own choice. A level sets every graphics setting at once. Change one of them and it becomes "custom". They change only the picture, never the physics.
 
 | Preset | What it is |
 |---|---|
@@ -173,6 +173,7 @@ Settings > Graphics has five presets. They change only the picture, never the ph
 | Medium | Default. Soft shadows, bounce light, ambient occlusion, relief, fractal trees, grass, reflections. |
 | High | Adds light shafts, turbulent water, finer textures, denser grass, more particles. |
 | Ultra | Volumetric clouds, real shadow penumbra, finest settings. For a strong graphics card. |
+| Extreme | Fine contact shadows, 2048 px textures, dense grass far out, finer clouds and light, drawn at 150 % resolution. Several times the work of Ultra. |
 | Custom | Chosen automatically as soon as you change a single effect. |
 
 Every effect has its own switch, under Light and shadow, Surfaces and nature, or Picture:
@@ -184,7 +185,7 @@ Every effect has its own switch, under Light and shadow, Surfaces and nature, or
 
 Until you choose a preset yourself, the game goes one level down when it stays below 40 frames per second.
 If the graphics driver cannot run the enhanced renderer (OpenGL 3.3), the game uses Low and says so.
-`--graphics 0` to `3` starts with a given preset.
+`--graphics 0` to `3` starts with Low to Ultra, `5` with Extreme.
 
 **The graphics card that matters is the one in your own computer.** In the normal mode the Orange Pi only runs the physics.
 

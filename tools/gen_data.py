@@ -91,7 +91,10 @@ race=dict(id='race',name='Alpine Valley',size=120,spawn=[round(pts[0][0]+1,1),-1
  gates=[dict(at=[pts[i][0],pts[i][1]],yaw_deg=yaw[i],**kind[i]) for i in range(10)],
  props=[prop('house',2,-2,20,variant=1,clear=8),prop('silo',14,2,clear=4),prop('silo',18.4,3,clear=4),prop('water_tower',-9,-14,30,clear=5),prop('windmill',16,-18,200,clear=8),prop('well',-3,-13,clear=3),
   *[prop('hay',24+3.4*(i%3)+i*.3,-4+2.6*(i//3),40*i,clear=2) for i in range(7)],*[prop('fence',x,y,a,length=16,clear=3) for x,y,a in((-6,12,10),(10,14.5,8),(30,8,-60),(32,-14,80),(-20,-4,85),(-18,-20,100))],
-  prop('frame_barn',-28,14,25,clear=9),prop('gap_wall',40,-22,70,clear=7),prop('lookout',-34,-22,15,clear=5),prop('ruin_house',36,18,-20,clear=8),prop('aqueduct',-10,84,95,length=8,clear=14),prop('abbey',96,-52,35,clear=17),prop('concrete_frame',-104,40,80,clear=17,length=5,width=3),prop('boat',-80,-92,40,z=-1.2,clear=1),prop('dock',-62,-98,180,z=-0.6,length=12,clear=4),prop('house',-46,-104,60,variant=4,clear=8),prop('crag',-20,58,clear=5),prop('crag',84,34,clear=5,scale=1.3),prop('crag',40,-70,clear=5,scale=1.2)],
+  prop('frame_barn',-28,14,25,clear=9),prop('gap_wall',40,-22,70,clear=7),prop('lookout',-34,-22,15,clear=5),prop('ruin_house',36,18,-20,clear=8),prop('aqueduct',-10,84,95,length=8,clear=14),prop('abbey',96,-52,35,clear=17),prop('concrete_frame',-104,40,80,clear=17,length=5,width=3),prop('boat',-80,-92,40,z=-1.2,clear=1),prop('dock',-62,-98,180,z=-0.6,length=12,clear=4),prop('house',-46,-104,60,variant=4,clear=8),prop('crag',-20,58,clear=5),prop('crag',84,34,clear=5,scale=1.3),prop('crag',40,-70,clear=5,scale=1.2),
+  # chapel, then the valley station of the cable car on the same line
+  prop('village_church',38,64,24,variant=1,seed=9001,clear=14),prop('cable_car',58,72,45,length=102,variant=2,seed=9002,clear=11),*[prop('air',*xy,clear=c) for *xy,c in((82,96,5),(106,120,5),(130.1,144.1,11),(-88,68.7,5),(-51,71.3,5))],
+  prop('covered_bridge',-69.5,70,4,length=27,z=3.4,seed=9003,clear=13),prop('sawmill',-93,-6,90,seed=9004,clear=17)],
  scatter=[dict(types=['ruin_house','frame_barn','gap_wall','lookout','pavilion','henge'],count=17,gap=17,path_gap=9,footprint=5,radius=112),dict(types=['pine'],count=330,gap=3.2,path_gap=4,cluster=.45,radius=200,min_up=.7,max_z=60,scale=1.15),dict(types=['birch','oak'],count=70,gap=6,path_gap=4,radius=115),dict(types=['rock'],count=90,gap=3,path_gap=2,radius=170,min_up=.6),dict(types=['stump'],count=16,path_gap=2,radius=100)]+green())
 
 # Castle Ruins: autumn, a walled hill, a village and a river
@@ -107,8 +110,12 @@ park=dict(id='park',name='Castle Ruins',size=190,spawn=[-62,8],spawn_yaw_deg=2,w
   prop('tower',cx-24,cy+24,height=10,clear=6),prop('tower',cx-24,cy-24,height=10,clear=6),prop('tower',cx+24,cy+24,height=14,clear=6),prop('tower',cx+24,cy-24,height=7,variant=1,clear=6),prop('tower',cx+9,cy+12,height=17,scale=1.25,clear=7),
   prop('ruin_arch',cx-9,cy+13,0,width=4,height=4,clear=7),prop('ruin_arch',cx+16,cy-6,90,width=4,height=5.5,clear=7),prop('well',cx-8,cy-9,clear=3),prop('crag',cx+27,cy+1,scale=.6,clear=3),
   *[prop('house',x,y,a,variant=v,clear=8) for x,y,a,v in((-40,-42,175,1),(-55,-39,185,2),(-68,-37,200,3),(-38,-64,10,4),(-54,-63,-5,1),(-70,-58,-15,2))],prop('well',-62,-49,clear=3),prop('windmill',-88,-88,40,clear=8),prop('water_tower',-26,-70,clear=5),
-  *[prop('fence',x,y,a,length=14,clear=3) for x,y,a in((-20,-42,80),(-46,-76,5),(-62,-74,-8),(-30,24,30),(-44,-6,100))],*[prop('hay',-20+3*(i%3),-30+2.8*(i//3),33*i,clear=2) for i in range(6)],prop('great_ruin',4,-142,6,clear=52,seed=6),prop('abbey',58,86,60,clear=17),prop('aqueduct',-18,46,100,length=9,clear=12),prop('ruin_house',-98,-34,30,clear=8),prop('ruin_house',-96,-8,-15,clear=8),prop('pavilion',cx-9,cy-14,clear=4,scale=.7),prop('gap_wall',cx+14,cy+2,20,clear=5),prop('flag',-58,14,clear=1),prop('flag',-58,2,variant=1,clear=1),
-  *[prop('crag',x,y,0,scale=s,variant=1,clear=5) for x,y,s in((70,60,1.3),(64,-34,1.2),(-30,96,1.5),(-92,-130,1.6),(70,-190,1.8))]],
+  *[prop('fence',x,y,a,length=14,clear=3) for x,y,a in((-20,-42,80),(-46,-76,5),(-62,-74,-8),(-30,24,30),(-44,-6,100))],*[prop('hay',-20+3*(i%3),-30+2.8*(i//3),33*i,clear=2) for i in range(6)],prop('great_ruin',4,-142,6,clear=52,seed=6),prop('abbey',58,86,60,clear=17),prop('aqueduct',-18,46,100,length=9,clear=12),prop('ruin_house',-98,-34,30,clear=8),prop('ruin_house',-96,-8,-15,clear=8),prop('pavilion',cx-9,cy-14,clear=4,scale=.7),prop('gap_wall',cx+18,cy-16,20,clear=5),prop('flag',-58,14,clear=1),prop('flag',-58,2,variant=1,clear=1),
+  *[prop('crag',x,y,0,scale=s,variant=1,clear=5) for x,y,s in((70,60,1.3),(64,-34,1.2),(-30,96,1.5),(-92,-130,1.6),(70,-190,1.8))],
+  # village church inside its graveyard, the green, a mill and a stone circle by the river
+  prop('village_church',-57,-21,0,seed=9001,clear=17),prop('graveyard',-59,-21,0,length=30,width=20,seed=9002,clear=16),prop('lychgate',-44,-21,0,seed=9003,clear=4),prop('air',-37,-21,clear=5),
+  prop('market_cross',-29,-38,seed=9004,clear=4),*[prop('bench',-29+4*math.cos(a),-38+4*math.sin(a),round(math.degrees(a)+180),seed=9005,clear=1) for a in(.6,2.2,3.8,5.4)],*[prop('lamp',x,y,clear=1,seed=9006) for x,y in((-34,-44),(-46.5,-30))],
+  prop('watermill',100.5,45,90,seed=9007,clear=11),prop('henge',120,-32,seed=9008,clear=11)],
  scatter=[dict(types=['ruin_house','gap_wall','ruin_house','lookout','frame_barn','henge'],count=26,gap=19,path_gap=8,footprint=5,radius=175),dict(types=['autumn','autumn','birch_gold'],count=380,gap=4.5,path_gap=4,cluster=.42,radius=240,min_up=.75),dict(types=['pine'],count=70,gap=4,path_gap=6,cluster=.4,radius=200),dict(types=['rock'],count=90,gap=3,radius=170,min_up=.6),dict(types=['stump'],count=18,radius=110),dict(types=['bush_autumn'],count=130,gap=2),dict(types=['grass_dry','grass_dry','grass','pebble'],count=2600,small=True,path_gap=.1)])
 
 # Lighthouse Island: long lines, beaches, a mountain and a fishing village. Its checkpoints are open air.
@@ -118,7 +125,7 @@ opn=dict(id='open',name='Lighthouse Island',size=420,spawn=[-20,-40],spawn_yaw_d
  theme=dict(sky_top=[40,120,200],sky_low=[178,222,240],fog=[186,220,236],water=[36,142,172],peak=[120,150,176],sun=[.5,-.4,.68],fog_dist=1000,peaks=0),
  terrain=dict(seed=5,cell=8,extent=640,amplitude=7,scale=120,base=9,edge_height=-60,sand_above=3,snow_z=95,features=
   [dict(type='hill',x=130,y=150,r=190,h=78),dict(type='hill',x=60,y=210,r=110,h=34),dict(type='hill',x=-170,y=140,r=130,h=30),dict(type='hill',x=60,y=-270,r=170,h=-34),dict(type='hill',x=-330,y=40,r=150,h=-26),dict(type='hill',x=330,y=-120,r=140,h=-28),
-   flat(-20,-40,14,10,26),flat(-60,-130,42,6,40),flat(-250,-210,22,17,34),flat(170,-150,24,9,26)]),
+   flat(-20,-40,14,10,26),flat(-60,-130,42,6,40),flat(-250,-210,22,17,34),flat(170,-150,24,9,26),flat(110,10,17,27,20)]),
  lines=[dict(type='path',points=[[-250,-205],[-190,-180],[-120,-150],[-60,-125],[-20,-40],[30,30],[60,90],[110,110]],width=9)],gates=[dict(type='air',at=list(air[i]),yaw_deg=airyaw[i],width=9,height=7,sill=2.5,clear=9) for i in range(len(air))],
  props=[prop('bando',-150,-60,30,scale=1.2,clear=22),prop('bando',240,30,-20,scale=1.2,clear=22),prop('abbey',-10,130,70,scale=1.2,clear=22),prop('shipwreck',-8,-214,25,z=-.4,clear=12),prop('aqueduct',60,-70,-40,length=14,scale=1.2,clear=24),prop('henge',-205,150,clear=11),prop('lighthouse',-250,-212,60,scale=1.5,clear=14),prop('house',-232,-196,30,variant=1,clear=9),*[prop('house',x,y,a,clear=9) for x,y,a in((-84,-112,190),(-68,-106,185),(-46,-104,170),(-88,-140,20),(-70,-146,5),(-52,-148,-5),(-32,-138,-20))],prop('windmill',-100,-92,240,clear=9),prop('well',-62,-126,clear=3),prop('water_tower',-34,-112,clear=5),
   prop('dock',-40,-176,-75,z=1.1,length=30,clear=6),prop('boat',-30,-200,20,z=0,clear=2),prop('boat',-18,-190,70,z=0,clear=2),prop('boat',-52,-206,120,z=0,scale=1.3,clear=2),prop('boat',40,-260,200,z=0,scale=1.6,clear=2),
@@ -126,12 +133,16 @@ opn=dict(id='open',name='Lighthouse Island',size=420,spawn=[-20,-40],spawn_yaw_d
   *[prop('crag',x,y,0,z=-3,scale=s,variant=1,clear=8) for x,y,s in((90,-320,4),(20,-340,3),(130,-290,2.6),(400,-90,4.5),(350,-210,3.2),(-360,20,4),(-390,80,3))],
   *[prop('crag',x,y,0,scale=s,clear=8) for x,y,s in((90,70,2.4),(160,60,2.8),(210,130,3),(-140,90,2.4),(40,150,2.6),(-190,190,2.6))],prop('tower',130,150,height=13,variant=1,scale=1.4,clear=10),prop('castle_wall',142,150,90,length=16,clear=6),
   prop('barn',170,-150,20,width=6,height=4.6,length=16,clear=14),prop('silo',186,-138,clear=4),prop('silo',191,-136,clear=4),*[prop('hay',150+5*(i%4),-172+4*(i//4),50*i,clear=2) for i in range(11)],*[prop('fence',170+a,-184+b,c,length=26,clear=3) for a,b,c in((0,0,0),(28,0,0),(43,16,90),(43,44,90))],
-  *[prop('bridge',-120+0*i,20,90,width=8,height=7,clear=12) for i in range(1)]],
+  *[prop('bridge',-120+0*i,20,90,width=8,height=7,clear=12) for i in range(1)],
+  # harbour, wind farm, temple and the mast on the summit
+  prop('quay',30,-168,34,length=52,width=13,z=1.8,seed=9001,clear=14),*[prop('harbour_crane',30+k*math.cos(math.radians(34)),-168+k*math.sin(math.radians(34)),34,z=1.8,variant=v,seed=9002+v,clear=10) for k,v in((-14,0),(14,1))],prop('boathouse',91.5,-148.5,-56,z=0,length=15,seed=9004,clear=10),
+  *[prop('boat',x,y,a,z=0,scale=s,seed=9010+i,clear=3) for i,(x,y,a,s) in enumerate(((41,-172,34,1.5),(24,-183,34,1.3),(102,-164,-50,1)))],
+  *[prop('wind_turbine',x,y,205,seed=9020+i,clear=8) for i,(x,y) in enumerate(((-175,70),(-195,115),(-160,155)))],prop('temple',110,10,25,seed=9030,clear=20),prop('radio_mast',98,187,30,seed=9031,clear=20)],
  scatter=[dict(types=['ruin_house','gap_wall','lookout','frame_barn','pavilion','henge','ruin_house','abbey','bando'],count=80,gap=30,path_gap=12,footprint=8,radius=330),dict(types=['palm'],count=150,gap=6,max_z=5.5,radius=430,min_up=.85,scale=1.15),dict(types=['oak','oak','birch'],count=230,gap=7,cluster=.5,radius=360,path_gap=4,max_z=34,scale=1.25),dict(types=['pine'],count=330,gap=5,cluster=.5,radius=330,path_gap=4,min_up=.72,scale=1.5),dict(types=['rock'],count=160,gap=4,radius=430,min_up=.5,scale=1.6),dict(types=['bush'],count=200,gap=3,radius=350,scale=1.4),dict(types=['grass','grass','flower'],count=3000,radius=200,small=True)])
 import random
 # Construction Site: dense, for whoops, 3-inch and aggressive 5-inch flying
 rng=random.Random(4); U=rng.uniform
-pts=[(-2,-21),(20,-25),(46,-24),(56,6),(46,46),(10,36),(-14,46),(-55,24),(-50,-10),(-27,-23)]
+pts=[(-2,-21),(20,-25),(46,-24),(56,6),(46,46),(10,36),(-17,31),(-55,22),(-50,-10),(-27,-23)]  # round every building, through none
 yaw=loop(pts)
 kind=[dict(type='scaffold_gate',width=4.2,height=3.2),dict(type='pipe_gate',width=3.4,height=3.4,length=5),dict(type='formwork',width=3.2,height=2.8),dict(type='scaffold_gate',width=3.4,height=2.8),dict(type='pipe_gate',width=3.2,height=3.2,length=7),
  dict(type='formwork',width=3,height=2.8),dict(type='scaffold_gate',width=3.6,height=3),dict(type='pipe_gate',width=3.4,height=3.4,length=4),dict(type='formwork',width=3.4,height=3),dict(type='pipe_gate',width=3.6,height=3.6,length=6)]
@@ -148,10 +159,12 @@ site=dict(id='site',name='Construction Site',size=84,spawn=[-14,-22],spawn_yaw_d
  gates=[dict(at=list(pts[i]),yaw_deg=yaw[i],clear=5,**kind[i]) for i in range(10)],
  props=[prop('concrete_frame',-2,8,0,length=6,width=4,variant=4,clear=17),prop('concrete_frame',-38,38,8,length=4,width=3,variant=5,clear=12),prop('concrete_frame',42,-4,90,length=3,width=3,variant=3,clear=9),prop('steel_hall',30,22,90,length=26,clear=14),prop('crane',17,27,-120,height=27,clear=4),prop('crane',-20,-6,70,height=22,length=20,clear=4),
   prop('struts',29,-46,0,width=17,z=.4,clear=1),prop('pipe_stack',26,-46,20,clear=3),prop('excavator',34,-42,140,clear=4),prop('spoil',14,-44,30,clear=5),prop('spoil',44,-46,100,clear=5,scale=1.2),*yard,
-  *[prop('scaffold',x,y,a,length=l,variant=v,clear=3) for x,y,a,l,v in((-2,19.4,0,20,4),(-18,8,90,14,3),(-38,47.8,8,14,4),(50.5,-3,90,10,3),(-2,-3.6,0,12,2),(22,8,0,10,2),(-24,24,40,10,3),(0,50,0,18,3),(-58,2,90,14,2),(60,30,90,16,3))],
+  *[prop('scaffold',x,y,a,length=l,variant=v,clear=3) for x,y,a,l,v in((-2,19.4,0,20,4),(-18,8,90,14,3),(-38,47.8,8,14,4),(50.5,-3,90,10,3),(-2,-3.6,0,12,2),(22,8,0,10,2),(-25,15,40,10,3),(0,50,0,18,3),(-58,2,90,14,2),(60,30,90,16,3))],
   prop('site_cabin',-30,8,90,variant=3,clear=4),prop('site_cabin',-34,8,90,variant=2,clear=4),prop('truck',-34,-24,20,clear=4),prop('truck',58,-36,100,clear=4),prop('excavator',-62,40,30,clear=4),prop('truck',30,54,10,clear=4),
-  prop('formwork',-30,20,20,width=2.2,height=2.2,clear=4),prop('formwork',6,-36,70,width=2.4,height=2.2,clear=4),prop('formwork',28,44,30,width=2.2,height=2.4,clear=4),prop('silo',58,-52,clear=3),prop('silo',62,-51,clear=3),
-  *[prop('hoarding',x,y,a,length=32,clear=0) for a,L in((0,[(-50,-68),(-17,-68),(17,-68),(50,-68),(-50,68),(-17,68),(50,68)]),(90,[(-68,-50),(-68,-17),(-68,17),(-68,50),(68,-50),(68,-17),(68,17),(68,50)])) for x,y in L]],
+  prop('formwork',-30,20,20,width=2.2,height=2.2,clear=4),prop('formwork',28,44,30,width=2.2,height=2.4,clear=4),prop('silo',58,-52,clear=3),prop('silo',62,-51,clear=3),
+  *[prop('hoarding',x,y,a,length=32,clear=0) for a,L in((0,[(-50,-68),(-17,-68),(17,-68),(50,-68),(-50,68),(-17,68),(50,68)]),(90,[(-68,-50),(-68,-17),(-68,17),(-68,50),(68,-50),(68,-17),(68,17),(68,50)])) for x,y in L],
+  # gantry crane over the container yard, concrete plant with its conveyor, viaduct under construction
+  prop('gantry_crane',-37,-47.5,width=28,height=13,seed=9001,clear=3),*[prop('air',-37,y,clear=5) for y in(-61.5,-33.5)],prop('concrete_plant',52.5,-60,180,length=13,seed=9002,clear=8),*[prop('air',x,-60,clear=7) for x in(43,36)],prop('bridge_pier',-61,-27,90,length=20,seed=9003,clear=7),*[prop('air',-61,y,clear=6) for y in(-37,-17)]],
  scatter=[dict(types=['pipe_stack','rebar_cage','beam_stack','scaffold','rebar_cage','formwork','container'],count=34,gap=6,path_gap=3.2,radius=62,min_up=.93),dict(types=['pallet','pallet','barrier','beam_stack','crates','light_mast','rebar_cage','hay'][:7],count=170,gap=3,path_gap=1.2,radius=64),dict(types=['pebble'],count=700,small=True,radius=70),dict(types=['grass_dry'],count=500,small=True),dict(types=['pine','oak','birch'],count=150,gap=4,radius=140,x=0,y=0,min_up=.6,max_z=40)])
 site['scatter'][-1].update(min_radius=74)  # trees only outside the fence
 
@@ -167,16 +180,17 @@ V=[(c[1]+c[2]/2,c[2]) for c in cols[:-1]]; H=[(r[1]+r[2]/2,r[2]) for r in rows[:
 mx=lambda i:(cols[i][0]+cols[i][1])/2
 my=lambda j:(rows[j][0]+rows[j][1])/2
 X0,X1,Y0,Y1=cols[0][0],cols[-1][1],rows[0][0],rows[-1][1]
-special={(3,3):'plaza',(1,1):'market',(5,4):'abbey',(5,1):'ruins',(2,4):'ruins',(0,3):'garden'}
+special={(3,3):'plaza',(1,1):'market',(5,4):'abbey',(5,1):'ruins',(2,4):'hall',(3,4):'square',(4,4):'church',(0,3):'garden'}
 tp=[]
 for i,c in enumerate(cols):
     for j,r in enumerate(rows):
-        x,y=mx(i),my(j); k=special.get((i,j))
+        x,y=mx(i),my(j); k=special.get((i,j)); n0=len(tp)
         if k=='plaza': tp+=[prop('clock_tower',x+4,y+3,20,clear=4),prop('fountain',x-5,y-2,clear=4)]+[prop('stall',x+U(-9,9),y+q*7.5,U(-12,12),clear=2) for q in(-1,1) for _ in range(3)]
-        elif k=='market': tp+=[prop('market_hall',x,y,0,length=round(c[1]-c[0]-3,1),clear=9)]+[prop('stall',x-6+4*q,y-1.5+3*(q%2),90,clear=1) for q in range(4)]
-        elif k=='abbey': tp+=[prop('abbey',x,y,0,scale=.85,clear=12)]
+        elif k=='market': tp+=[prop('market_hall',x,y,0,length=round(c[1]-c[0]-3,1),clear=9)]+[prop('stall',x-6+4*q,y-5.8+11.6*(q%2),0,clear=1) for q in range(4)]
+        elif k=='abbey': tp+=[prop('abbey',x,rows[4][0]+6,0,scale=.85,clear=12)]
         elif k=='ruins': tp+=[prop('townhouse',x-5,y-4,90,length=8,width=9,height=7,variant=2,clear=5),prop('townhouse',x+5,y-4,90,length=8,width=8,height=4.2,variant=2,clear=5),prop('ruin_house',x-3,y+5,0,clear=5),prop('gap_wall',x+7,y+4,0,scale=.8,clear=3)]
-        elif k=='garden': tp+=[prop('pavilion',x,y,scale=.8,clear=4)]+[prop('oak',x+U(-8,8),y+q*6,clear=2,scale=.8) for q in(-1,0,1) if q or 1]
+        elif k=='hall': tp+=[dict(prop('air',x,y),gone=1) for _ in range(4)]
+        elif k=='garden': [U(0,1) for _ in range(3)]  # the house of a track stands here
         else:
             for side in(-1,1):
                 d=min(8,(r[1]-r[0])/2-1.4); u=c[0]
@@ -189,6 +203,7 @@ for i,c in enumerate(cols):
                     else: tp.append(prop('crates',u+w/2,yy,U(0,360),clear=2))
                     u+=w+(1.7 if rng.random()<.3 else .02)
             tp+=[prop(rng.choice(['crates','well','crates','stall','birch']),x+U(-6,6),y,U(0,360),clear=2,scale=.8)]
+        if k in('square','church'): [p.update(gone=1) for p in tp[n0:]]  # the houses before the square was there
 def street(v,i,at,rev): # gate across vertical street i at y=at, or horizontal
     c,w=(V if v else H)[i]; return dict(at=[round(c,2),round(at,2)] if v else [round(at,2),round(c,2)],yaw_deg=(-90 if rev else 90) if v else (180 if rev else 0),width=round(w-1.3,2),type='street_arch',clear=5)
 tg=[street(0,0,mx(2),0),street(0,0,mx(4),0),street(1,5,my(1),0),street(1,5,my(3),0),street(0,3,mx(4),1),street(1,3,my(4)+1,0),street(0,4,mx(2),1),street(1,0,my(4),1),street(1,0,my(2),1)]
@@ -204,6 +219,18 @@ for i in range(7):
         p=(mx(i),H[j][0])
         if (round(p[0]),round(p[1])) in used or rng.random()<.35: continue
         tp.append(prop('laundry',p[0]+U(-4,4),p[1],0,width=round(H[j][1]+.6,1),lift=round(U(3.6,5.4),1),clear=0) if rng.random()<.7 else prop('street_arch',p[0],p[1],0,width=round(H[j][1]-1.3,2),height=3.2,clear=3))
+for n,p in enumerate(tp):  # a house keeps its look when something else goes; no lines and arches across the open square
+    p['seed']=1001+n; x,y=p['at']
+    if p['type'] in('laundry','street_arch') and rows[3][0]-2<y<rows[5][0]-1 and (X0+45<x<cols[4][0] or y>rows[4][0] and abs(x-V[4][0])<1): p['gone']=1
+tp=[p for p in tp if not p.pop('gone',0)]
+# The great square: two blocks and the street between them. Town hall, square and church stand on one axis.
+QX,QY=mx(3),rows[4][0]+6; Q0,Q1=cols[3][0],cols[3][1]; QT=rows[4][1]
+tp+=[prop('church',26,QY,0,seed=9001,clear=13),prop('town_hall',mx(2)+4.5,QY,0,seed=9002,clear=9),prop('arcade',QX-1,QT-2.4,0,length=22,seed=9003,clear=8),prop('statue',QX,QY+5.2,0,seed=9004,clear=5)]
+tp+=[prop('cafe',x,y,a,variant=v,seed=9010+v,clear=4) for x,y,a,v in((Q0+3.6,rows[4][0]-2.5,10,1),(Q1-3.5,rows[4][0]-3,-15,4),(Q0+3.4,QY+4.6,20,3))]
+tp+=[prop('lamp',x,y,seed=9020,clear=1) for x,y in((Q0+.6,rows[3][0]+1),(Q1-.6,rows[3][0]+1),(Q0+.6,QY-3.4),(Q1-.6,QY-3.4),(Q0+.6,QY+3.4),(Q1-3.4,QY+3.4))]
+tp+=[prop('bench',QX+4*math.cos(a),QY+5.2+4*math.sin(a),round(math.degrees(a)),seed=9021,clear=1) for a in(-2.4,-.75)]+[prop(t,x,y,40*n,seed=9030+n,scale=.8,clear=2) for n,(t,x,y) in enumerate((('oak',Q1-3,QY+6),('birch',mx(2)-3,QT-3),('oak',mx(2)+4,QT-3.5),('oak',31,QT-3),('birch',25.5,QT-2.5),('birch',mx(2)-7,QY-4.5)))]
+tp+=[prop('air',x,QT-2.4,clear=5) for x in(Q0-2,Q1+1)]
+tp+=[prop('bench',28.4,QT-3.2,-90,seed=9022,clear=1),prop('well',34,QT-6,seed=9023,clear=2,scale=.8)]
 wl=lambda x,y,a,L:prop('castle_wall',x,y,a,length=L,height=5.5,clear=5)
 e=9
 tp+=[wl((X0+X1)/2-s*(X1-X0)/4-s*4,y,90,(X1-X0)/2) for y in(Y0-e,Y1+e) for s in(-1,1)]+[wl(x,(Y0+Y1)/2-s*(Y1-Y0)/4-s*4,0,(Y1-Y0)/2) for x in(X0-e,X1+e) for s in(-1,1)]
@@ -212,7 +239,102 @@ R=lambda v:round(v,2)
 town=dict(id='town',name='Old Town',size=125,spawn=[R(cols[1][0]),R(H[0][0])],spawn_yaw_deg=0,water_z=-9,
  theme=dict(sky_top=[72,122,186],sky_low=[236,214,184],fog=[222,210,194],water=[92,126,134],peak=[128,126,146],sun=[.6,-.42,.52],fog_dist=520,peaks=.8),
  terrain=dict(seed=61,cell=4,extent=240,amplitude=1.1,scale=46,base=3,edge_height=36,palette=dict(grass=[126,144,78],grass2=[150,152,88],dirt=[176,166,150],rock=[138,128,116]),features=[dict(type='hill',x=0,y=30,r=120,h=5)]),
- lines=[dict(type='path',points=[[R(c),R(Y0-14)],[R(c),R(Y1+14)]],width=R(w*.9)) for c,w in V]+[dict(type='path',points=[[R(X0-14),R(c)],[R(X1+14),R(c)]],width=R(w*.9)) for c,w in H],
+ lines=[dict(type='path',points=[[R(c),R(Y0-14)],[R(c),R(Y1+14)]],width=R(w*.9)) for c,w in V]+[dict(type='path',points=[[R(X0-14),R(c)],[R(X1+14),R(c)]],width=R(w*.9)) for c,w in H]+[dict(type='path',points=[[R(QX),R(rows[3][0])],[R(QX),R(QT)]],width=R(Q1-Q0))],
  gates=tg,props=tp,
  scatter=[dict(types=['crates','stall','crates','barrier'][:3],count=60,gap=3.4,path_gap=-1.3,radius=80),dict(types=['oak','birch','pine'],count=260,gap=5,radius=230,min_radius=104,min_up=.7),dict(types=['ruin_house','gap_wall','lookout','henge','frame_barn'],count=12,gap=20,footprint=5,radius=140,min_radius=104),dict(types=['bush'],count=70,gap=2,radius=130),dict(types=['grass','grass','pebble'],count=1500,small=True,path_gap=.2),dict(types=['flower'],count=200,small=True)])
+# ---- tracks ----
+# A track is a list of checkpoints in flying order; the first is its start portal. `up` is the height of the centre above
+# the ground. tests/test_tracks.cpp flies every one of them, so a layout that cannot be flown does not get through.
+class Course:
+    def __init__(s,m,id,name): s.m=m; s.t=dict(id=id,name=name,gates=[]); m.setdefault('tracks',[]).append(s.t); s.n=len(m['tracks'])
+    def put(s,t,x,y,yaw=0,**k): k.setdefault('clear',5); k.setdefault('seed',7000+100*s.n+len(s.m['props'])); s.m['props'].append(prop(t,x,y,round(yaw,1),**k)); return s
+    def air(s,x,y,up,yaw,w=6,h=5,pitch=0,on=None):  # checkpoint without anything around it
+        g=dict(at=[round(x,2),round(y,2)],up=up,yaw_deg=round(yaw,1),width=w,height=h)
+        if pitch: g['pitch_deg']=pitch
+        if on: g['ground_at']=[round(on[0],2),round(on[1],2)]
+        s.t['gates'].append(g); return s
+    def own(s,i,rev=False): s.t['gates'].append(dict(gate=i,reverse=True) if rev else dict(gate=i)); return s  # opening that the map has anyway
+    def gate(s,x,y,yaw,w=3.6,h=3,sill=.7,n=1): s.put('race_gate',x,y,yaw,width=w,height=h,length=sill,variant=n); return s.air(x,y,round(sill+h/2,2),yaw,w,h)
+    def loop(s,x,y,yaw,size=7.5,**k):  # power loop: through, up, back over the top, through again
+        s.gate(x,y,yaw,**k); g=s.t['gates'][-1]; s.air(x,y,g['up']+size,yaw+180,7,6); s.t['gates'].append(dict(g)); return s
+    def splits(s,x,y,yaw,up=9,w=3.6,h=3):  # split-S: through the high opening, half roll, down and back through the low one
+        s.put('race_gate',x,y,yaw,width=w,height=h,length=.7,variant=1).put('race_gate',x,y,yaw,width=w,height=h,length=up-h/2,variant=1)
+        return s.air(x,y,up,yaw,w,h).air(x,y,.7+h/2,yaw+180,w,h)
+    def orbit(s,x,y,r,a,turn=1,up=2.4,rise=0,n=4,mast=True,solid=True,w=3.4,h=3):  # n checkpoints round a post, from angle a on
+        if mast: s.put('post',x,y,height=up+rise*n+5)
+        seen={}
+        for i in range(n):
+            q=math.radians(a+turn*90*i); X,Y=x+r*math.cos(q),y+r*math.sin(q); z=up+rise*i; yaw=a+turn*90*i+90*turn
+            if solid and i<4: s.put('race_gate',X,Y,yaw,width=w,height=h,length=round(z-h/2,2),variant=1)
+            s.air(X,Y,z,yaw,w if solid else 5,h if solid else 5,on=None if solid else (x,y))
+        return s
+    def dive(s,x,y,h,yaw=0,w=3.8): s.put('dive_gate',x,y,yaw,width=w,height=h); return s.air(x,y,h,yaw,w,w,-90)
+    def house(s,x,y,yaw,style,H=9,L=9.5,W=6.5):  # in through the roof, out of the front
+        s.put('dive_house',x,y,yaw,length=L,width=W,height=H,variant=style,clear=9); a=math.radians(yaw); c,q=math.cos(a),math.sin(a)
+        d=-L/2+3; s.air(x+d*c,y+d*q,H+.2,yaw,3.8,3.8,-90,on=(x,y)); return s.air(x+L/2*c,y+L/2*q,2.6,yaw,4,4.2,on=(x,y))
+    def slalom(s,pts,yaw,up=2.6,side=2.4):  # flags, passed left and right in turn
+        for i,(x,y) in enumerate(pts):
+            s.put('race_flag',x,y,yaw,clear=3); a=math.radians(yaw+90); k=side if i%2 else -side
+            s.air(x+k*math.cos(a),y+k*math.sin(a),up,yaw,4.2,4.4)
+        return s
+def at(x,y,yaw,u,v=0,k=1): a=math.radians(yaw); return x+k*(u*math.cos(a)-v*math.sin(a)),y+k*(u*math.sin(a)+v*math.cos(a))
+for m,n in((race,'Valley Round'),(park,'Castle Round'),(opn,'Island Round'),(site,'Site Round'),(town,'Old Town Round')):
+    c=Course(m,'round',n)
+    for i in range(len(m['gates'])): c.own(i)
+
+# Construction Site
+c=Course(site,'crane','Crane Climb')
+c.gate(-11,-35,-8).gate(23,-14,75).air(18.5,8,8,80).orbit(17,27,6.3,-30,1,11,2.5,6,mast=False,solid=False).air(-4,20,19,205).dive(-36,-6,9,-60).gate(-33,-19,-50)
+c=Course(site,'north','North Yard')
+c.gate(38,61,180).slalom([(26,60),(17,60),(8,60),(-1,60)],180).loop(-16,60,180).orbit(-48,57,6.5,90,1,2.4).air(-20,56,9.5,2).air(18,57,10,2).splits(54,61,0)
+c=Course(site,'hall','Hall, Roof and Window')
+c.gate(33,-12,95).air(32,9,3,90,8,4).air(30,35,3,90,8,4).gate(38,56,20).air(56,40,8,-75).air(44,16,13,-105).air(30,-24,14,-130).house(4,-46,90,2,10).gate(16,-28,20)
+
+# Alpine Valley
+q=lambda t:at(-10,84,95,0,t)
+c=Course(race,'arches','Aqueduct Weave')
+c.gate(27,84,-90).air(*q(-22.4),3.6,95,4.4,6).air(*q(-9.6),3.6,-85,4.4,6).air(*q(9.6),3.6,95,4.4,6).air(*q(9.6),15.5,-85,7,6).air(*q(9.6),3.6,95,4.4,6).gate(2,103,10)
+c=Course(race,'farm','Farmyard')
+c.gate(-38,-2,-70).orbit(-9,-14,7.6,225,1,2.4,0,5,mast=False).gate(-3.6,-19.4,45).air(34,-30,8,40).air(32,22,15,165).house(4,25,180,3,9).air(*at(-28,14,25,0),1.9,205,5,3.2)
+c=Course(race,'abbey','Abbey Loop')
+c.gate(108,18,-90).air(*at(96,-52,35,-11),2.6,35,4,4.4).air(*at(96,-52,35,11),2.4,35,3.4,4.2).air(*at(96,-52,35,0),16,215,8,6).gate(66,-46,110).slalom([(74,-14),(74,-3),(74,8),(74,19)],90).splits(80,52,90,8)
+
+# Castle Ruins
+c=Course(park,'keep','Castle Yard')
+c.gate(6,56,-90).air(5,36,8.5,-90).air(13,25,2.1,0,4,4).orbit(31,24,7.4,270,1,2.4,0,5,mast=False).air(46,9,3,-10,8,5).air(66,34,11,85).air(42,78,17,180).house(20,76,-90,1,11)
+c=Course(park,'village','Village')
+c.gate(-22,-50,180).air(-54,-51,2.4,178,7,4.4).orbit(-94,-56,6.6,90,1,2.4,0,7).loop(-70,-78,-5).slalom([(-56,-80),(-46,-81),(-36,-82)],-5).air(-14,-70,3,90)
+c=Course(park,'ruin','Lost Halls')
+c.gate(-14,-94,-90).air(18,-106,13,-10).air(29.1,-117,4.3,0,2.4,2.4,-90,on=(4,-142)).air(52,-127.5,2.6,0,5,4).air(44,-146,14,185).air(13.75,-149,4.3,0,2.4,2.4,-90,on=(4,-142)).air(28,-182,2.6,-90,5,4).air(-56,-150,9,90,8,6)
+
+# Lighthouse Island
+c=Course(opn,'bando','Through the Block')
+B=(-150,-60,30); c.gate(-112,-40,35).loop(-88,-26,20).air(-84,8,12,140).air(*at(*B,14),20,210).air(*at(*B,-2.5,0,1.2),12,30,4.4,4.4,-90,on=B[:2]).air(*at(*B,10,0,1.2),2.1,30,4.8,3.2,on=B[:2])
+c=Course(opn,'light','Lighthouse Spiral')
+c.gate(-200,-178,200).orbit(-250,-212,11,90,1,4,4,9,mast=False,solid=False).dive(-276,-200,10,20).loop(-240,-168,30)
+q=lambda t:at(60,-70,-40,0,t,1.2)
+c=Course(opn,'arches','Aqueduct Loops')
+a1,a2=q(-16),q(9.6)
+c.gate(72,-112,110).air(*a1,4.6,140,5.4,7).air(*a1,19,-40,8,6).air(*a1,4.6,140,5.4,7).air(18,-40,6,20).air(*q(-3.2),4.6,-40,5.4,7).air(100,-86,7,30).air(*a2,4.6,140,5.4,7).gate(44,-24,190).air(*q(-28.8),16,-50)
+
+# Old Town
+c=Course(town,'belfry','Belfry')
+x4,y2,y3=V[4][0],H[2][0],H[3][0]; T=(mx(3)+4,my(3)+3)
+c.gate(x4,-60,90).air(x4,-24.5,3.4,90,4,4).air(x4-9,y2,3,180,4,4).air(V[2][0],y2+1,8,130).air(*T,16.8,20,3.2,3,on=T).air(24,20,18,-10).air(66,-20,15,-85).air(52,-78,5,-170)
+c=Course(town,'attic','Through the Attic')
+c.gate(V[1][0]-3,y2,0,w=3.4).air(mx(2),y2,1.7,0,4,3).air(V[2][0]+4,y2+2,5,20,5,4).orbit(*T,8.6,-60,1,7,2.4,5,mast=False,solid=False).air(-20,24,17,180).air(-60,20,16,185).house(mx(0),my(3)+.5,-90,0,8.5,8.5)
+c=Course(town,'wall','City Wall')
+yi,yo=Y1+4.4,Y1+23
+c.gate(-58,yi,0).slalom([(-38,yi),(-27,yi),(-16,yi),(-5,yi)],0,side=2).loop(18,yi,0).air(60,yi,4,0,6,5).air(80,Y1+13,12,95).gate(52,yo,180).orbit(12,yo+6.5,6.5,-90,-1,2.4,0,5).gate(-36,yo,180).air(-80,Y1+13,11,-95)
+# ---- tracks through the landmarks ----
+c=Course(site,'gantry','Gantry Run')
+c.gate(14,-75,0).air(52.5,-60,2.42,90,4.4,4).air(28,-40,14,175,8,6).air(-48,-8,9,190,6,5).air(-61,-27,3.5,-90,3.6,4.4).air(-37,-61.5,4.2,90,6,6).air(-37,-33.5,4.5,90,6,6).air(-19,-36,13,-70,6,5).dive(-10,-70,9,0)
+c=Course(race,'cable','Cable Car')
+c.gate(16,54,24).air(31.6,61.1,2.2,24,3.2,3.4).air(38,64,2.83,24,3.6,3.8).air(58,72,5.17,45,5.2,4.4).air(82,96,4.6,45,6,6).air(31.6,61.1,12.43,204,3.3,3.6).air(-82.5,69.1,3.93,184,4.4,3.9).air(-82,46,6,0,8,6).air(-50,50,8,15,8,6).air(-14,66,5,-20,8,6)
+c=Course(park,'church','Church and Mill')
+c.gate(-26,-21,180).air(-44,-21,1.5,180,3.6,3).air(-50.5,-21,2.34,180,3.6,3.8).air(-66,-21,1.83,180,3.2,3.4).air(-65.6,-21,14.19,0,3.3,3.6).air(40,-34,9,-5,8,6).air(120,-32,2.6,20,7,5).air(100.5,45,2.29,90,3.8,3.5).air(60,72,12,190,8,6).air(-16,34,8,-115,8,6)
+c=Course(opn,'harbour','Harbour')
+c.gate(80,-134,-50).air(91.5,-148.5,3.24,-56,5.6,4.6).air(82,-174,12.4,180,7,5).air(41.6,-160.2,6.25,214,6.4,5.6).air(18.4,-175.8,7.89,214,6.4,5.6).air(12,-140,14,70,8,6).air(110,10,3.6,25,4,5).air(134,-30,8,-100,8,6)
+c=Course(town,'cathedral','Cathedral')
+c.gate(-14,35,0).loop(1,35,0).air(16.5,35,8.11,0,3.5,3.5).air(35.8,35,3.02,0,4.2,4.7).air(63,45,10,90,6,5).air(46,57,19,185,6,5).air(18.8,43.6,18.5,180,3.5,3.5).air(-3,45.5,2.06,180,3.8,3.9).air(-23.6,35,3.02,0,4.2,4)
 for m in(race,park,opn,site,town): json.dump(m,open(f"{root}/maps/{m['id']}.json",'w'),separators=(',',':'))

@@ -4,7 +4,6 @@
 #include <memory>
 #include <chrono>
 #include "../src/client/trial.h"
-#include "route.h"
 #include "physics.h"
 using namespace fpv;
 static int fails = 0, checks = 0;
@@ -187,37 +186,62 @@ int main(int argc, char** argv) {
     V3 n;
     double d;
     CHECK(!w.contact(s.pos + V3{0, 0, .3}, .1, n, d), "%s spawn is clear", m);
-    for (size_t i = 0; i < w.gates.size(); i++)  // a clear corridor through every gate, 3 m either side
-      for (double x = -3; x <= 3; x += 0.5) {
-        auto& g = w.gates[i];
-        CHECK(!w.contact(g.c + V3{std::cos(g.yaw), std::sin(g.yaw), 0} * x, 0.5, n, d), "%s gate %zu is blocked at %.1f m", m,
-              i + 1, x);
-      }
     CHECK(w.solids.size() > 200 && w.verts.size() < 900000, "%s has %zu solids", m, w.solids.size());
   }
-  {
-    World w = World::load(data + "/maps/race.json");
-    LapState l;
-    int64_t t = 0;
-    auto pass = [&](int i, bool rev) {
-      auto& g = w.gates[i];
-      V3 f{std::cos(g.yaw), std::sin(g.yaw), 0};
-      if (rev) f = -f;
-      updateLap(w, l, g.c - f * .5, g.c + f * .5, t += 1000);
-    };
-    pass(3, false);
-    CHECK(l.next == 0, "order");
-    pass(0, true);
-    CHECK(l.next == 0, "direction");
-    for (size_t i = 0; i < w.gates.size(); i++) pass((int)i, false);
-    CHECK(l.laps == 0, "not yet");
-    pass(0, false);
-    CHECK(l.laps == 1 && l.last == (int)w.gates.size() * 1000, "lap %d %lld", l.laps, (long long)l.last);
-    for (auto& g : w.gates) {
-      V3 n;
-      double d;
-      CHECK(!w.contact(g.c, 0.4, n, d), "gate opening is clear");
+  for (const char* m : {"race", "park", "open", "site", "town"}) {  // laps on every track
+    World w = World::load(data + "/maps/" + m + ".json");
+    CHECK(w.tracks.size() >= 3, "%s has %zu tracks", m, w.tracks.size());
+    for (auto& tr : w.tracks) {
+      auto& gates = tr.gates;
+      const int n = (int)gates.size();
+      const char* name = tr.name.c_str();
+      LapState l;
+      int64_t t = 0;
+      auto pass = [&](int i, bool rev = false) {
+        const V3 f = gates[i].dir() * (rev ? -.05 : .05);
+        updateLap(gates, l, gates[i].c - f, gates[i].c + f, t += 1000);
+      };
+      CHECK(n >= 3 && name[0], "%s %s has %d checkpoints", m, name, n);
+      pass(2);
+      CHECK(l.next == 0 && l.start < 0, "%s %s: order", m, name);
+      pass(0, true);
+      CHECK(l.next == 0, "%s %s: direction", m, name);
+      for (int i = 0; i < n; i++) pass(i);
+      CHECK(l.laps == 0 && l.next == 0, "%s %s: not yet", m, name);
+      pass(0);
+      CHECK(l.laps == 1 && l.last == n * 1000 && l.next == 1, "%s %s: lap %d %lld", m, name, l.laps, (long long)l.last);
+      pass(1), pass(0);  // the start portal restarts the lap
+      CHECK(l.laps == 1 && l.next == 1 && l.start == t, "%s %s: restart", m, name);
+      for (int i = 1; i < n; i++) pass(i);
+      pass(0);
+      CHECK(l.laps == 2 && l.last == n * 1000, "%s %s: lap after a restart", m, name);
+      for (auto& g : gates) {
+        V3 nn;
+        double d;
+        CHECK(!w.contact(g.c, 0.4, nn, d), "%s %s: a checkpoint is blocked", m, name);
+      }
     }
+  }
+  {  // openings: level, leaning, and flat ones flown from above
+    Gate g;
+    g.c = {3, 4, 10}, g.yaw = 0.7, g.w = 2, g.h = 1;
+    for (double pitch : {0.0, 0.6, -kPi / 2, kPi / 2}) {
+      g.pitch = pitch;
+      const V3 f = g.dir(), a = g.side(), b = g.up();
+      CHECK(std::fabs(len(f) - 1) < 1e-9 && std::fabs(dot(f, a)) < 1e-9 && std::fabs(dot(f, b)) < 1e-9 &&
+                std::fabs(dot(a, b)) < 1e-9,
+            "axes at pitch %.1f", pitch);
+      auto at = [&](double x, double y, double back = -.3, double on = .3) {
+        const V3 p = g.c + a * x + b * y;
+        return passes(g, p + f * back, p + f * on);
+      };
+      CHECK(at(0, 0) && at(.95, .45) && at(-.95, -.45), "through at pitch %.1f", pitch);
+      CHECK(!at(1.05, 0) && !at(-1.05, 0) && !at(0, .55) && !at(0, -.55), "beside at pitch %.1f", pitch);
+      CHECK(!at(0, 0, .3, -.3) && !at(0, 0, -.3, -.1) && !at(0, 0, .1, .3), "backwards or short at pitch %.1f", pitch);
+    }
+    g.pitch = -kPi / 2;
+    CHECK(g.dir().z < -.999 && passes(g, g.c + V3{0, 0, 1}, g.c - V3{0, 0, 1}), "down through the roof");
+    CHECK(!passes(g, g.c - V3{0, 0, 1}, g.c + V3{0, 0, 1}), "not up through it");
   }
   for (uint32_t seed = 1; seed <= 8; seed++) {  // castle ruin: a quad 0.5 m wide can reach every room at flying height
     World w;
@@ -392,30 +416,6 @@ int main(int argc, char** argv) {
     lap(22);
     CHECK(had && mid > 400 && !t.pass.record && t.pass.delta > 0, "slower lap shows %.0f ms", mid);
     CHECK(t.history.size() == 3 && std::fabs(t.best.top - 25) < .1, "history and top speed");
-  }
-  // --- flying line: every leg on every map is found and touches nothing
-  for (const char* id : {"race", "park", "open", "site", "town"}) {
-    World w = World::load(data + "/maps/" + id + ".json");
-    auto t0 = std::chrono::steady_clock::now();
-    int bad = 0, touch = 0, n = (int)w.gates.size();
-    double way = 0, air = 0;
-    for (int i = 0; i <= n; i++) {
-      auto dir = [&](int k) { return V3{std::cos(w.gates[k].yaw), std::sin(w.gates[k].yaw), 0}; };
-      int a = (i + n - 1) % n, k = i % n;
-      V3 from = i ? w.gates[a].c : w.spawn + V3{0, 0, 1.7};
-      auto l = planLeg(w, from, i ? dir(a) : V3{}, w.gates[k].c, dir(k), .9);
-      bad += l.empty();
-      for (size_t q = 1; q < l.size(); q++) {
-        V3 nn;
-        double d;
-        way += len(l[q] - l[q - 1]);
-        touch += w.contact(l[q], .25, nn, d);
-      }
-      air += len(w.gates[k].c - from);
-    }
-    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    printf("route %-5s %2d legs, %4.0f m flown for %4.0f m straight, planned in %.0f ms\n", id, n + 1, way, air, ms);
-    CHECK(!bad && !touch, "%s: %d legs without a route, %d points touch something", id, bad, touch);
   }
   // --- rate profiles: text import/export and every curve against the firmware itself
   {

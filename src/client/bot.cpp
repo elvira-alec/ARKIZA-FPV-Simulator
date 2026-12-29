@@ -1,11 +1,32 @@
 // Headless client: flies a scripted pattern and reports link and prediction quality.
 #include <cstdio>
 #include <fstream>
+#include "route.h"
 #include "session.h"
 using namespace fpv;
+// Follows a line in level mode, always heading for a point a little further on.
+static void follow(const std::vector<V3>& line, const Craft& c, size_t& at, RcInput& r) {
+  while (at + 1 < line.size() && len(line[at] - c.s.pos) < 2) at++;
+  V3 v = (line[at] - c.s.pos) * (at + 1 < line.size() ? 2.5 : 0.9);
+  const double top = 5;
+  if (len(v) > top) v = v * (top / len(v));
+  const V3 a = v - c.s.vel;
+  V3 nose = c.s.q.rot({1, 0, 0});
+  nose = norm(V3{nose.x, nose.y, 0});
+  const double ahead = dot(nose, a), left = nose.x * a.y - nose.y * a.x;
+  auto stick = [&](int axis, double tilt) {
+    const auto& k = c.fc.rates;
+    const double want = clampv(std::fabs(tilt), 0.0, 25.0) / k.angleLimit * betaflightRate(k, axis, 1);
+    float lo = 0, hi = 1;
+    for (int i = 0; i < 12; i++) (betaflightRate(k, axis, (lo + hi) / 2) < want ? lo : hi) = (lo + hi) / 2;
+    return tilt < 0 ? -lo : lo;
+  };
+  r.pitch = stick(1, ahead * 12), r.roll = stick(0, -left * 12), r.yaw = 0;
+  r.throttle = (float)clampv(0.24 + 0.12 * a.z, 0.0, 0.6);
+}
 int main(int argc, char** argv) {
   std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*", build = "{}", lobby, name = "bot";
-  int port = 7777, secs = 10;
+  int port = 7777, secs = 10, track = -1;
   Impair im;
   bool quiet = false, crash = false, list = false;
   for (int i = 1; i + 1 < argc; i += 2) {
@@ -36,6 +57,8 @@ int main(int argc, char** argv) {
       lobby = v;
     else if (a == "--name")
       name = v;
+    else if (a == "--track")  // flies through the start portal of this track
+      track = std::stoi(v);
     else if (a == "--list")  // print the lobbies and leave
       list = v == "1";
     else if (a == "--crash")  // dives into the ground at full throttle and reports the damage
@@ -74,6 +97,14 @@ int main(int argc, char** argv) {
     s.join(name, q);
     printf("in lobby %d \"%s\" on %s, colour %d\n", s.lobby.id, s.lobby.name.c_str(), s.mapId.c_str(), s.colour());
     fflush(stdout);
+    std::vector<V3> way;
+    size_t wayAt = 0;
+    if (track >= 0) {
+      const Gate& g = s.world.tracks.at(track).gates.at(0);
+      way = planLeg(s.world, s.world.spawn + V3{0, 0, 3}, {}, g.c, g.dir(), 0.9, 0.5, 0.9);
+      if (way.empty()) throw std::runtime_error("No way to the start portal.");
+      way.push_back(g.c + g.dir() * 2);
+    }
     uint64_t t0 = nowUs(), sum = 0, n = 0, worst = 0;
     bool flew = false;
     double maxZ = 0;
@@ -98,6 +129,7 @@ int main(int argc, char** argv) {
         r.roll = 0.5f * (float)std::sin(t * 2.1);
         r.pitch = 0.5f * (float)std::sin(t * 1.7 + 1);
         r.yaw = 0.3f * (float)std::sin(t);
+        if (!way.empty()) follow(way, s.own(), wayAt, r);
         if (crash && t > 4) r.throttle = 1, r.pitch = 1, r.roll = r.yaw = 0, r.mode = 0;
       }
       uint64_t a = nowUs();
@@ -121,6 +153,7 @@ int main(int argc, char** argv) {
              q.arm[2], q.arm[3]);
       return 0;
     }
+    if (track >= 0) printf("track=%d next=%d timed=%d\n", s.boardTrack(), s.lap().next, s.lap().start >= 0);
     auto& k = s.stats;
     printf(
         "controller=%s flew=%s alt=%.1f rtt=%.1fms jitter=%.1fms loss_down=%.1f%% loss_up=%.1f%% input_margin=%.1fms "

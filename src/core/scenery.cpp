@@ -673,6 +673,7 @@ const std::map<std::string, PropFn>& catalogue() {
         {"pebble", [](Build& b) { b.lump({0, 0, 0.02}, {.16, .13, .1}, {150, 144, 134}, 8, 0.2, false); }},
     };
     addBuildings(m);
+    addLandmarks(m);
     return m;
   }();
   return all;
@@ -684,7 +685,9 @@ void addProp(World& w, const PropDef& d) {
   Build b(w, d);
   const uint32_t s0 = (uint32_t)w.solids.size();
   it->second(b);
-  static const std::map<std::string, char> grow{{"oak", 'o'}, {"autumn", 'o'}, {"birch", 'b'}, {"birch_gold", 'b'}, {"pine", 'p'}, {"palm", 'm'}, {"bush", 'u'}, {"bush_autumn", 'u'}, {"grass", 'g'}, {"grass_dry", 'g'}};
+  static const std::map<std::string, char> grow{{"oak", 'o'},   {"autumn", 'o'},   {"birch", 'b'}, {"birch_gold", 'b'},
+                                                {"pine", 'p'},  {"palm", 'm'},     {"bush", 'u'},  {"bush_autumn", 'u'},
+                                                {"grass", 'g'}, {"grass_dry", 'g'}};
   auto g = grow.find(d.type);
   if (g == grow.end() || w.solids.size() == s0) return;
   Plant p{g->second, d.pos, {1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}, {}, s0, (uint32_t)w.solids.size(), d.seed};

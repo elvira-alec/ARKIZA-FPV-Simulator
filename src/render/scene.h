@@ -60,9 +60,11 @@ struct SceneHooks {  // the enhanced renderer takes over the world when it is se
 };
 extern SceneHooks gHooks;
 void beginScene(const Camera&, int w, int h, const World&);
-void drawWorld(int nextGate);
 void drawWorld(const Gate*);  // marks this opening, or none
 void drawCheckpoint(const Gate&, float strength, float grow = 0);
+// White dots that lead to the start portals, visible through everything. From afar they stay as large as they are on the
+// screen, close by they grow like any other thing. pixel: size of one pixel at a distance of one metre.
+void drawBeacons(const std::vector<V3>&, double pixel);
 void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, double reach, double gate, double scale);
 struct TrailPoint {
   V3 p;

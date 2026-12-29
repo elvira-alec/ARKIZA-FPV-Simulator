@@ -140,8 +140,11 @@ int main(int argc, char** argv) {
       if (!rd(0, &f, sizeof f)) break;  // skip stale frames when rendering falls behind
     uint64_t t0 = us();
     f.map[sizeof f.map - 1] = 0;
-    if (map != f.map) {
-      map = f.map;
+    std::string id = f.map;  // map#track
+    size_t track = 0;
+    if (size_t c = id.find('#'); c != std::string::npos) track = (size_t)std::max(0, std::atoi(id.c_str() + c + 1)), id.resize(c);
+    if (map != id) {
+      map = id;
       world = World::load(data + "/maps/" + map + ".json");
     }
     f.count = clampv(f.count, 0, kWorkerQuads);
@@ -155,7 +158,10 @@ int main(int argc, char** argv) {
     rlEnableFramebuffer(fb);
     Camera cam = fpvCamera(pos, q, P(q0.preset));
     beginScene(cam, W, H, world);
-    drawWorld(f.osd.gates ? f.osd.gate : -1);
+    const Gate* gate = nullptr;
+    if (f.osd.gates && track < world.tracks.size())
+      if (auto& g = world.tracks[track].gates; f.osd.gate >= 0 && f.osd.gate < (int)g.size()) gate = &g[f.osd.gate];
+    drawWorld(gate);
     for (int i = 1; i < f.count; i++) {
       auto& s = f.quads[i];
       DrawQuad d;

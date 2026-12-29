@@ -58,7 +58,8 @@ class NetSession {
   bool joined() const { return session_ != 0; }
   bool mayChangeMap() const { return admin || lobby.owner == id_; }
   int colour() const { return colour_; }
-  std::vector<Score> scores() const;  // best lap first
+  std::vector<Score> scores() const;         // best lap first, all on the track below
+  int boardTrack() const { return track_; }  // index in world.tracks: the one we flew last
   void sendControl(const json&);
   void update(const RcInput&, bool reset);  // call every frame, or faster
   const Craft& own() const { return craft_; }
@@ -145,6 +146,7 @@ class NetSession {
   std::map<int, Meta> meta_;
   int colour_ = 0;
   uint32_t best_ = 0;
+  int track_ = 0;
   int laps_ = 0;
   std::string ownBuild_;
   struct Snap {
