@@ -257,13 +257,13 @@
    "mass_g": 4.2,
    "ct0": 0.205,
    "cp0": 0.118,
-   "j0": 0.876,
+   "j0": 0.867,
    "shaft_mm": 5,
    "source": "https://www.ligpower.com/product/f60prov-fpv-motor.html",
    "estimate": [
     "mass_g",
     "cp0 (from table current and KV)",
-    "j0 (0.95 x pitch/diameter, from UIUC DA4052 5x3.75x3 and GWS 5x4.3)"
+    "j0 (0.13 + 0.80 x pitch/diameter, line through the four UIUC DA4052 5-inch props)"
    ]
   },
   {
@@ -275,12 +275,12 @@
    "mass_g": 4.2,
    "ct0": 0.184,
    "cp0": 0.098,
-   "j0": 0.857,
+   "j0": 0.852,
    "shaft_mm": 5,
    "source": "https://www.getfpv.com/gemfan-hurricane-51466-v2-3-blade-propeller-mck-edition-set-of-4.html ; thrust: https://www.ligpower.com/product/f60prov-fpv-motor.html",
    "estimate": [
     "cp0 (from table current and KV)",
-    "j0 (0.95 x pitch/diameter, from UIUC DA4052 5x3.75x3 and GWS 5x4.3)"
+    "j0 (0.13 + 0.80 x pitch/diameter, line through the four UIUC DA4052 5-inch props)"
    ]
   },
   {
@@ -292,13 +292,13 @@
    "mass_g": 3.75,
    "ct0": 0.172,
    "cp0": 0.098,
-   "j0": 0.817,
+   "j0": 0.818,
    "shaft_mm": 5,
    "source": "https://www.racedayquads.com/products/hq-v1s-5x4-3x3-5-prop-choose-your-color",
    "estimate": [
     "ct0",
     "cp0",
-    "j0 (0.95 x pitch/diameter, from UIUC DA4052 5x3.75x3 and GWS 5x4.3)"
+    "j0 (0.13 + 0.80 x pitch/diameter, line through the four UIUC DA4052 5-inch props)"
    ]
   },
   {
@@ -310,14 +310,14 @@
    "mass_g": 3.7,
    "ct0": 0.15,
    "cp0": 0.085,
-   "j0": 0.969,
+   "j0": 0.946,
    "shaft_mm": 5,
    "source": "https://www.getfpv.com/gemfan-5152-2-blade-propeller-blue-pc-set-of-4.html",
    "estimate": [
     "ct0",
     "cp0",
     "pitch_in (sources conflict: 5.2 or 4.2)",
-    "j0 (0.95 x pitch/diameter, from UIUC DA4052 5x3.75x3 and GWS 5x4.3)"
+    "j0 (0.13 + 0.80 x pitch/diameter, line through the four UIUC DA4052 5-inch props)"
    ]
   },
   {
@@ -329,12 +329,12 @@
    "mass_g": 1.18,
    "ct0": 0.192,
    "cp0": 0.19,
-   "j0": 0.505,
+   "j0": 0.555,
    "shaft_mm": 1.5,
    "source": "https://www.getfpv.com/gemfan-hurricane-3016-durable-3-blade-propeller-1-5mm-shaft-set-of-4.html ; thrust: https://www.ligpower.com/product/f1404-kv3800-fpv-motor.html",
    "estimate": [
     "cp0 (from table current and KV)",
-    "j0 (0.95 x pitch/diameter, from UIUC DA4052 5x3.75x3 and GWS 5x4.3)"
+    "j0 (0.13 + 0.80 x pitch/diameter, line through the four UIUC DA4052 5-inch props)"
    ]
   },
   {
@@ -346,13 +346,13 @@
    "mass_g": 0.24,
    "ct0": 0.28,
    "cp0": 0.16,
-   "j0": 0.845,
+   "j0": 0.841,
    "shaft_mm": 1.0,
    "source": "https://betafpv.com/products/gemfan-1614-3-blade-propellers-1-0mm-shaft ; thrust points: https://rcdrone.top/products/0802-brushless-motors-2026",
    "estimate": [
     "ct0 (from two thrust/RPM points, prop not named)",
     "cp0",
-    "j0 (0.95 x pitch/diameter, from UIUC DA4052 5x3.75x3 and GWS 5x4.3)"
+    "j0 (0.13 + 0.80 x pitch/diameter, line through the four UIUC DA4052 5-inch props)"
    ]
   },
   {
@@ -364,14 +364,14 @@
    "mass_g": 0.25,
    "ct0": 0.2,
    "cp0": 0.105,
-   "j0": 0.603,
+   "j0": 0.638,
    "shaft_mm": 1.0,
    "source": "https://www.rotorama.com/product/hqprop-ultralight-40mm",
    "estimate": [
     "ct0",
     "cp0",
     "shaft_mm",
-    "j0 (0.95 x pitch/diameter, from UIUC DA4052 5x3.75x3 and GWS 5x4.3)"
+    "j0 (0.13 + 0.80 x pitch/diameter, line through the four UIUC DA4052 5-inch props)"
    ]
   },
   {
@@ -383,13 +383,13 @@
    "mass_g": 0.25,
    "ct0": 0.165,
    "cp0": 0.085,
-   "j0": 0.603,
+   "j0": 0.638,
    "shaft_mm": 1.0,
    "source": "https://www.getfpv.com/propellers/micro-quad-propellers/gemfan-1610-40mm-2-blade-propeller-clear-gray-1mm-shaft.html",
    "estimate": [
     "ct0",
     "cp0",
-    "j0 (0.95 x pitch/diameter, from UIUC DA4052 5x3.75x3 and GWS 5x4.3)"
+    "j0 (0.13 + 0.80 x pitch/diameter, line through the four UIUC DA4052 5-inch props)"
    ]
   }
  ],
