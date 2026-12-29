@@ -262,7 +262,7 @@ void NetSession::reconcile(const StatePacket& p) {
       Craft c;
       c.seed = craft_.seed;
       c.fc.rates = craft_.fc.rates;
-      c.fc.sawDisarm = true;
+      c.fc.sawDisarm = c.fc.airmode = true;  // may be in the air already
       craft_ = c;
       craft_.s.acc = {0, 0, kG};
     }
