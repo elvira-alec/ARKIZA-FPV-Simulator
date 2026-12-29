@@ -2,6 +2,10 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.16
+- Online: the clock settles faster after a pause of the game, without a jump of the picture.
+- A drone whose input does not reach the server in a usable form is now always switched off after a second.
+
 ## 1.0.15
 - Online: fixed the collapse to about 1 fps with a ping of thousands. After a short pause of the game, for example while joining, its clock could run ahead of the server further and further, and every picture had to calculate many seconds of flight again.
 - The ping no longer counts the time your PC needs for a picture.
