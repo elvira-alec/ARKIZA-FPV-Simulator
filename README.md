@@ -57,7 +57,7 @@ fpvsim-linux-x86_64/fpvsim
 
 ### First flight
 
-1. Plug in your controller and choose "FLY". Without a controller, first turn on Settings, Controls, "Keyboard flying".
+1. Plug in your controller and choose "FLY". Without a controller, first change "Fly with".
 2. Arm with your arm switch or button, then raise the throttle. The landing screen shows which one it is.
 3. The mode switch, or M on the keyboard, changes the flight mode. Angle mode levels itself and is the easiest start.
 4. Press R for a new quad.
@@ -65,7 +65,7 @@ fpvsim-linux-x86_64/fpvsim
 ## Controls
 
 A controller is found as soon as you plug it in. Every function can be changed under "Controls", to keys, sticks, switches or buttons.
-The flying keys below work only while "Keyboard flying" is on and no controller is plugged in.
+The flying keys below work only while "Fly with" is set to "keyboard only" and no controller is plugged in.
 
 | Function | Keyboard | Gamepad |
 |---|---|---|
@@ -81,7 +81,7 @@ The flying keys below work only while "Keyboard flying" is on and no controller 
 | Full screen | F11 | |
 | Camera tilt | Page Up/Down, or Up/Down arrows while a controller flies | |
 
-- **WASD and mouse:** Settings, Controls, "Keyboard flying". WASD tilts like the right stick, moving the mouse left and right turns, SPACE is the throttle and E arms. Letting go of SPACE cuts the throttle. "Letting go of throttle" can also be set to sink slowly, which is easier.
+- **WASD and mouse:** change "Fly with" on the first screen or under Settings, Controls. WASD tilts like the right stick, moving the mouse left and right turns, SPACE is the throttle and E arms. Letting go of SPACE cuts the throttle. "Letting go of throttle" can also be set to sink slowly, which is easier.
 - **Your own keys:** Settings, Controls. Choose a line, press Enter, then the new key or mouse button. Each controller and each keyboard style keeps its own set.
 - **Camera tilt** is saved for each quad.
 - **Reset** can be put on a switch or button. "Arm again after reset" (Settings, Flight and damage) puts you back in the air at once.

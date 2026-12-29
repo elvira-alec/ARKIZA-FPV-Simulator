@@ -382,7 +382,7 @@ struct App {
     if (raw != padSeen) {
       if (frameNo > 30) {
         if (ignored)
-          banner("CONTROLLER FOUND", "The keyboard flies: Settings, Controls", true);
+          banner("CONTROLLER FOUND", "Change \"Fly with\" to use it", true);
         else if (!raw.empty())
           banner("CONTROLLER FOUND", raw.substr(0, 40), true);
         else {
@@ -393,6 +393,21 @@ struct App {
       padSeen = raw;
     }
     loadBinds();
+  }
+  // The three ways to fly. A controller that is plugged in goes first until the pilot chooses otherwise.
+  std::string flyWith() const {
+    static const char* const k[3] = {"controller", "WASD and mouse", "keyboard only"};
+    return k[pad.present ? 0 : st.keys];
+  }
+  void switchControl(int d) {
+    st.keys = ((pad.present ? 0 : st.keys) + d + 3) % 3;
+    if (!st.keys)
+      st.ignorePad.clear();
+    else if (pad.present)
+      st.ignorePad = pad.name;
+    msg.clear();
+    findPad();
+    st.save();
   }
   void drawBanner(double dt) {
     if (bannerT <= 0) return;
@@ -733,7 +748,7 @@ struct App {
   }
 
   // ---- landing screen: the chosen quad flies over the chosen map, the menu lies on top ----
-  static constexpr const char* kNoPad = "Plug in a controller first. Without one: Settings, Controls, Keyboard flying.";
+  static constexpr const char* kNoPad = "Plug in a controller first, or change \"Fly with\" on the first screen.";
   std::string landMap, landWant;
   double landT = 0, landAsk = 0, nagT = 0;  // landT: seconds since the start, the first four are the intro
   static constexpr double kIntro = 3.4;
@@ -870,7 +885,7 @@ struct App {
                                                                        : fpv::describe(binds.ch[fpv::kArm], false, pad.present));
     fpv::drawText(x + s * 1.8f, y, s, top, ok ? fpv::Color3{240, 246, 248} : c);
     fpv::drawText(x + s * 1.8f, y + s * 1.7f, s * 0.8f, ok ? arm : "Plug one in, it is found by itself.", {190, 212, 222});
-    if (!ok) fpv::drawText(x + s * 1.8f, y + s * 2.9f, s * 0.8f, "Keyboard: Settings, Controls.", {190, 212, 222});
+    if (!ok) fpv::drawText(x + s * 1.8f, y + s * 2.9f, s * 0.8f, "No controller? Change \"Fly with\".", {190, 212, 222});
     if (!pad.present) return;
     const float a = s * 4.4f, sx = x + s * 1.8f + std::max(fpv::textWidth(top, s), fpv::textWidth(arm, s * 0.8f)) + s * 2;
     const float v[2][2] = {{rc.yaw, rc.throttle * 2 - 1}, {rc.roll, rc.pitch}};
@@ -914,7 +929,7 @@ struct App {
                                                          {"race", "Alpine Valley"},
                                                          {"site", "Construction Site"},
                                                          {"town", "Old Town"}};
-    float y = s * 12.6f, d = s * 2.75f;
+    float y = s * 12.6f, d = s * 2.5f;
     int i = 0, r;
     if (item(i++, y, "FLY", "", false, true) == 2) {
       if (!canSteer()) {
@@ -926,6 +941,7 @@ struct App {
     y += s * 4.4f;
     if ((r = item(i++, y, "Map", maps.count(st.map) ? maps.at(st.map) : st.map, true)))
       st.map = cycle(maps, st.map, r), msg.clear();
+    if ((r = item(i++, y += d, "Fly with", flyWith(), true))) switchControl(r);
     if (item(i++, y += d, "Quad", cfg().name, false) == 2) return go(Screen::Quad);
     if (!kWeb && item(i++, y += d, "Online", st.host, false) == 2) return go(Screen::Server);
     if (item(i++, y += d, "Settings", "", false) == 2) return go(Screen::Settings);
@@ -1474,16 +1490,7 @@ struct App {
       y += d;
     }
     int i = fpv::kChannels;
-    static const char* kKeyFly[3] = {"off", "WASD and mouse", "arrow keys and WASD"};
-    if (int kr = row(i++, y, "Keyboard flying", kKeyFly[st.keys], true)) {
-      st.keys = (st.keys + kr + 3) % 3;
-      if (!st.keys)
-        st.ignorePad.clear();
-      else if (pad.present)
-        st.ignorePad = pad.name;
-      findPad();
-      st.save();
-    }
+    if (int k = row(i++, y, "Fly with", flyWith(), true)) switchControl(k);
     if (int r = row(i++, y += d, "Mouse speed", TextFormat("%d%%", st.mouseSpeed), true, st.keys == 1))
       st.mouseSpeed = fpv::clampv(st.mouseSpeed + r * 10, 10, 500), st.save();
     if (row(i++, y += d, "Letting go of throttle", st.mouseSink ? "sinks slowly" : "cuts the throttle", true, st.keys == 1))
@@ -1520,13 +1527,11 @@ struct App {
     nav(i);
     footer(bindCh >= 0 || wizard >= 0 ? "Esc cancels"
            : sel < fpv::kChannels     ? "Enter or click: new key or mouse button.   Delete: remove it."
-           : sel == fpv::kChannels && st.keys && !st.ignorePad.empty()
-               ? "The keyboard flies, not your controller. Off brings it back."
-           : sel == fpv::kChannels && pad.present  ? "Your controller flies. Turn this on to fly with the keyboard instead."
-           : sel == fpv::kChannels && st.keys == 1 ? "WASD tilts, the mouse turns, SPACE is the throttle, E arms."
-           : sel == fpv::kChannels && st.keys      ? "Arrow keys tilt, W and S throttle, A and D turn, SPACE arms."
-           : sel == fpv::kChannels                 ? "For flying without a controller."
-                                                   : "EdgeTX radios: choose USB Joystick on the radio.");
+           : sel != fpv::kChannels    ? "EdgeTX radios: choose USB Joystick on the radio."
+           : pad.present              ? "Your controller flies. Left and right switch to the keyboard."
+           : st.keys == 1             ? "WASD tilts, the mouse turns, SPACE is the throttle, E arms."
+           : st.keys                  ? "Arrow keys tilt, W and S throttle, A and D turn, SPACE arms."
+                                      : "Plug in a controller, or press left and right to choose the keyboard.");
   }
   static std::string pct(int v) { return std::to_string(v) + "%"; }
   static std::string onoff(bool v) { return v ? "on" : "off"; }
@@ -1569,7 +1574,7 @@ struct App {
     if (row(2, y += d, "Camera and OSD", "field of view, tilt, display", false) == 2) return go(Screen::View);
     if (row(3, y += d, "Sound", pct(st.volMaster), false) == 2) return go(Screen::Sound);
     if (row(4, y += d, "Flight and damage", "damage, battery, wind (offline)", false) == 2) return go(Screen::Flight);
-    if (row(5, y += d, "Controls", "bindings and calibration", false) == 2) return go(Screen::Controls);
+    if (row(5, y += d, "Controls", "keyboard, mouse or controller, all keys", false) == 2) return go(Screen::Controls);
     if (row(6, y += d, "Rates", st.prof(), false) == 2) return go(Screen::Rates);
     if (row(7, y += d, "Reset these settings", "keeps controls, rates and server", false) == 2) {
       Settings n;

@@ -2,6 +2,9 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.3
+- "Fly with" on the first screen switches between controller, WASD and mouse, and keyboard only
+
 ## 1.0.2
 - New landing screen: a short intro, then your quad flies over the chosen map behind the menu
 - A controller is found by itself as soon as it is plugged in; unplugging it pauses the flight

@@ -7,7 +7,7 @@ Windows may warn about an unknown publisher, because the program is not signed:
 choose "More info", then "Run anyway".
 
 FLY         Plug in your controller and choose "FLY". No server is needed.
-            Without a controller: Settings, Controls, "Keyboard flying".
+            Without a controller: change "Fly with" on the same screen.
 CONTROLLER  Plug it in by USB at any time, it is found by itself. On a RadioMaster
             Pocket choose "USB Joystick" when the radio asks.
 SLOW?       Settings, Graphics: choose a lower preset.
