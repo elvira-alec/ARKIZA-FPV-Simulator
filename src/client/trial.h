@@ -47,8 +47,11 @@ struct FlownPath {
 // Nobody has to choose between racing and freestyle: the start gate begins the laps, and flying
 // somewhere else ends them.
 struct LeaveWatch {
-  double away = 0, since = 0;
-  void reset() { away = since = 0; }
+  static constexpr double kGrace = 5;  // seconds to come back once the track counts as left
+  double away = 0, since = 0, left = 0;
+  bool slow = false;  // still near the line, but not getting anywhere
+  void reset() { away = since = left = 0; }
+  int count() const { return left > 0 ? std::max(1, (int)std::ceil(kGrace - left)) : 0; }  // 5, 4, 3, 2, 1 or 0
   static double toLine(V3 p, const std::vector<V3>& l) {
     double best = 1e18;
     for (size_t i = 0; i + 1 < l.size(); i++) {
@@ -58,14 +61,16 @@ struct LeaveWatch {
     return best;
   }
   // line: way to the next checkpoint, room: how far beside it still counts as racing, usual: seconds this
-  // part takes normally (0 = not known). True once the pilot has clearly left the track.
+  // part takes normally (0 = not known). True once the pilot has clearly left the track and has not come back in time.
   bool step(V3 p, const std::vector<V3>& line, double room, double usual, double dt) {
     since += dt;
     if (line.size() < 2) return false;
     double d = toLine(p, line), length = 0;
     for (size_t i = 1; i < line.size(); i++) length += len(line[i] - line[i - 1]);
-    away = d > room ? away + dt * (d > 2.5 * room ? 2 : 1) : std::max(0.0, away - 2 * dt);
-    return away > 4 || since > std::max({20.0, 3 * usual, length / 2.0});
+    away = d > room ? std::min(away + dt * (d > 2.5 * room ? 2 : 1), 4.2) : std::max(0.0, away - 2 * dt);
+    slow = away <= 4;
+    left = away > 4 || since > std::max({20.0, 3 * usual, length / 2.0}) ? left + dt : 0;
+    return left > kGrace;
   }
 };
 struct Trial {

@@ -9,6 +9,7 @@
 #include "look.h"
 #include "effects.h"
 #include "trial.h"
+#include "video_link.h"
 #include "route.h"
 #include "update.h"
 #include "session.h"
@@ -341,7 +342,9 @@ struct App {
   int calStep = 0;
   fpv::Effects fx;
   RenderTexture2D rt{};
+  fpv::VideoLink video;
   fpv::LeaveWatch leaving;
+  int leaveCount = 0;
   fpv::RestWatch rest;
   double slowT = -3, brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0;
   bool wasArmed = false, wasOk = true;
@@ -513,10 +516,16 @@ struct App {
     fpv::hdSet(h, st.enhanced());
   }
   void autoGfx(double dt) {  // too slow for this computer: one level down
-    if (!st.enhanced() || !st.gfxAuto || demo) return;
+    if (demo || (st.enhanced() && !st.gfxAuto) || (!st.enhanced() && st.relief <= 50)) return;
     slowT = fps < 40 ? slowT + std::min(dt, 0.5) : std::min(slowT, 0.0);
     if (slowT <= 4) return;
-    slowT = -4;  // let the change settle
+    slowT = -4;            // let the change settle
+    if (!st.enhanced()) {  // already the lowest level: draw fewer pixels
+      st.relief = st.relief > 80 ? 80 : st.relief > 65 ? 65 : 50;
+      st.save();
+      say("Picture drawn at " + std::to_string(st.resolution()) + "% resolution for smooth flying.", true);
+      return;
+    }
     st.level(st.lower(fps < 15));
     applyVideo();
     st.save();
@@ -2570,9 +2579,11 @@ struct App {
               [&](int r) { st.pointer = (st.pointer + r + 8) % 8; }, ""},
              {"Video static",
               st.noise == 1   ? "off"
-              : st.noise == 2 ? "analogue look, always"
+              : st.noise == 2 ? "analogue, always"
                               : "only when damaged",
-              [&](int r) { st.noise = (st.noise + r + 3) % 3; }, "Off keeps the picture clean even after a crash."},
+              [&](int r) { st.noise = (st.noise + r + 3) % 3; },
+              "Always: snow, tearing and lost colours far from the start, behind walls and hills, like a real analogue link. "
+              "Off keeps the picture clean even after a crash."},
              {"Show stick inputs", onoff(st.sticks), [&](int) { st.sticks = !st.sticks; },
               "Draws both sticks in flight, for a controller and for keyboard and mouse."},
              {"OSD details", "...", [&](int) { go(Screen::Osd); }, "Size, colour, units, and what is shown."},
@@ -3307,9 +3318,16 @@ struct App {
       cam.fovY = 60;
     }
     int rw = W, rh = H;
-    if (st.scale != 100) {
-      rw = std::max(160, W * st.scale / 100);
-      rh = std::max(90, H * st.scale / 100);
+    {
+      fpv::OsdData d{};
+      fpv::osdDamage(d, *s);
+      video.step(*w, pos, q, outside && s->fate != 2 ? 1 : st.noise, d.hullLoss, d.fate, net ? net->stats.lq() : 100,
+                 paused ? 0 : dt);
+    }
+    const bool air = video.on() && photo.empty(), viaTex = air || st.resolution() != 100;
+    if (viaTex) {
+      rw = std::max(160, W * st.resolution() / 100);
+      rh = std::max(90, H * st.resolution() / 100);
       if (rt.texture.width != rw || rt.texture.height != rh) {
         if (rt.id) UnloadRenderTexture(rt);
         rt = LoadRenderTexture(rw, rh);
@@ -3403,7 +3421,6 @@ struct App {
       lastVel = s->vel;
     }
     fpv::endScene();
-    if (st.scale != 100) rlDisableFramebuffer();
     fpv::OsdData o{};
     o.volts = (float)s->vbat;
     o.cells = p->cells;
@@ -3462,8 +3479,25 @@ struct App {
       o.rtt = -1;
       o.lq = 100;
     }
+    const auto osd = [&](int w, int h) {
+      const double as = st.shape == 1 ? 4.0 / 3 : st.shape == 2 ? 16.0 / 9 : double(w) / h;
+      const int vw = std::min(w, (int)std::lround(h * as)), vh = std::min(h, (int)std::lround(w / as));
+      o.area = st.osdArea / 100.f;
+      rlPushMatrix();
+      rlTranslatef((w - vw) / 2.f, (h - vh) / 2.f, 0);
+      if (!paused && photo.empty()) fpv::drawOsd(o, vw, vh);
+      rlPopMatrix();
+    };
+    if (air) {  // the flight controller writes into the camera picture, so the text suffers with it
+      fpv::beginOverlay(rw, rh);
+      osd(rw, rh);
+      fpv::endOverlay();
+    }
+    if (viaTex) rlDisableFramebuffer();
     fpv::beginOverlay(W, H);
-    if (st.scale != 100) {  // stretch the smaller picture over the window
+    if (air)
+      fpv::drawVideo(rt.texture.id, W, H, video.snow, video.look, video.roll, wallT);
+    else if (viaTex) {  // stretch the smaller picture over the window
       rlSetTexture(rt.texture.id);
       rlBegin(RL_QUADS);
       rlColor4ub(255, 255, 255, 255);
@@ -3478,11 +3512,7 @@ struct App {
     {
       const double as = st.shape == 1 ? 4.0 / 3 : st.shape == 2 ? 16.0 / 9 : double(W) / H;
       const int vw = std::min(W, (int)std::lround(H * as)), vh = std::min(H, (int)std::lround(W / as));
-      o.area = st.osdArea / 100.f;
-      rlPushMatrix();
-      rlTranslatef((W - vw) / 2.f, (H - vh) / 2.f, 0);
-      if (!paused && photo.empty()) fpv::drawOsd(o, vw, vh);
-      rlPopMatrix();
+      if (!air) osd(W, H);
       if (net && !paused) drawTags(cam, rem);
       if (!paused && !demo) drawPortalName(cam);
       if (net && !paused && photo.empty()) drawBoard();
@@ -3506,6 +3536,15 @@ struct App {
       std::string h = std::string((xbox() ? "Menu button or Esc: menu   " : "Esc: menu   ")) +
                       fpv::describe(binds.ch[fpv::kReset], false, pad.present, xbox()) + ": reset";
       fpv::drawText((W - fpv::textWidth(h, u())) / 2, H * 0.22f, u(), h, {220, 226, 230});
+    }
+    if (const int c = trial.racing() && !paused && !s->crashed ? leaving.count() : 0) {
+      const std::string t =
+          (leaving.slow ? "FLY ON, THE LAP ENDS IN " : "BACK TO THE TRACK, THE LAP ENDS IN ") + std::to_string(c);
+      fpv::drawText((W - fpv::textWidth(t, u() * 1.3f)) / 2, H * 0.26f, u() * 1.3f, t, {255, 224, 120});
+      if (c != leaveCount) fpv::gSynth.play(fpv::Sfx::Gate);
+      leaveCount = c;
+    } else {
+      leaveCount = 0;
     }
     if (!paused && !demo && !s->crashed && fpv::canFly(*s, *p)) {
       const int c = pilot.count();
@@ -3624,7 +3663,8 @@ int main(int argc, char** argv) {
   a.st.load(configPath());
   if (gfx >= 0) a.st.level(std::min(gfx, 5)), a.st.gfxAuto = false;
   if (uncapped) a.st.vsync = false, a.st.fpsLimit = 0;
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE | (a.st.msaa ? FLAG_MSAA_4X_HINT : 0) | (a.st.vsync ? FLAG_VSYNC_HINT : 0));
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE | (a.st.msaa && a.st.relief == 100 ? FLAG_MSAA_4X_HINT : 0) |
+                 (a.st.vsync ? FLAG_VSYNC_HINT : 0));
   InitWindow(ww, wh, "ARKIZA Flight Sim");
   if (!IsWindowReady()) {
     fprintf(stderr, "cannot open a window (OpenGL 3.3 is required)\n");

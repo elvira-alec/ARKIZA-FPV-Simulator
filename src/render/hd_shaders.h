@@ -169,7 +169,7 @@ void main(){t=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);gl_Position=vec4(t
 // ---- geometry ----
 inline const char* kStaticV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec3 aUv;layout(location=2) in vec3 aN;layout(location=3) in vec3 aT;layout(location=4) in vec4 aC;layout(location=5) in vec4 aM;
-out vec3 wp;out vec3 vn;out vec3 vt;out vec3 uv;out vec4 vc;out vec4 vm;uniform float depthPass;uniform mat4 lm;
+out vec3 wp;out vec3 vn;out vec3 vt;out vec3 uv;out vec4 vc;out vec4 vm;uniform float depthPass;uniform mat4 lm;invariant gl_Position;
 void main(){wp=aP;vn=aN;vt=aT;uv=aUv;vc=aC;vm=vec4(floor(aM.x*255.+.5),aM.yzw);
  if(depthPass>.5){gl_Position=lm*vec4(aP,1.);return;}
  vec3 p=aP;if(o3.z>.5)p.z=2.*sun.w-p.z;gl_Position=vp*vec4(p-eye.xyz,1.);}

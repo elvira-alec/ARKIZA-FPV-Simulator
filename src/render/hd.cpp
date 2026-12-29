@@ -113,7 +113,7 @@ struct State {
   HdOptions o;
   bool on = false, ready = false, tried = false, active = false;
   std::string why;
-  Prog mat, noise, stat, terr, plant, sDepth, pDepth, grass, sky, water, ao, rays, blur, down, resolve, final_;
+  Prog mat, noise, stat, terr, plant, sOnly, sDepth, pDepth, grass, sky, water, ao, rays, blur, down, resolve, final_;
   GLuint ubo = 0, empty = 0, instBuf = 0, raw = 0;
   Tex noiseT, height, splat, flow, col, dep, col2, dep2, ldr, refl, reflD, aoT[2], raysT[2], bloom[5];
   GLuint fCol = 0, fCopy = 0, fLdr = 0, fRefl = 0, fAny = 0;
@@ -121,8 +121,9 @@ struct State {
   int matSize = 0, smSize = 0;
   uint32_t uid = 0;
   int builtTrees = -1;
-  std::vector<Buf> chunks, ground;
-  Buf waterB, grassB;
+  std::vector<Buf> chunks, peaks, ground, waterB;
+  Buf grassB;
+  GLuint seen = 0;  // asks whether any water is to be seen
   GLuint grassPts = 0;
   int grassN = 0, grassQ = -1;
   std::map<int, Buf> plants;  // kind, variant, lod
@@ -376,7 +377,8 @@ void buildGround(const World& w) {
   drop(S.splat);
   S.splat = tex(N, N, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, px.data(), true, false);
   drop(S.flow);
-  S.waterB.free();
+  for (auto& b : S.waterB) b.free();
+  S.waterB.clear();
   if (w.waterZ < -1e8) return;
   const int M = 256;  // flow map: along the shore, stirred by slow eddies
   std::vector<uint8_t> fl(size_t(M) * M * 4);
@@ -395,7 +397,7 @@ void buildGround(const World& w) {
   S.flow = tex(M, M, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, fl.data(), true, false);
   // The lowest point decides whether there is any water to see at all.
   if (*std::min_element(t.h.begin(), t.h.end()) > w.waterZ) return;
-  std::vector<Vtx> q;
+  std::map<std::pair<int, int>, std::vector<Vtx>> tiles;
   const bool sea = w.ground(-t.half, -t.half) < w.waterZ;
   const double E = sea ? 1500 : t.half, fine = 2.5;
   for (double y = -E; y < E;) {
@@ -409,6 +411,7 @@ void buildGround(const World& w) {
         for (int b = 0; b < 3; b++)
           for (int a = 0; a < 3; a++) low = std::min(low, w.ground(x + a * sx / 2, y + b * sy / 2));
       if (low < w.waterZ + .2) {
+        auto& q = tiles[{(int)std::floor(x / 60), (int)std::floor(y / 60)}];
         auto V = [&](double a, double b) {
           q.push_back(vertex({x + a * sx, y + b * sy, w.waterZ}, {0, 0, 1}, {1, 0, 0}, 0, 0, 0, {}, 0));
         };
@@ -418,11 +421,13 @@ void buildGround(const World& w) {
     }
     y += std::max(sy, .5);
   }
-  S.waterB = upload(q);
+  for (auto& [k, q] : tiles) S.waterB.push_back(upload(q));
 }
 void buildThings(const World& w) {
-  for (auto& b : S.chunks) b.free();
-  S.chunks.clear();
+  for (auto* l : {&S.chunks, &S.peaks}) {
+    for (auto& b : *l) b.free();
+    l->clear();
+  }
   S.trees.clear();
   const bool grow = S.o.trees > 0 && S.o.masks;
   S.builtTrees = grow ? 1 : 0;
@@ -451,6 +456,7 @@ void buildThings(const World& w) {
   for (size_t si = 0; si < w.solids.size(); si++) {
     if (skip[si]) continue;
     auto& s = w.solids[si];
+    const bool open = !closed(w, s);
     V3 mid = (s.lo + s.hi) * .5;
     auto cell = [&](double q) { return clampv(int((q + E) / (2 * E) * C), 0, C - 1); };
     auto& o = v[size_t(cell(mid.y)) * C + cell(mid.x)];
@@ -510,12 +516,17 @@ void buildThings(const World& w) {
         V3 A = w.verts[F.v0 + k], B = w.verts[F.v0 + (k + 1) % F.nv], e = B - A;
         double h = len(e) > 1e-6 ? len(cross(e, c - A)) / len(e) : 0;
         if (F.nv == 3 || round) h = 999;
-        V(c, h), V(A, round ? 999 : 0), V(B, round ? 999 : 0);
+        const bool turned = dot(cross(A - c, B - c), F.n) < 0;
+        const double rim = round ? 999 : 0;
+        for (int side = 0; side < (open ? 2 : 1); side++)
+          if (turned == !side)
+            V(c, h), V(B, rim), V(A, rim);
+          else
+            V(c, h), V(A, rim), V(B, rim);
       }
     }
   }
   if (w.theme.peaks > 0) {  // distant mountains from ridged noise
-    auto& o = v[0];
     const int N = 160, R = 9;
     auto P = [&](int i, int r) {
       double a = i * 2 * kPi / N, d = 860 + r * 62, x = std::cos(a) * 4, y = std::sin(a) * 4, n = 0, k = .5, q = 1;
@@ -540,8 +551,7 @@ void buildThings(const World& w) {
                              2));
         }
       }
-    S.chunks.push_back(upload(m));
-    (void)o;
+    S.peaks.push_back(upload(m));
   }
   for (auto& x : v) S.chunks.push_back(upload(x));
 }
@@ -666,7 +676,10 @@ void sizes(int w, int h) {
   for (auto& t : S.aoT)
     t = tex(S.o.ao > 3 ? w : a, S.o.ao > 3 ? h : b, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr, true, false);
   for (auto& t : S.raysT) t = hdr(a, b);
-  for (int i = 0; i < 5; i++) S.bloom[i] = hdr(std::max(1, w >> (i + 1)), std::max(1, h >> (i + 1)));
+  for (int i = 0; i < 5; i++)
+    S.bloom[i] =
+        tex(std::max(1, w >> (i + 1)), std::max(1, h >> (i + 1)), GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT, nullptr, true,
+            false);  // half the memory traffic of four channels
   target(S.fCol, S.col.id, w, h, S.dep.id);
   if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
     throw std::runtime_error("this graphics driver has no 16-bit colour targets");
@@ -725,6 +738,10 @@ void drawPlants(Prog& pr, const Mat4& cull, bool persp, bool mirror, int lodBias
   }
   for (auto& [key, v] : list) {
     if (v.empty()) continue;
+    if (persp) {
+      auto d = [](const Inst& i) { return std::hypot(i.p[0] - S.eye.x, i.p[1] - S.eye.y); };
+      std::sort(v.begin(), v.end(), [&](const Inst& a, const Inst& b) { return d(a) < d(b); });
+    }
     auto it = S.plants.find(key);
     if (it == S.plants.end())
       it = S.plants.emplace(key, upload(hd::plant(char(key / 100), key / 10 % 10, key % 10, std::min(S.o.trees, 2)))).first;
@@ -740,14 +757,24 @@ void drawPlants(Prog& pr, const Mat4& cull, bool persp, bool mirror, int lodBias
   }
   (void)pr;
 }
+double away(V3 lo, V3 hi) {
+  const V3 d{std::max({lo.x - S.eye.x, S.eye.x - hi.x, 0.0}), std::max({lo.y - S.eye.y, S.eye.y - hi.y, 0.0}), 0};
+  return dot(d, d);
+}
+// The nearest come first, so that what they hide is never painted.
 void drawBufs(const std::vector<Buf>& v, const Mat4& cull, bool persp, bool mirror) {
+  static std::vector<std::pair<double, const Buf*>> show;
+  show.clear();
   for (auto& b : v) {
     if (!b.n) continue;
     V3 lo = b.lo, hi = b.hi;
     if (mirror) lo.z = 2 * S.fr.sun[3] - b.hi.z, hi.z = 2 * S.fr.sun[3] - b.lo.z;
-    if (!inside(cull, lo, hi, persp)) continue;
-    glBindVertexArray(b.vao);
-    glDrawArrays(GL_TRIANGLES, 0, b.n);
+    if (inside(cull, lo, hi, persp)) show.push_back({away(lo, hi), &b});
+  }
+  std::sort(show.begin(), show.end());
+  for (auto& [d, b] : show) {
+    glBindVertexArray(b->vao);
+    glDrawArrays(GL_TRIANGLES, 0, b->n);
   }
 }
 void shadows(V3 fwd) {
@@ -779,6 +806,7 @@ void shadows(V3 fwd) {
     glPolygonOffset(1.5f, 3);
     S.sDepth.use(), S.sDepth.f("depthPass", 1), S.sDepth.m("lm", m);
     drawBufs(S.chunks, m, false, false);
+    drawBufs(S.peaks, m, false, false);
     drawBufs(S.ground, m, false, false);
     S.pDepth.use(), S.pDepth.f("depthPass", 1), S.pDepth.m("lm", m);
     drawPlants(S.pDepth, m, false, false, c, 1e9);
@@ -798,8 +826,17 @@ void opaque(bool mirror) {
   glDisable(GL_CULL_FACE);
   glClearColor(0, 0, 0, 0);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  glEnable(GL_CULL_FACE), glCullFace(mirror ? GL_FRONT : GL_BACK);
+  if (!mirror) {  // first only how far away everything is, which costs next to nothing, then every pixel is painted once
+    glColorMask(false, false, false, false);
+    S.sOnly.use(), S.sOnly.f("depthPass", 0);
+    drawBufs(S.chunks, S.full, true, false);
+    glColorMask(true, true, true, true);
+  }
   S.stat.use(), S.stat.f("depthPass", 0);
   drawBufs(S.chunks, S.full, true, mirror);
+  glDisable(GL_CULL_FACE);
+  drawBufs(S.peaks, S.full, true, mirror);
   S.plant.use(), S.plant.f("depthPass", 0);
   drawPlants(S.plant, S.full, true, mirror, mirror ? 1 : 0, mirror ? 180 : 1e9);
   S.terr.use(), S.terr.f("depthPass", 0);
@@ -859,7 +896,8 @@ const char* hdStart() {
     S.mat = link(F, kMaterials), S.noise = link(F, kNoise);
     S.stat = link(VC + kStaticV, C + kSurfaceF), S.terr = link(VC + kStaticV, C + "#define TERRAIN\n" + kSurfaceF);
     S.plant = link(VC + kPlantV, C + kSurfaceF), S.grass = link(VC + kGrassV, C + kSurfaceF);
-    S.sDepth = link(VC + kStaticV, C + kDepthF), S.pDepth = link(VC + kPlantV, C + kDepthF);
+    S.sOnly = link(VC + kStaticV, C + "void main(){}"), S.sDepth = link(VC + kStaticV, C + kDepthF),
+    S.pDepth = link(VC + kPlantV, C + kDepthF);
     S.sky = link(F, C + kSkyF), S.water = link(VC + kWaterV, C + kWaterF), S.ao = link(F, C + kAoF), S.rays = link(F, C + kRaysF);
     S.blur = link(F, C + kBlurF), S.down = link(F, C + kDownF), S.resolve = link(VC + kGlareV, C + kResolveF),
     S.final_ = link(F, C + kFinalF);
@@ -997,8 +1035,25 @@ static void draw() {
   shadows(V3{fwd.x / fl, fwd.y / fl, 0});
   shadowMap();
   bindShared();
-  const bool wet = S.waterB.n && S.eye.z > S.world->waterZ + .02;
-  const bool mirror = wet && S.o.reflections && S.o.water >= 0;
+  bool wet = false;  // water in the direction of the view
+  for (auto& b : S.waterB) wet = wet || inside(S.full, b.lo - V3{0, 0, .2}, b.hi + V3{0, 0, .2}, true);
+  const bool mirror = wet && S.eye.z > S.world->waterZ + .02 && S.o.reflections;
+  sendFrame();
+  glBindFramebuffer(GL_FRAMEBUFFER, S.fCol);
+  glViewport(0, 0, w, h);
+  opaque(false);
+  if (wet) {  // and hidden by nothing: the graphics card finds out and leaves out the mirror picture and the copy otherwise
+    if (!S.seen) glGenQueries(1, &S.seen);
+    glBeginQuery(GL_SAMPLES_PASSED, S.seen);
+    glColorMask(false, false, false, false), glDepthMask(false);
+    glEnable(GL_POLYGON_OFFSET_FILL), glPolygonOffset(-4, -64);
+    S.sDepth.use(), S.sDepth.f("depthPass", 0);
+    drawBufs(S.waterB, S.full, true, false);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glColorMask(true, true, true, true), glDepthMask(true);
+    glEndQuery(GL_SAMPLES_PASSED);
+    glBeginConditionalRender(S.seen, GL_QUERY_WAIT);
+  }
   if (mirror) {
     float keep[4], k1[4], r[4];
     std::memcpy(keep, S.fr.o3, 16), std::memcpy(k1, S.fr.o1, 16), std::memcpy(r, S.fr.res, 16);
@@ -1010,11 +1065,9 @@ static void draw() {
     opaque(true);
     std::memcpy(S.fr.o3, keep, 16), std::memcpy(S.fr.o1, k1, 16), std::memcpy(S.fr.res, r, 16);
   }
-  sendFrame();
-  glBindFramebuffer(GL_FRAMEBUFFER, S.fCol);
-  glViewport(0, 0, w, h);
-  opaque(false);
-  if (S.waterB.n) {
+  if (wet) {
+    sendFrame();
+    glViewport(0, 0, w, h);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, S.fCol);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, S.fCopy);
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
@@ -1023,8 +1076,8 @@ static void draw() {
     S.water.tex("uCol", 0, S.col2.id), S.water.tex("uDep", 1, S.dep2.id), S.water.tex("uRef", 2, S.refl.id),
         S.water.tex("uFlow", 3, S.flow.id);
     S.water.f("hasRef", mirror);
-    glBindVertexArray(S.waterB.vao);
-    glDrawArrays(GL_TRIANGLES, 0, S.waterB.n);
+    drawBufs(S.waterB, S.full, true, false);
+    glEndConditionalRender();
   }
   glDisable(GL_DEPTH_TEST);
   glDepthMask(false);

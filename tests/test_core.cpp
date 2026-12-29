@@ -373,8 +373,19 @@ int main(int argc, char** argv) {
     };
     CHECK(after({30, 8, 2}, 15, 0, 15) < 0, "racing beside the line goes on");
     double far_ = after({30, 60, 2}, 15, 0, 15), mid = after({30, 20, 2}, 15, 0, 15);
-    CHECK(far_ > 1.5 && far_ < 2.5, "far away ends the laps after 2 s");
-    CHECK(mid > 3.5 && mid < 4.5, "a bit away ends them after 4 s");
+    CHECK(far_ > 6.5 && far_ < 7.5, "far away ends the laps after 2 s and 5 s to come back");
+    CHECK(mid > 8.5 && mid < 9.5, "a bit away ends them after 4 s and 5 s to come back");
+    {
+      LeaveWatch w;
+      bool stop = false;
+      int most = 0;
+      for (int i = 0; i < 650; i++) stop |= w.step({30, 60, 2}, line, 15, 0, .01), most = std::max(most, w.count());
+      CHECK(!stop && most == 5 && w.count() == 1, "the countdown runs from 5 to 1: %d %d", most, w.count());
+      for (int i = 0; i < 100; i++) stop |= w.step({30, 2, 2}, line, 15, 0, .01);
+      CHECK(!stop && !w.count(), "back in time: the lap goes on");
+      for (int i = 0; i < 550; i++) stop |= w.step({30, 60, 2}, line, 15, 0, .01);
+      CHECK(!stop, "and the next time there are 5 s again");
+    }
     CHECK(after({30, 1, 2}, 15, 0, 60) > 19, "hanging around ends them after a while");
     CHECK(after({30, 1, 2}, 15, 20, 50) < 0, "a slow long part is no reason to stop");
     LeaveWatch w;

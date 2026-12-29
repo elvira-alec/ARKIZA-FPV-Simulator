@@ -2,6 +2,12 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.18
+- All graphics levels run much faster and look the same: what is hidden is no longer painted, and water costs nothing while you do not see it.
+- When even Low is too slow, the picture is drawn at a lower resolution by itself, so that very old computers can fly too.
+- New analogue picture breakup: snow with streaks, tearing lines, lost colours, echoes and a rolling picture. With "Video static" on "analogue, always" it depends on distance, walls, hills and the antenna.
+- Leaving a track shows a countdown: you have 5 seconds to come back before the lap ends.
+
 ## 1.0.17
 - Fixed: online the drone sometimes twitched at the start and did not take off, most often on fast PCs. Reset is not missed any more either.
 - Fixed: checkpoints, lap times and arrows did not work after the server had been restarted, until the game was restarted too.

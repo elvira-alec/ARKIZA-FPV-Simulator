@@ -1,3 +1,4 @@
+#include <map>
 #include <chrono>
 #include "scene.h"
 #include "rlgl.h"
@@ -128,6 +129,12 @@ struct Mesh {
       o.push_back(x);
     }
   }
+  void tri(V3 a, V3 b, V3 c, Color3 ka, Color3 kb, Color3 kc) {
+    tri(a, b, c, ka);
+    Vtx* q = &part[mat == kPlain ? 0 : mat / 4].back() - 1;
+    q[0].c[0] = kb.r, q[0].c[1] = kb.g, q[0].c[2] = kb.b;
+    q[1].c[0] = kc.r, q[1].c[1] = kc.g, q[1].c[2] = kc.b;
+  }
   bool empty() const { return part[0].empty() && part[1].empty() && part[2].empty(); }
   void bind() {
     rlEnableVertexBuffer(vbo);
@@ -210,7 +217,7 @@ static struct {
   unsigned shader = 0, tex[3] = {};
   int mvp, eye, fog, params, sun, drawn = 0;
   Layer ground, props, detail, shadow, water;
-  Mesh back;
+  Mesh back, sky;
 } gW;
 static void loadShader() {
   bool es = rlGetVersion() == RL_OPENGL_ES_20 || rlGetVersion() == RL_OPENGL_ES_30;
@@ -247,7 +254,7 @@ static void loadShader() {
     rlTextureParameters(gW.tex[i], RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_REPEAT);
     rlTextureParameters(gW.tex[i], RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(gW.tex[i], RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR);
-    if (!es) rlTextureParameters(gW.tex[i], RL_TEXTURE_FILTER_ANISOTROPIC, 8);
+    if (!es) rlTextureParameters(gW.tex[i], RL_TEXTURE_FILTER_ANISOTROPIC, 4);
   }
 }
 static std::vector<V3> clipHalf(const std::vector<V3>& p, double a, double b, double c) {  // keep a x + b y <= c
@@ -294,14 +301,14 @@ static void emit(Mesh& m, const World& w, std::vector<V3> r, Color3 c, double li
 }
 // Sun shadow of one solid, cut along the terrain triangles so it lies exactly on the ground. Shadow
 // pieces are opaque, so overlapping shadows do not get darker.
-static void castShadow(const World& w, const Solid& s, Mesh& m) {
+static std::vector<V3> shadowOutline(const World& w, const Solid& s) {
   V3 mid = (s.lo + s.hi) * 0.5;
   double gz = w.ground(mid.x, mid.y);
   for (int i = 0; i < 3; i++) {
     double k = std::max(0.0, mid.z - gz) / gSun.z;
     gz = w.ground(mid.x - gSun.x * k, mid.y - gSun.y * k);
   }
-  if (gz < w.waterZ || s.hi.z - gz < 0.15) return;
+  if (gz < w.waterZ || s.hi.z - gz < 0.15) return {};
   std::vector<V3> p;
   for (int f = 0; f < s.nf; f++) {
     auto& F = w.faces[s.f0 + f];
@@ -323,9 +330,54 @@ static void castShadow(const World& w, const Solid& s, Mesh& m) {
     while (k >= l && cr(h[k - 2], h[k - 1], p[i - 1]) <= 1e-9) k--;
     h[k++] = p[i - 1];
   }
-  if (k < 4) return;
+  if (k < 4) return {};
   h.resize(k - 1);
+  return h;
+}
+// The outlines of all shadows by place, so that a piece inside a bigger shadow is painted only once.
+struct Shadows {
+  struct One {
+    std::vector<V3> h;
+    double area = 0;
+  };
+  std::vector<One> all;
+  std::map<std::pair<int, int>, std::vector<int>> at;
+  static int cell(double v) { return (int)std::floor(v / 8); }
+  void add(std::vector<V3> h) {
+    One o;
+    V3 lo = h.empty() ? V3{} : h[0], hi = lo;
+    for (size_t i = 0; i < h.size(); i++) {
+      const V3 &a = h[i], &b = h[(i + 1) % h.size()];
+      o.area += (a.x * b.y - a.y * b.x) / 2;
+      lo = {std::min(lo.x, a.x), std::min(lo.y, a.y), 0}, hi = {std::max(hi.x, a.x), std::max(hi.y, a.y), 0};
+    }
+    o.h = std::move(h);
+    if (!o.h.empty())
+      for (int x = cell(lo.x); x <= cell(hi.x); x++)
+        for (int y = cell(lo.y); y <= cell(hi.y); y++) at[{x, y}].push_back((int)all.size());
+    all.push_back(std::move(o));
+  }
+  bool covered(const std::vector<V3>& piece, int own) const {
+    auto it = at.find({cell(piece[0].x), cell(piece[0].y)});
+    if (it == at.end()) return false;
+    for (int i : it->second) {
+      const One& o = all[i];
+      if (i == own || o.area < all[own].area || (o.area == all[own].area && i > own)) continue;
+      bool in = true;
+      for (size_t k = 0; in && k < o.h.size(); k++) {
+        const V3 A = o.h[k], e = o.h[(k + 1) % o.h.size()] - A;
+        for (auto& v : piece) in = in && e.x * (v.y - A.y) - e.y * (v.x - A.x) >= 0;
+      }
+      if (in) return true;
+    }
+    return false;
+  }
+};
+static void castShadow(const World& w, const Shadows& all, int own, Mesh& m) {
+  const auto& h = all.all[own].h;
+  if (h.empty()) return;
   drape(w, h, [&](const std::vector<V3>& r, V3 n, Color3 c) {
+    if (all.covered(r, own)) return;
     m.surface(groundMat(c, n), {0, 0, 1});
     emit(m, w, r, lit(c, n, true), 0.012);
     for (auto& P : w.paths)  // where the shadow crosses a track it takes the colour of the track
@@ -350,6 +402,45 @@ static void castShadow(const World& w, const Solid& s, Mesh& m) {
         emit(m, w, cut, lit(P.col, n, true), 0.016);
       }
   });
+}
+static void buildSky(const Theme& t) {
+  const double R = 1550;
+  Mesh& m = gW.sky;
+  m.free();
+  m.surface(kPlain, {});
+  auto mixc = [](Color3 a, Color3 b, double k) {
+    return Color3{u8(a.r + (b.r - a.r) * k), u8(a.g + (b.g - a.g) * k), u8(a.b + (b.b - a.b) * k)};
+  };
+  const double el[8] = {-1.57, -0.02, 0.10, 0.20, 0.32, 0.52, 0.75, 1.57};
+  const Color3 mid = mixc(t.skyLow, t.skyTop, 0.5),
+               c[8] = {t.fog, t.fog, t.skyLow, mixc(t.skyLow, mid, 0.5), mid, mixc(mid, t.skyTop, 0.6), t.skyTop, t.skyTop};
+  for (int b = 0; b < 7; b++)
+    for (int i = 0; i < 32; i++) {
+      auto V = [&](int a, int k) {
+        const double az = a * kPi / 16, e = el[k];
+        return V3{std::cos(az) * std::cos(e), std::sin(az) * std::cos(e), std::sin(e)};
+      };
+      auto K = [&](V3 p, int k) {  // brighter and warmer towards the sun
+        double s = std::max(0.0, dot(p, t.sun));
+        s *= s, s *= s * (el[k] < -1 ? 0.0 : 1.0);
+        auto up = [&](int v, double d) { return u8(std::min(255.0, v + d * s)); };
+        return Color3{up(c[k].r, 58), up(c[k].g, 42), up(c[k].b, 18)};
+      };
+      const V3 p[4] = {V(i, b), V(i + 1, b), V(i + 1, b + 1), V(i, b + 1)};
+      const Color3 k[4] = {K(p[0], b), K(p[1], b), K(p[2], b + 1), K(p[3], b + 1)};
+      m.tri(p[0] * R, p[1] * R, p[2] * R, k[0], k[1], k[2]);
+      m.tri(p[0] * R, p[2] * R, p[3] * R, k[0], k[2], k[3]);
+    }
+  const V3 u = norm(cross(t.sun, {0, 0, 1})), v = cross(t.sun, u);
+  for (int ring = 0; ring < 2; ring++) {
+    const double r = (ring ? 1.7 : 3.4) / 49, D = R * (ring ? .97 : .98);
+    for (int i = 0; i < 10; i++) {
+      double a = i * kPi / 5, b = (i + 1) * kPi / 5;
+      m.tri(t.sun * D, (t.sun + u * (r * std::cos(a)) + v * (r * std::sin(a))) * D,
+            (t.sun + u * (r * std::cos(b)) + v * (r * std::sin(b))) * D, {255, 246, 214}, ring ? 255 : 89);
+    }
+  }
+  m.upload();
 }
 static void buildWorld(const World& w) {
   gW.uid = w.uid;
@@ -384,9 +475,15 @@ static void buildWorld(const World& w) {
         emit(m, w, r, lit(c, n), 0.008);
       });
     }
+  Shadows shadows;
+  for (auto& s : w.solids) {
+    const V3 e = s.hi - s.lo;
+    shadows.add(s.hard && std::max({e.x, e.y, e.z}) > 0.35 ? shadowOutline(w, s) : std::vector<V3>{});
+  }
   for (auto& s : w.solids) {
     V3 mid = (s.lo + s.hi) * 0.5;
     Mesh& M = (s.hard ? gW.props : gW.detail).at(mid.x, mid.y);
+    const bool open = !closed(w, s);
     for (int f = 0; f < s.nf; f++) {
       auto& F = w.faces[s.f0 + f];
       Color3 c = lit(F.c, F.n);
@@ -417,11 +514,13 @@ static void buildWorld(const World& w) {
       }
       for (int k = 1; k + 1 < F.nv && k < 255; k++) {
         double q[3] = {dark[0], dark[k], dark[k + 1]};
-        M.tri(w.verts[F.v0], w.verts[F.v0 + k], w.verts[F.v0 + k + 1], c, 255, q);
+        V3 A = w.verts[F.v0], B = w.verts[F.v0 + k], C = w.verts[F.v0 + k + 1];
+        if (dot(cross(B - A, C - A), F.n) < 0) std::swap(B, C), std::swap(q[1], q[2]);
+        M.tri(A, B, C, c, 255, q);
+        if (open) std::swap(q[1], q[2]), M.tri(A, C, B, c, 255, q);
       }
     }
-    V3 e = s.hi - s.lo;
-    if (s.hard && std::max(e.x, std::max(e.y, e.z)) > 0.35) castShadow(w, s, gW.shadow.at(mid.x, mid.y));
+    castShadow(w, shadows, int(&s - w.solids.data()), gW.shadow.at(mid.x, mid.y));
   }
   if (w.waterZ > -1e8) {
     double cell = t.cell * 2;
@@ -511,6 +610,7 @@ static void buildWorld(const World& w) {
   }
   for (Layer* l : {&gW.ground, &gW.props, &gW.detail, &gW.shadow, &gW.water}) l->upload();
   gW.back.upload();
+  buildSky(w.theme);
 }
 WorldStats worldStats() {
   return {gW.ground.triangles(), gW.props.triangles() + gW.detail.triangles(), gW.shadow.triangles(), gW.drawn};
@@ -569,14 +669,16 @@ void beginScene(const Camera& c, int w, int h, const World& world) {
   rlSetTexture(rlGetTextureIdDefault());
   lookFrom(c, w, h);
 }
-static void setMaterial(double fogDist, double fogMax, double bias, double drift = 0) {
+static void setMaterial(double fogDist, double fogMax, double bias, double drift = 0, bool sky = false) {
   rlEnableShader(gW.shader);
   Matrix M{};
   float* d = gMvp;
   M.m0 = d[0], M.m1 = d[1], M.m2 = d[2], M.m3 = d[3], M.m4 = d[4], M.m5 = d[5], M.m6 = d[6], M.m7 = d[7];
   M.m8 = d[8], M.m9 = d[9], M.m10 = d[10], M.m11 = d[11], M.m12 = d[12], M.m13 = d[13], M.m14 = d[14], M.m15 = d[15];
   rlSetUniformMatrix(gW.mvp, M);
-  float e[3] = {(float)gEye.x, (float)gEye.y, (float)gEye.z}, p[4] = {(float)fogDist, (float)fogMax, (float)bias, (float)drift};
+  float e[3] = {(float)gEye.x, (float)gEye.y, (float)gEye.z};
+  if (sky) e[0] = e[1] = e[2] = 0;  // always around the viewer
+  float p[4] = {(float)fogDist, (float)fogMax, (float)bias, (float)drift};
   auto& F = gCur->theme.fog;
   float f[4] = {F.r / 255.f, F.g / 255.f, F.b / 255.f, gOpt.textures ? 1.15f : 0.f};
   rlSetUniform(gW.eye, e, RL_SHADER_UNIFORM_VEC3, 1);
@@ -610,6 +712,11 @@ static void drawLayer(Layer& l, double range = 1e9) {
     show.push_back(i);
     gW.drawn += l.m[i].count / 3;
   }
+  auto away = [&](size_t i) {  // near ones first: what they hide is never painted
+    return std::hypot(std::max({l.lo[i].x - gEye.x, gEye.x - l.hi[i].x, 0.0}),
+                      std::max({l.lo[i].y - gEye.y, gEye.y - l.hi[i].y, 0.0}));
+  };
+  std::sort(show.begin(), show.end(), [&](size_t a, size_t b) { return away(a) < away(b); });
   rlActiveTextureSlot(0);
   for (int t = 0; t < 3; t++) {
     rlEnableTexture(gW.tex[t]);
@@ -617,44 +724,6 @@ static void drawLayer(Layer& l, double range = 1e9) {
   }
 }
 static double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-static void drawSky(const Theme& t) {
-  auto mixc = [](Color3 a, Color3 b, double k) {
-    return Color3{u8(a.r + (b.r - a.r) * k), u8(a.g + (b.g - a.g) * k), u8(a.b + (b.b - a.b) * k)};
-  };
-  const double el[8] = {-1.57, -0.02, 0.10, 0.20, 0.32, 0.52, 0.75, 1.57};
-  const Color3 mid = mixc(t.skyLow, t.skyTop, 0.5),
-               c[8] = {t.fog, t.fog, t.skyLow, mixc(t.skyLow, mid, 0.5), mid, mixc(mid, t.skyTop, 0.6), t.skyTop, t.skyTop};
-  auto P = [&](double a, double e) { return gEye + V3{std::cos(a) * std::cos(e), std::sin(a) * std::cos(e), std::sin(e)} * 50; };
-  for (int b = 0; b < 7; b++)
-    for (int i = 0; i < 32; i++) {
-      double a0 = i * kPi / 16, a1 = (i + 1) * kPi / 16;
-      rlCheckRenderBatchLimit(6);
-      rlBegin(RL_TRIANGLES);
-      auto V = [&](double a, int k) {  // brighter and warmer towards the sun
-        const V3 p = P(a, el[k]);
-        double s = std::max(0.0, dot(p - gEye, t.sun) / 50);
-        s *= s, s *= s * (el[k] < -1 ? 0.0 : 1.0);
-        auto up = [&](int v, double d) { return u8(std::min(255.0, v + d * s)); };
-        col({up(c[k].r, 58), up(c[k].g, 42), up(c[k].b, 18)}), vtx(p);
-      };
-      V(a0, b), V(a1, b), V(a1, b + 1), V(a0, b), V(a1, b + 1), V(a0, b + 1);
-      rlEnd();
-    }
-  V3 u = norm(cross(t.sun, {0, 0, 1})), v = cross(t.sun, u);
-  for (int ring = 0; ring < 2; ring++) {
-    double r = ring ? 1.7 : 3.4;
-    rlCheckRenderBatchLimit(36);
-    rlBegin(RL_TRIANGLES);
-    col({255, 246, 214}, ring ? 1.0f : 0.35f);
-    for (int i = 0; i < 10; i++) {
-      double a = i * kPi / 5, b = (i + 1) * kPi / 5;
-      vtx(gEye + t.sun * 49);
-      vtx(gEye + t.sun * 49 + u * (r * std::cos(a)) + v * (r * std::sin(a)));
-      vtx(gEye + t.sun * 49 + u * (r * std::cos(b)) + v * (r * std::sin(b)));
-    }
-    rlEnd();
-  }
-}
 void drawWorld(const Gate* gate) {
   const World& w = *gCur;
   if (gHooked) {
@@ -662,26 +731,25 @@ void drawWorld(const Gate* gate) {
     if (gate) drawCheckpoint(*gate, 1);
     return;
   }
-  rlDisableDepthMask();
-  rlDisableDepthTest();
-  drawSky(w.theme);
   rlDrawRenderBatchActive();
-  rlEnableDepthTest();
-  rlEnableDepthMask();
   double fd = w.theme.fogDist;
   gW.drawn = 0;
+  setMaterial(fd, 0.92, 0);
+  rlEnableBackfaceCulling();
+  drawLayer(gW.props, gOpt.range < 1 ? 700 * gOpt.range : 1e9);
+  if (gOpt.detail) drawLayer(gW.detail, 55 * gOpt.range);
+  rlDisableBackfaceCulling();
+  setMaterial(fd, 0.92, 2.5e-6);
+  if (gOpt.shadows) drawLayer(gW.shadow, 330 * gOpt.range);  // with the paths, on top of the ground, so before it
+  setMaterial(fd, 0.92, 0);
+  drawLayer(gW.ground);
   setMaterial(2500, 0.6, 0);
-  rlActiveTextureSlot(0);
   for (int t = 0; t < 3; t++) {
     rlEnableTexture(gW.tex[t]);
     gW.back.draw(t);
   }
-  setMaterial(fd, 0.92, 0);
-  drawLayer(gW.props, gOpt.range < 1 ? 700 * gOpt.range : 1e9);
-  if (gOpt.detail) drawLayer(gW.detail, 55 * gOpt.range);
-  drawLayer(gW.ground);
-  setMaterial(fd, 0.92, 2.5e-6);
-  if (gOpt.shadows) drawLayer(gW.shadow, 330 * gOpt.range);
+  setMaterial(1, 0, 0, 0, true);  // the sky last, only where nothing else is
+  gW.sky.draw(0);
   setMaterial(fd, 0.95, 0, w.waterZ > -1e8 ? std::fmod(seconds() * 0.012, 5.0) : 0);  // ripples drift slowly
   drawLayer(gW.water);
   rlDisableTexture();
@@ -1309,22 +1377,89 @@ static void drawSticks(const OsdData& o, int w, int h) {
     disc2(x1, y1, 0, g * .42f, mark);
   }
 }
-void drawOsd(const OsdData& o, int w, int h) {
-  // Broken video: a damaged quad drops lines, a drowned one ends in snow.
-  float lvl = o.noise == 1 ? 0 : o.fate == 2 ? 1 : o.fate == 3 ? 0.9f : clampv((o.hullLoss - 0.3f) * 0.7f, 0.f, 0.6f);
-  if (o.noise == 2) lvl = std::max(lvl, 0.14f + 0.3f * clampv(1 - o.lq / 100, 0.f, 1.f));  // analogue video is never quite clean
-  if (o.noise == 2 && o.fate != 2)
-    for (int y = 0; y < h; y += std::max(3, h / 180)) drawRect(0, (float)y, (float)w, 1, {0, 0, 0}, 0.10f);
-  if (lvl > 0) {
-    uint32_t t = (uint32_t)(o.flightMs / 45 + o.noiseT * 22);
-    if (lvl >= 0.9f) drawRect(0, 0, (float)w, (float)h, {52, 54, 58}, 0.93f);
-    int n = int(260 * lvl * lvl);
-    for (int i = 0; i < n; i++) {
-      float k = (float)hash01(i, t, 5), len = (float)hash01(i, t, 6);
-      drawRect((float)hash01(i, t, 7) * w * 1.1f - w * 0.1f, std::floor(k * 180) * h / 180.f,
-               len * len * w * (lvl > .8f ? .12f : .5f), h / 180.f, i & 1 ? Color3{230, 232, 236} : Color3{20, 22, 26}, 0.75f);
-    }
+// The picture as an analogue receiver shows it. Every line carries its own timing, brightness and colour,
+// so each effect works on whole lines: jitter and tearing move them, weak colour bursts turn them grey, and
+// the clicks of an FM receiver below its threshold leave short bright or dark dashes with a tail.
+void drawVideo(unsigned tex, int w, int h, float snow, float look, float roll, double time) {
+  static struct {
+    unsigned id = 0;
+    int locs[32], k = -1, r = -1;
+  } V;
+  if (!V.id) {
+    const bool es = rlGetVersion() == RL_OPENGL_ES_20 || rlGetVersion() == RL_OPENGL_ES_30;
+    std::string v = es ? "#version 100\nprecision highp float;\n#define IN attribute\n#define OUT varying\n"
+                       : "#version 330\n#define IN in\n#define OUT out\n";
+    std::string f = es ? "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump "
+                         "float;\n#endif\n#define IN varying\n#define COL gl_FragColor\n#define texture texture2D\n"
+                       : "#version 330\n#define IN in\nout vec4 COL;\n";
+    v += "IN vec3 vertexPosition;IN vec2 vertexTexCoord;uniform mat4 mvp;OUT vec2 t;"
+         "void main(){t=vertexTexCoord;gl_Position=mvp*vec4(vertexPosition,1.0);}";
+    f += R"(IN vec2 t;uniform sampler2D texture0;uniform vec4 k;uniform vec4 r; // k: snow, look, field, roll; r: size
+float h(vec2 p){vec3 q=fract(vec3(p.xyx)*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float vn(float x,float s){float i=floor(x),f=x-i;f=f*f*(3.0-2.0*f);return mix(h(vec2(i,s)),h(vec2(i+1.0,s)),f);}
+float clicks(float x,float n,float line,float fr,float p){ // FM clicks: a hard edge and a ringing tail
+  x=x*n+h(vec2(line,fr+3.0))*17.0;float c=floor(x),d=x-c-h(vec2(c+line*3.0,fr+11.0))*0.6;
+  float g=h(vec2(c*7.0+line,fr+23.0));if(g>p||d<0.0)return 0.0;
+  return (g<p*0.55?1.0:-0.8)*exp(-d*(7.0+10.0*h(vec2(line,c))))*(0.75+0.25*cos(d*55.0));}
+vec3 pic(float x,float y){return texture(texture0,vec2(clamp(x,0.0,1.0),1.0-y)).rgb;}
+float luma(vec3 c){return dot(c,vec3(0.299,0.587,0.114));}
+void main(){
+ float s=k.x,fr=k.z,y=fract(t.y+k.w),line=floor(t.y*288.0),pl=floor(y*288.0);
+ float jit=(h(vec2(line,fr))-0.5)*(0.0009+0.035*s*s*s);
+ float torn=smoothstep(1.0-0.62*s*s,1.02,vn(y*6.0+fr*0.61,2.0))*step(0.12,s);
+ float x=t.x+jit+torn*(vn(line*0.11,fr+7.0)-0.35)*0.34*(0.3+s)+exp(-y*20.0)*s*0.09*(vn(fr*0.13,3.0)-0.3);
+ float px=1.0/430.0;
+ vec3 a=pic(x,y),b=pic(x-px,y),c=pic(x+px,y),g=pic(x-0.021,y);
+ float l=luma(a)*0.5+luma(b)*0.25+luma(c)*0.25;
+ l+=(l-luma(pic(x-px*2.6,y)))*0.28;                               // the edges ring a little
+ l+=(luma(g)-l)*0.16*smoothstep(0.08,0.4,s)*(0.4+0.6*vn(fr*0.21,5.0)); // echo from a wall
+ float cx=x-px*2.0;
+ vec3 m=(pic(cx-px*4.5,y)+pic(cx-px*1.5,y)+pic(cx+px*1.5,y)+pic(cx+px*4.5,y))*0.25; // colour is far less sharp
+ float ml=luma(m);vec2 uv=vec2(m.b-ml,m.r-ml)*0.92;
+ float seg=floor(x*46.0+h(vec2(pl,fr))*3.0);
+ uv+=(vec2(h(vec2(seg+pl*5.0,fr+31.0)),h(vec2(seg+pl*5.0,fr+47.0)))-0.5)*(0.02+0.55*s);
+ float turn=(vn(pl*0.09+fr*0.7,13.0)-0.5)*3.6*s*s;uv=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*uv;
+ uv*=1.0-smoothstep(0.42,0.72,s+(vn(pl*0.05+fr*0.31,17.0)-0.5)*0.5);   // colour killer, in bands
+ float grain=h(vec2(floor(t.x*420.0+h(vec2(line,fr+5.0))*9.0),line+fr*1.7))+h(vec2(floor(t.x*210.0),line*1.3+fr*2.3))-1.0;
+ l=0.035+l*0.94+grain*(0.022+0.42*s*s);
+ float p=smoothstep(0.07,1.0,s);
+ l+=clicks(t.x,16.0,line,fr,p*0.8)+0.8*clicks(t.x,41.0,line,fr+101.0,p*p*0.75);
+ float dead=smoothstep(0.72,1.0,s);l=mix(l,0.40+grain*0.55,dead);uv*=1.0-dead;
+ float off=step(1.0,x)+step(x,0.0);l=mix(l,0.02+0.1*abs(grain),min(off,1.0)*(1.0-dead));uv*=1.0-min(off,1.0);
+ if(k.w>0.004&&k.w<0.996)l*=smoothstep(0.0,0.004,abs(y-0.965)-0.03);     // the gap between two pictures
+ l*=1.0-0.13*smoothstep(560.0,1000.0,r.y)*(0.5+0.5*cos(6.2831853*t.y*288.0));
+ vec3 o=vec3(l+uv.y,l-0.194*uv.x-0.509*uv.y,l+uv.x);
+ COL=vec4(mix(pic(t.x,t.y),clamp(o,0.0,1.0),k.y),1.0);
+})";
+    V.id = rlLoadShaderCode(v.c_str(), f.c_str());
+    for (int& l : V.locs) l = -1;
+    V.locs[RL_SHADER_LOC_VERTEX_POSITION] = rlGetLocationAttrib(V.id, "vertexPosition");
+    V.locs[RL_SHADER_LOC_VERTEX_TEXCOORD01] = rlGetLocationAttrib(V.id, "vertexTexCoord");
+    V.locs[RL_SHADER_LOC_MATRIX_MVP] = rlGetLocationUniform(V.id, "mvp");
+    V.locs[RL_SHADER_LOC_MAP_DIFFUSE] = rlGetLocationUniform(V.id, "texture0");
+    V.k = rlGetLocationUniform(V.id, "k"), V.r = rlGetLocationUniform(V.id, "r");
   }
+  rlDrawRenderBatchActive();
+  rlDisableBackfaceCulling();
+  rlSetShader(V.id, V.locs);
+  rlEnableShader(V.id);
+  const float k[4] = {snow, look, (float)std::floor(std::fmod(time * 50, 997.0)), roll}, r[4] = {(float)w, (float)h, 0, 0};
+  rlSetUniform(V.k, k, RL_SHADER_UNIFORM_VEC4, 1);
+  rlSetUniform(V.r, r, RL_SHADER_UNIFORM_VEC4, 1);
+  rlSetTexture(tex);
+  rlBegin(RL_QUADS);
+  rlColor4ub(255, 255, 255, 255);
+  rlTexCoord2f(0, 0), rlVertex2f(0, 0);
+  rlTexCoord2f(0, 1), rlVertex2f(0, (float)h);
+  rlTexCoord2f(1, 1), rlVertex2f((float)w, (float)h);
+  rlTexCoord2f(1, 0), rlVertex2f((float)w, 0);
+  rlEnd();
+  rlDrawRenderBatchActive();
+  rlSetShader(rlGetShaderIdDefault(), rlGetShaderLocsDefault());
+  rlSetTexture(rlGetTextureIdDefault());
+  rlEnableBackfaceCulling();
+}
+void drawOsd(const OsdData& o, int w, int h) {
   if (o.showSticks) drawSticks(o, w, h);  // also with everything else switched off
   if (o.hide & kHideAll) return;
   static const Color3 tones[4] = {{245, 245, 245}, {120, 255, 140}, {255, 200, 80}, {130, 230, 255}};

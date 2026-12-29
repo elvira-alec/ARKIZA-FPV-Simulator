@@ -42,12 +42,14 @@ struct Look : LookValues {
   int gfx = kMedium;
   bool gfxAuto = true;   // go down by itself while the pilot has not chosen
   bool classic = false;  // the pilot's own choice started from the low level, without the enhanced renderer
+  int relief = 100;      // percent of the resolution that a slow computer keeps on the low level
   LookValues mine;       // the pilot's own choice, kept while a level is chosen
   bool enhanced() const { return gfx != kLow && !(gfx == kOwnLook && classic); }
+  int resolution() const { return std::max(25, scale * relief / 100); }
   LookValues& values() { return *this; }
   void level(int l) {  // sets everything
     if (gfx == kOwnLook && l != kOwnLook) mine = values();
-    gfx = l;
+    gfx = l, relief = 100;
     values() = l == kOwnLook ? mine : lookPreset(l);
   }
   void next(int step) {
@@ -59,19 +61,19 @@ struct Look : LookValues {
   }
   void touch() {  // before a single setting changes
     if (gfx != kOwnLook) classic = gfx == kLow;
-    gfx = kOwnLook, gfxAuto = false;
+    gfx = kOwnLook, gfxAuto = false, relief = 100;
   }
   int lower(bool far_too_slow) const {  // the level to try when this one is too slow
     return far_too_slow ? kLow : gfx == kExtreme ? kUltra : gfx == kOwnLook ? kMedium : std::max(gfx - 1, (int)kLow);
   }
   template <class F>
   void prefs(F f) {
-    f("graphics", gfx), f("graphics_auto", gfxAuto), f("graphics_classic", classic);
+    f("graphics", gfx), f("graphics_auto", gfxAuto), f("graphics_classic", classic), f("graphics_relief", relief);
     each("", f), mine.each("own_", f);
   }
   // After reading a file. Up to 1.0.7 resolution, view distance and smoothing did not belong to the levels.
   void loaded(bool old) {
-    gfx = clampv(gfx, 0, 5);
+    gfx = clampv(gfx, 0, 5), relief = clampv(relief, 50, 100);
     if (old) {
       const LookValues d;
       const bool changed = msaa != d.msaa || scale != d.scale || range != d.range ||

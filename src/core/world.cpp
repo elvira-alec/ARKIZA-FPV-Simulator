@@ -5,6 +5,18 @@
 #include "../../third_party/json.hpp"
 namespace fpv {
 using nlohmann::json;
+bool closed(const World& w, const Solid& s) {
+  V3 hole;  // the sides of a closed body cancel out
+  double area = 0;
+  for (int f = 0; f < s.nf; f++) {
+    auto& F = w.faces[s.f0 + f];
+    V3 a;
+    for (int k = 2; k < F.nv; k++) a += cross(w.verts[F.v0 + k - 1] - w.verts[F.v0], w.verts[F.v0 + k] - w.verts[F.v0]);
+    if (dot(a, F.n) < 0) a = -a;
+    hole += a, area += len(a);
+  }
+  return len(hole) <= area * 1e-3;
+}
 double hash01(uint32_t a, uint32_t b, uint32_t c) {
   uint32_t h = a * 0x8da6b343u ^ b * 0xd8163841u ^ c * 0xcb1ab31fu;
   h ^= h >> 15;
