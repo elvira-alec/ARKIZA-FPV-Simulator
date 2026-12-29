@@ -261,6 +261,8 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   // Benches run the motor until it is hot. In flight it keeps more speed: 0.7 fits the logs of two 6S quads best. No log of
   // a 1S whoop was found, so that one stays as on the bench.
   const double flight = b.cells > 1 ? 0.7 : 1;
+  // Such logs also show 1.4 to 2.0 % more duty than DShot asks for, and little friction. All in docs/blackbox.md.
+  if (b.cells > 1) o.dutyExtra = 0.015, o.shaftShare = 0.3;
   o.rBench = m.rEff;
   o.rEff = m.rEff * flight;
   o.i0 = m.i0;

@@ -6,11 +6,10 @@ static double table(const double (*t)[2], int n, double x) {
     if (x <= t[i][0]) return t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (x - t[i - 1][0]) / (t[i][0] - t[i - 1][0]);
   return t[n - 1][1];
 }
-double escDuty(double u) {
+double escDuty(const QuadParams& p, double u) {
   // DShot sets the duty of the ESC directly. Test benches of motor makers show more power at low throttle, because their
   // signal and ESC settings differ. With such a curve a 5-inch hovered at 10 %, real ones need about 20 %.
-  // A running motor gets about 1.5 % more duty than DShot asks for: logs with RPM of three quads say 1.4 to 2.0 %.
-  return u <= 0 ? 0 : clampv(0.015 + u, 0.0, 1.0);
+  return u <= 0 ? 0 : clampv(p.dutyExtra + u, 0.0, 1.0);
 }
 double openCircuitCell(double soc, double vMax) {
   static const double t[][2] = {{-.05, .5},  {-.02, 2.7}, {0, 3.27},   {.05, 3.61}, {.1, 3.69},  {.2, 3.75},
@@ -25,13 +24,16 @@ struct Rotor {
   double t, q;
 };
 static Rotor rotorAir(const QuadParams& p, double lz, double mu) {
-  const double lh = p.inflow, g = p.bladeGain, m2 = mu * mu, lift = g * (1 + 3.0 * m2);
-  double li = lh, t = 1;
-  for (int i = 0; i < 5; i++) {
-    li = 0.5 * (li + t * lh * lh / std::sqrt(m2 + (li + lz) * (li + lz) + 1e-5));
-    t = clampv(lift - (g - 1) * (li + lz) / lh, -1.0, 2.2);
-  }
-  return {t, p.inducedShare * t * (li + lz) / lh + (1 - p.inducedShare) * (1 + 4.65 * m2)};
+  const double lh = p.inflow, slope = (p.bladeGain - 1) * lh, m2 = mu * mu, c = lh * lh * p.bladeGain * (1 + 3.0 * m2),
+               b = 0.5 * (slope - lz);
+  double s = std::sqrt(b * b + c) - b;  // air through the disc: exact without sideways air, two Newton steps for the rest
+  if (m2 > 1e-6)
+    for (int i = 0; i < 2; i++) {
+      const double r = std::sqrt(m2 + s * s);
+      s -= ((s - lz) * r + slope * s - c) * r / (r * r + (s - lz) * s + slope * r);
+    }
+  const double t = clampv((c - slope * s) / (lh * lh), -1.0, 2.2);
+  return {t, p.inducedShare * t * s / lh + (1 - p.inducedShare) * (1 + 4.65 * m2)};
 }
 static double smoothNoise(uint32_t seed, uint64_t tick, uint32_t ch, int period) {
   uint64_t b = tick / period;
@@ -100,7 +102,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
          r = p.rBatt * (1 + 0.8 * dod * dod * dod) * (1 + 1.5 * ru.wear) * (ru.cold ? 1.7 : 1) * (ru.sag ? 1 : 0.1), r0 = 0.7 * r;
   double voc = openCircuitCell(soc, p.vCellMax) * p.cells - s.vPol, num = voc, den = 1, duty[4];
   for (int i = 0; i < 4; i++) {
-    duty[i] = s.crashed || s.arm[i] <= 0 ? 0 : escDuty(motor[i]);
+    duty[i] = s.crashed || s.arm[i] <= 0 ? 0 : escDuty(p, motor[i]);
     if (duty[i] > 0) {
       num += r0 * duty[i] * p.ke * s.motorW[i] / p.rEff;
       den += r0 * duty[i] * duty[i] / p.rEff;
@@ -153,8 +155,8 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
     }
     // Motor: V = I R + ke w. Solved implicitly because the electrical damping is stiff on small motors.
     // No-load current is given near full speed. Most of it is iron loss, which fades as the motor slows down.
-    // Only part of it brakes the shaft (logs with RPM: 0.2 to 0.3 of it), the rest just heats motor and ESC.
-    const double iron = p.i0 * (0.25 + 0.75 * clampv(w * p.ke / std::max(v, 1.0), 0.0, 1.0)), i0 = 0.3 * iron;
+    // Only part of it brakes the shaft, the rest just heats motor and ESC.
+    const double iron = p.i0 * (0.25 + 0.75 * clampv(w * p.ke / std::max(v, 1.0), 0.0, 1.0)), i0 = p.shaftShare * iron;
     double tauAero = Q, dnew;
     if (duty[i] > 0) {
       double a = p.ke * p.ke / p.rEff, b = p.ke * duty[i] * v / p.rEff - p.ke * i0 - tauAero + 2 * tauAero,

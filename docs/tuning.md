@@ -4,7 +4,7 @@ You can bring this simulator closer to one you know (Velocidrone, for example) w
 Fly a few fixed manoeuvres there, write down the numbers, compare them with the numbers here, and change the matching field.
 Nothing from the other program is copied. You only measure how it flies.
 
-Another simulator is not the truth either. If you have a real quad with a blackbox or GPS log, match that instead.
+Another simulator is not the truth either. If you have a real quad with a blackbox or GPS log, match that instead: [blackbox.md](blackbox.md).
 
 ## 1. Set up a fair comparison
 
@@ -22,14 +22,14 @@ Print the current numbers with (Betaflight SITL is optional):
 build/x64/fpv_flighttest data build/betaflight_sitl
 ```
 
-| Manoeuvre | How to fly it | 5-inch 6S | Air75 II | 3-inch 3S |
+| Manoeuvre | How to fly it | Vapor X5 | Air75 II | Seeker3 |
 |---|---|---|---|---|
-| Hover throttle | Hold still, read throttle | 24.5 % | 30.2 % | 27.7 % |
-| Punch-out height | Hover, full throttle, height gained after 1 s | 20.0 m | 8.8 m | 12.5 m |
-| Punch-out speed | Same, climb speed after 1 s | 33.7 m/s | 14.9 m/s | 19.0 m/s |
-| Top speed | Full throttle at 78° tilt until speed is steady | 153 km/h | 74 km/h | 82 km/h |
-| Long fall | Level, zero throttle for 12 s, sink speed | 18.4 m/s | 11.4 m/s | 14.0 m/s |
-| Roll step | Full stick roll (667°/s here), time to 50 % / 90 % | 19 / 45 ms | 20 / 38 ms | 17 / 45 ms |
+| Hover throttle | Hold still, read throttle | 20.8 % | 30.6 % | 19.4 % |
+| Punch-out height | Hover, full throttle, height gained after 1 s | 17.1 m | 8.1 m | 18.6 m |
+| Punch-out speed | Same, climb speed after 1 s | 28.2 m/s | 13.3 m/s | 30.6 m/s |
+| Top speed | Full throttle at 78° tilt until speed is steady | 128 km/h | 68 km/h | 142 km/h |
+| Long fall | Level, zero throttle for 12 s, sink speed | 17.7 m/s | 11.5 m/s | 18.4 m/s |
+| Roll step | Full stick roll (667°/s here), time to 50 % / 90 % | 22 / 45 ms | 20 / 39 ms | 15 / 42 ms |
 
 Throttle cut from a level hover in angle mode, sticks centred:
 
@@ -51,7 +51,7 @@ Coast-down: fly level, cut the throttle, keep the quad level, read forward speed
 
 The quad falls more slowly than in a vacuum because the propellers keep turning at idle and the body has drag.
 
-The throttle-cut and coast-down numbers come from a one-off measurement. `fpv_flighttest` does not print them, so repeat them in the client after a change (the OSD shows speed and altitude).
+The throttle-cut and coast-down numbers come from a one-off measurement of an earlier version with another 5-inch (TBS Source One V6). `fpv_flighttest` does not print them, so repeat them in the client after a change (the OSD shows speed and altitude).
 
 ## 3. What to change
 

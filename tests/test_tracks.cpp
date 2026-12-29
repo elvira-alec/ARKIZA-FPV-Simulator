@@ -67,7 +67,7 @@ static Flown fly(const World& w, const Track& t, const Way& y, const QuadParams&
   air.rBench = p.rEff;  // the pilot knows his motors as they are in flight
   for (int i = 0; i <= 40; i++)
     duty.push_back(i / 40.0),
-        thrust.push_back(4 * p.installed * thrustBench(air, escDuty(i / 40.0), 3.75 * p.cells).thrustG * kG / 1000);
+        thrust.push_back(4 * p.installed * thrustBench(air, escDuty(p, i / 40.0), 3.75 * p.cells).thrustG * kG / 1000);
   RcInput r;
   uint64_t tick = 0;
   LapState lap;
@@ -136,7 +136,8 @@ static Flown fly(const World& w, const Track& t, const Way& y, const QuadParams&
       out.ok = true, out.secs = lap.last / 1000.0;
       return out;
     }
-    if (at + 1 >= y.p.size()) {
+    // The line ends in the plane of the portal, so half a metre more before the lap counts as missed.
+    if (at + 1 >= y.p.size() && dot(c.s.pos - y.p.back(), y.t.back()) > .5) {
       snprintf(b, sizeof b, "reached the end but missed checkpoint %d", lap.next + 1);
       out.why = b;
       return out;
