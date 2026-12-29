@@ -265,7 +265,7 @@ void NetSession::reconcile(const StatePacket& p) {
       craft_.s.acc = {0, 0, kG};
     }
     adopt(craft_);
-    uint32_t want = std::max(tick_, p.tick);
+    uint32_t want = std::min(std::max(tick_, p.tick), p.tick + (uint32_t)kMaxAhead);
     tick_ = p.tick;
     epoch_ = p.own.epoch;
     errPos_ = {};
@@ -381,8 +381,8 @@ void NetSession::update(const RcInput& rc, bool reset, int track) {
   lastUpd_ = now;
   // Run far enough ahead that inputs arrive just before the server needs them.
   double want = 6 + 3 * std::min(jit_, 20.0), err = want - margin_;
-  if (started_ && stats.states > 20) { dt = std::min(dt, 250.0) * (1 + clampv(err * 0.002, -0.03, 0.03)); }
-  tickF_ += std::min(dt, 250.0);
+  if (started_ && stats.states > 20) { dt = std::min(dt, 1000.0) * (1 + clampv(err * 0.002, -0.03, 0.03)); }
+  tickF_ += std::min(dt, 1000.0);
   if (started_) {
     // Far off after a pause: go to the place that the arrival times ask for. Never add up what the reports say, over a slow
     // link they describe an older clock, and every correction on top of another one drives it further away.
