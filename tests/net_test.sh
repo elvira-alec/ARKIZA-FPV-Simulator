@@ -15,6 +15,15 @@ for i in $(seq 50); do [ -s owner.token ] && grep -q "certificate" srv.log && br
 bot() { "$B/fpv_bot" --data "$R/data" --token-file owner.token --port $P --quiet 1 "$@"; }
 for c in "0 0 0" "10 2 0" "25 5 1" "75 10 3"; do set -- $c; o=$(bot --seconds 8 --delay $1 --jitter $2 --loss $3 2>&1); r=$?; echo "     one-way ${1}ms jitter ${2}ms loss ${3}%: $o"; ck $r "flies with ${1} ms delay each way"; done
 bot --seconds 6 >a.txt 2>&1 & b1=$!; bot --seconds 6 --quad air75 >b.txt 2>&1 & b2=$!; wait $b1; r=$?; wait $b2; r=$((r+$?)); grep -q "others=1" a.txt; ck $((r+$?)) "two players see each other"
+# A pause of the game, jitter and a sudden longer way: the clock must find back, and no picture may take long for it.
+i=0; while read -r c; do i=$((i+1)); bot --seconds 14 --frame 16 $c >l$i.txt 2>&1 & l[$i]=$!; done <<L
+--stall 3000
+--delay 5 --jitter 100
+--delay 5 --step 500
+--delay 25 --burst 100 --stall 1500 --stall-at 0.3
+L
+for k in 1 2 3 4; do wait ${l[$k]}; r=$?; o=$(grep controller= l$k.txt); echo "     $o"
+  echo "$o" | awk '{for(i=1;i<=NF;i++){split($i,a,"=");v[a[1]]=a[2]+0}} END{exit !(v["input_margin"]>-30&&v["input_margin"]<150&&v["update_max"]>0&&v["update_max"]<100000&&v["jumps"]<10)}'; ck $((r+$?)) "recovers from trouble $k on the way"; done
 bot --seconds 2 --pin 00ff >p.txt 2>&1; grep -q "identity changed" p.txt; ck $? "wrong certificate is refused before the token is sent"
 echo bad > bad.token; "$B/fpv_bot" --data "$R/data" --token-file bad.token --port $P --seconds 1 >d.txt 2>&1; grep -q "does not know this token" d.txt; ck $? "wrong token is denied"
 grep -q "result=denied" srv.log; ck $? "denied login is logged"

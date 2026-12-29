@@ -8,6 +8,7 @@
 namespace fpv {
 struct Impair {
   double delayMs = 0, jitterMs = 0, loss = 0;
+  double burstMs = 0;  // packets are held back and arrive together, as over a phone hotspot
 };  // each direction, for tests
 struct LobbyInfo {
   int id = 0, players = 0, max = 0, owner = 0;
@@ -37,7 +38,7 @@ struct RemoteQuad {
 };
 struct LinkStats {
   double rttMs = 0, jitterMs = 0, downLoss = 0, upLoss = 0, marginMs = 0, corrMm = 0, corrMaxMm = 0, corrDeg = 0;
-  uint64_t states = 0, bytes = 0, jumps = 0, replays = 0;
+  uint64_t states = 0, bytes = 0, jumps = 0, replays = 0, resyncs = 0;
   double lq() const { return 100 - std::min(100.0, std::max(downLoss, upLoss)); }
 };
 struct ProbeResult {
@@ -119,6 +120,7 @@ class NetSession {
   bool havePending_ = false;
   uint32_t tick_ = 0;
   double tickF_ = 0;
+  static constexpr double kMaxAhead = 1600;  // ms of flight ahead of the newest state, less than hist_ holds
   uint64_t lastUpd_ = 0, clockHold_ = 0;
   bool started_ = false;
   uint8_t epoch_ = 0;

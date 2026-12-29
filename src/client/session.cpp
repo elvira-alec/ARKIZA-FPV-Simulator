@@ -141,6 +141,7 @@ void NetSession::rxLoop() {
   uint8_t b[2048];
   std::mt19937 rng(777);
   std::uniform_real_distribution<double> u(0, 1);
+  uint64_t gate = 0;
   while (!stop_) {
     Addr a;
     int n = udpRecv(us_, a, b, sizeof b, 20);
@@ -150,6 +151,10 @@ void NetSession::rxLoop() {
     }
     if (u(rng) < impair.loss) continue;
     uint64_t at = nowUs() + uint64_t((impair.delayMs + u(rng) * impair.jitterMs) * 1000);
+    if (impair.burstMs > 0) {  // a new gate time after each burst
+      if (at > gate) gate = at + uint64_t(u(rng) * u(rng) * 2 * impair.burstMs * 1000);
+      at = gate;
+    }
     std::lock_guard<std::mutex> l(qMu_);
     inQ_.emplace_back(at, Bytes(b, b + n));
   }
@@ -374,17 +379,26 @@ void NetSession::update(const RcInput& rc, bool reset, int track) {
   lastUpd_ = now;
   // Run far enough ahead that inputs arrive just before the server needs them.
   double want = 6 + 3 * std::min(jit_, 20.0), err = want - margin_;
-  if (started_ && stats.states > 20) {
-    if (std::fabs(err) > 150) {
-      tickF_ += err;
+  if (started_ && stats.states > 20) { dt = std::min(dt, 250.0) * (1 + clampv(err * 0.002, -0.03, 0.03)); }
+  tickF_ += std::min(dt, 250.0);
+  if (started_) {
+    // Far off after a pause: go to the place that the arrival times ask for. Never add up what the reports say, over a slow
+    // link they describe an older clock, and every correction on top of another one drives it further away.
+    const double heard = now / 1000.0 + srvOffset_, right = heard + std::min(stats.rttMs, 1200.0) + want;
+    if (stats.states > 20 && std::fabs(tickF_ - right) > 150 && (std::fabs(err) > 150 || std::fabs(tickF_ - right) > 400)) {
+      tickF_ = right;
       margin_ = want;
-      // Reports still on their way describe the old clock. Acting on them would correct again and again.
       clockHold_ = now + uint64_t((stats.rttMs * 1.5 + 100) * 1000);
-    } else
-      dt *= 1 + clampv(err * 0.002, -0.03, 0.03);
+      stats.resyncs++;
+    }
+    // All this has to be flown again with every state that arrives, so it must stay short whatever happens.
+    tickF_ = std::min(tickF_, (double)lastState_ + kMaxAhead);
+    if (tickF_ + 1 < tick_) {  // went back: what was flown ahead of that is void
+      tick_ = std::max((uint32_t)tickF_, lastState_);
+      if (hist_[tick_ & 2047].tick == tick_) craft_ = hist_[tick_ & 2047].c;
+      newestBlock_ = std::min(newestBlock_, tick_ / kBlock);
+    }
   }
-  dt = std::min(dt, 250.0);
-  tickF_ += dt;
   uint32_t target = (uint32_t)tickF_, blk = target / kBlock;
   if (blk > newestBlock_) {
     InputSample s = packRc(rc, reset, track);
@@ -392,7 +406,7 @@ void NetSession::update(const RcInput& rc, bool reset, int track) {
     newestBlock_ = blk;
     newestInputUs = now;
     InputPacket p;
-    p.clientUs = (uint32_t)now;
+    p.clientUs = (uint32_t)nowUs();  // not the time before the work above, that is no delay of the link
     if (!p.clientUs) p.clientUs = 1;
     p.ackTick = lastState_;
     p.newestBlock = blk;

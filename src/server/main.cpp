@@ -531,7 +531,10 @@ struct Server {
     p->lastRxUs = now;
     p->echoUs = ip.clientUs;
     uint32_t cur = tick / kBlock;
-    if (ip.newestBlock > cur + 200) return;
+    if (ip.newestBlock > cur + 200) {  // too far ahead to be kept, but say so: silence reads as "late" and drives it further
+      p->newest = std::min(ip.newestBlock, cur + 7000);
+      return;
+    }
     for (size_t i = 0; i < ip.samples.size() && i < ip.newestBlock; i++) {
       uint32_t b = ip.newestBlock - (uint32_t)i;
       if (b + 50 < cur) break;
@@ -541,7 +544,7 @@ struct Server {
         e.s = ip.samples[i];
       }
     }
-    p->newest = std::max(p->newest, ip.newestBlock);
+    p->newest = ip.newestBlock;  // of the newest packet, not the highest ever: a client may step back
     if (now - p->lossT > 1000000) {
       uint64_t ex = p->rx.top - p->lossTop, got = p->rxCount - p->lossRx;
       if (p->lossT && ex) p->loss = (uint8_t)std::lround(100.0 * (got >= ex ? 0 : ex - got) / ex);

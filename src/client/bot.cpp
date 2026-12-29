@@ -27,6 +27,7 @@ static void follow(const std::vector<V3>& line, const Craft& c, size_t& at, RcIn
 int main(int argc, char** argv) {
   std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*", build = "{}", lobby, name = "bot";
   int port = 7777, secs = 10, track = -1, start = -1, lap = 0, meet = 0;
+  double frame = 1, stall = 0, stallAt = 5, step = 0;
   Impair im;
   bool quiet = false, crash = false, list = false;
   for (int i = 1; i + 1 < argc; i += 2) {
@@ -45,6 +46,16 @@ int main(int argc, char** argv) {
       secs = std::stoi(v);
     else if (a == "--delay")
       im.delayMs = std::stod(v);
+    else if (a == "--burst")
+      im.burstMs = std::stod(v);
+    else if (a == "--frame")  // ms between two pictures
+      frame = std::stod(v);
+    else if (a == "--stall")  // ms, once after 5 s, like a PC that loads something
+      stall = std::stod(v);
+    else if (a == "--stall-at")  // s
+      stallAt = std::stod(v);
+    else if (a == "--step")  // ms more delay each way after 6 s
+      step = std::stod(v);
     else if (a == "--jitter")
       im.jitterMs = std::stod(v);
     else if (a == "--loss")
@@ -122,7 +133,7 @@ int main(int argc, char** argv) {
     }
     if (meet) way = {s.world.spawn + V3{0, 0, 6}};
     double closest = 1e9;
-    uint64_t t0 = nowUs(), sum = 0, n = 0, worst = 0;
+    uint64_t t0 = nowUs(), sum = 0, n = 0, worst = 0, lateWorst = 0;
     bool flew = false;
     double maxZ = 0;
     int seen = 0;
@@ -156,6 +167,7 @@ int main(int argc, char** argv) {
       sum += d;
       n++;
       worst = std::max(worst, d);
+      if (t > secs - 5) lateWorst = std::max(lateWorst, d);
       if (t < 3) s.stats.corrMaxMm = 0;
       maxZ = std::max(maxZ, c.pos.z);
       hoverZ = c.pos.z;
@@ -167,7 +179,13 @@ int main(int argc, char** argv) {
           closest = std::min(closest, t > 4 ? d : 1e9);
         }
       if (!s.alive()) throw std::runtime_error("Connection lost. " + s.lastError + (s.updating ? " (update)" : ""));
-      sleepUs(1000);
+      sleepUs(uint64_t(frame * 1000));
+      if (stall > 0 && t > stallAt) sleepUs(uint64_t(stall * 1000)), stall = 0;
+      if (step > 0 && t > 6) s.impair.delayMs += step, step = 0;
+      if (getenv("TRACE") && n % 30 == 0)
+        printf("t=%.2f upd=%lluus rtt=%.0f margin=%.0f resyncs=%llu jumps=%llu replays=%llu\n", t, (unsigned long long)d,
+               s.stats.rttMs, s.stats.marginMs, (unsigned long long)s.stats.resyncs, (unsigned long long)s.stats.jumps,
+               (unsigned long long)s.stats.replays);
     }
     if (crash) {
       auto& q = s.own().s;
@@ -190,10 +208,10 @@ int main(int argc, char** argv) {
     printf(
         "controller=%s flew=%s alt=%.1f rtt=%.1fms jitter=%.1fms loss_down=%.1f%% loss_up=%.1f%% input_margin=%.1fms "
         "correction_mean=%.2fmm correction_max=%.1fmm attitude_corr=%.3fdeg jumps=%llu down=%.0fkbit/s update_mean=%lluus "
-        "update_max=%lluus others=%d arm_tries=%d\n",
+        "update_max=%lluus late_max=%lluus others=%d arm_tries=%d\n",
         s.fcName.c_str(), flew ? "yes" : "no", hoverZ, k.rttMs, k.jitterMs, k.downLoss, k.upLoss, k.marginMs, k.corrMm,
         k.corrMaxMm, k.corrDeg, (unsigned long long)k.jumps, k.bytes * 8.0 / secs / 1000, (unsigned long long)(sum / n),
-        (unsigned long long)worst, seen, tries);
+        (unsigned long long)worst, (unsigned long long)lateWorst, seen, tries);
     return flew ? 0 : 1;
   } catch (std::exception& e) {
     fprintf(stderr, "error: %s\n", e.what());

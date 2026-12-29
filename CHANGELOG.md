@@ -2,6 +2,11 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.15
+- Online: fixed the collapse to about 1 fps with a ping of thousands. After a short pause of the game, for example while joining, its clock could run ahead of the server further and further, and every picture had to calculate many seconds of flight again.
+- The ping no longer counts the time your PC needs for a picture.
+- Update the server as well. Either side alone already helps.
+
 ## 1.0.14
 - When the server updates itself, everybody online sees a message, and the game connects again by itself afterwards. Needs a server of version 1.0.14, and works from its next update on.
 
