@@ -2,21 +2,21 @@
  "quads": [
   {
    "id": "freestyle5",
-   "name": "5-inch Freestyle 6S",
-   "frame": "source_one_v6",
-   "motor": "eco2_2207_1700",
-   "prop": "hq5x43x3",
+   "name": "GEPRC Vapor X5",
+   "frame": "vapor_x5",
+   "motor": "speedx2_2207e_1960",
+   "prop": "gf5136",
    "battery": "cnhl_1300_6s",
-   "esc": "speedybee_f405v4_55a",
+   "esc": "taker_h60_60a",
    "camera_tilt_deg": 25,
    "extras": [
     {
      "name": "camera",
      "mass_g": 9,
      "pos_mm": [
-      68,
+      80,
       0,
-      16
+      9
      ],
      "dims_mm": [
       20,
@@ -26,66 +26,39 @@
     },
     {
      "name": "vtx",
-     "mass_g": 12,
+     "mass_g": 28,
      "pos_mm": [
-      -45,
+      -55,
       0,
-      14
+      11
      ],
      "dims_mm": [
-      30,
-      30,
-      8
+      34,
+      25,
+      12
      ]
     },
     {
-     "name": "antennas_receiver",
-     "mass_g": 8,
+     "name": "wires_capacitor_receiver",
+     "mass_g": 10,
      "pos_mm": [
-      -85,
+      -10,
       0,
-      20
-     ],
-     "dims_mm": [
-      30,
-      10,
-      40
-     ]
-    },
-    {
-     "name": "capacitor_wires_screws",
-     "mass_g": 42,
-     "pos_mm": [
-      -20,
-      0,
-      8
+      12
      ],
      "dims_mm": [
       60,
       30,
       12
      ]
-    },
-    {
-     "name": "straps_pad_buzzer_mounts",
-     "mass_g": 34,
-     "pos_mm": [
-      0,
-      0,
-      30
-     ],
-     "dims_mm": [
-      70,
-      35,
-      10
-     ]
     }
    ],
    "cli": [],
    "estimate": [
-    "extras (masses and positions)",
+    "extras (they bring the dry weight to the published 419.5 g)",
     "camera_tilt_deg"
-   ]
+   ],
+   "source": "Dry weight 419.5 g with video unit, 230 mm: https://geprc.com/product/geprc-vapor-x5-hd-o3-freestyle-fpv-drone/"
   },
   {
    "id": "air75",
@@ -122,33 +95,63 @@
   },
   {
    "id": "light3",
-   "name": "3-inch Toothpick 3S",
-   "frame": "generic3",
-   "motor": "f1404_3800",
-   "prop": "gf3016",
-   "battery": "tattu_450_3s",
-   "esc": "generic_3in_35a",
+   "name": "DeepSpace Seeker3",
+   "frame": "seeker3",
+   "motor": "aether_1505_4000",
+   "prop": "hqt3x3x3",
+   "battery": "lipo_650_4s",
+   "esc": "hakrc_f722_40a",
    "camera_tilt_deg": 25,
    "extras": [
     {
-     "name": "camera_vtx",
+     "name": "camera",
      "mass_g": 9,
      "pos_mm": [
-      28,
+      54,
       0,
-      12
+      10
      ],
      "dims_mm": [
       20,
-      19,
-      19
+      20,
+      20
+     ]
+    },
+    {
+     "name": "vtx",
+     "mass_g": 24,
+     "pos_mm": [
+      -34,
+      0,
+      11
+     ],
+     "dims_mm": [
+      34,
+      25,
+      12
+     ]
+    },
+    {
+     "name": "gps_mounts_wires",
+     "mass_g": 14,
+     "pos_mm": [
+      10,
+      0,
+      16
+     ],
+     "dims_mm": [
+      90,
+      26,
+      20
      ]
     }
    ],
    "cli": [],
    "estimate": [
-    "frame, ESC and extras"
-   ]
+    "frame mass and extras (they bring the dry weight to the measured 178 g)",
+    "camera_tilt_deg"
+   ],
+   "source": "Dry weight 178 g with video unit, 139 mm: https://oscarliang.com/deepspace-seeker3/"
   }
  ]
 }

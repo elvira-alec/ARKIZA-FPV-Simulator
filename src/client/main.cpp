@@ -1709,7 +1709,10 @@ struct App {
         own[k] = (at + r + fpv::kPaints) % fpv::kPaints;
         st.save();
       }
-      if (at) fpv::drawRect(s * 41, y - s * 0.2f, s * 5, s * 1.4f, fpv::kPaint[at].c);
+      if (at) {
+        fpv::drawRect(s * 40.9f, y - s * 0.3f, s * 5.2f, s * 1.6f, {110, 122, 132});
+        fpv::drawRect(s * 41, y - s * 0.2f, s * 5, s * 1.4f, fpv::kPaint[at].c);
+      }
     }
     const bool reset = row(i++, y, "As sold", "", false) == 2, out = row(i++, y + d, "Back", "", false) == 2;
     if (p.radius > 0) showQuad(p, true);
@@ -3707,7 +3710,7 @@ int main(int argc, char** argv) {
                                      {"osd", Screen::Osd},         {"graphics", Screen::Graphics}, {"light", Screen::Light},
                                      {"surface", Screen::Surface}, {"picture", Screen::Picture},   {"view", Screen::View},
                                      {"sound", Screen::Sound},     {"flight", Screen::Flight},     {"updates", Screen::Updates},
-                                     {"menu", Screen::Menu}};
+                                     {"menu", Screen::Menu},       {"colours", Screen::Paint}};
     if (!a.demo) {
       if (a.st.lastVersion != fpv::kVersion) {
         a.updFresh = !a.st.lastVersion.empty() && fpv::newerVersion(fpv::kVersion, a.st.lastVersion);

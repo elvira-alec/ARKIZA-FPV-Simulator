@@ -245,6 +245,52 @@
     "idle_a",
     "max_a"
    ]
+  },
+  {
+   "id": "speedx2_2207e_1960",
+   "name": "GEPRC SPEEDX2 2207E 1960KV",
+   "kv": 1960,
+   "stator_mm": [
+    22,
+    7
+   ],
+   "mass_g": 31.5,
+   "r_mohm": null,
+   "r_eff_mohm": 166,
+   "idle_a": 1.32,
+   "max_a": 45,
+   "cells": [
+    4,
+    6
+   ],
+   "shaft_mm": 5,
+   "source": "https://geprc.com/product/geprc-vapor-x5-hd-o3-freestyle-fpv-drone/",
+   "estimate": [
+    "everything except size and KV (from a T-Motor Velox 2207 1950KV, the closest published motor)"
+   ]
+  },
+  {
+   "id": "aether_1505_4000",
+   "name": "Aether 1505 4000KV",
+   "kv": 4000,
+   "stator_mm": [
+    15,
+    5
+   ],
+   "mass_g": 14.3,
+   "r_mohm": 120,
+   "r_eff_mohm": 230,
+   "idle_a": 0.8,
+   "max_a": 28,
+   "cells": [
+    3,
+    4
+   ],
+   "shaft_mm": 1.5,
+   "source": "https://oscarliang.com/deepspace-seeker3/",
+   "estimate": [
+    "everything except size and KV (F1404 scaled by stator volume)"
+   ]
   }
  ],
  "props": [
@@ -390,6 +436,43 @@
     "ct0",
     "cp0",
     "j0 (0.13 + 0.80 x pitch/diameter, line through the four UIUC DA4052 5-inch props)"
+   ]
+  },
+  {
+   "id": "gf5136",
+   "name": "Gemfan 5136 tri-blade",
+   "diameter_mm": 129.5,
+   "pitch_in": 3.6,
+   "blades": 3,
+   "mass_g": 4.2,
+   "ct0": 0.158,
+   "cp0": 0.073,
+   "j0": 0.695,
+   "shaft_mm": 5,
+   "source": "https://geprc.com/product/geprc-vapor-x5-hd-o3-freestyle-fpv-drone/",
+   "estimate": [
+    "mass_g",
+    "ct0, cp0 (Gemfan 51466 scaled by pitch)",
+    "j0 (0.13 + 0.80 x pitch/diameter)"
+   ]
+  },
+  {
+   "id": "hqt3x3x3",
+   "name": "HQProp T3x3x3",
+   "diameter_mm": 76.2,
+   "pitch_in": 3,
+   "blades": 3,
+   "mass_g": 1.6,
+   "ct0": 0.185,
+   "cp0": 0.135,
+   "j0": 0.93,
+   "shaft_mm": 1.5,
+   "source": "https://oscarliang.com/deepspace-seeker3/",
+   "estimate": [
+    "mass_g",
+    "ct0",
+    "cp0",
+    "j0 (0.13 + 0.80 x pitch/diameter)"
    ]
   }
  ],
@@ -545,6 +628,25 @@
    "estimate": [
     "ir_mohm_cell"
    ]
+  },
+  {
+   "id": "lipo_650_4s",
+   "name": "4S 650 95C",
+   "cells": 4,
+   "mah": 650,
+   "c_rating": 95,
+   "mass_g": 72,
+   "ir_mohm_cell": 8,
+   "v_max_cell": 4.2,
+   "dims_mm": [
+    58,
+    30,
+    27
+   ],
+   "source": "https://oscarliang.com/deepspace-seeker3/",
+   "estimate": [
+    "everything except cells and mAh (recommended by the maker: 4S 650 to 850)"
+   ]
   }
  ],
  "escs": [
@@ -601,6 +703,46 @@
    "source": null,
    "estimate": [
     "all fields"
+   ]
+  },
+  {
+   "id": "taker_h60_60a",
+   "name": "GEPRC F722 V2 + TAKER H60 60A",
+   "amp_per_motor": 60,
+   "cells": [
+    3,
+    6
+   ],
+   "mass_g": 24.4,
+   "dims_mm": [
+    45,
+    44,
+    16
+   ],
+   "source": "https://geprc.com/product/geprc-vapor-x5-hd-o3-freestyle-fpv-drone/",
+   "estimate": [
+    "mass_g",
+    "dims_mm"
+   ]
+  },
+  {
+   "id": "hakrc_f722_40a",
+   "name": "HAKRC F722 + BLHeli_32 40A",
+   "amp_per_motor": 40,
+   "cells": [
+    2,
+    4
+   ],
+   "mass_g": 17,
+   "dims_mm": [
+    33,
+    33,
+    7
+   ],
+   "source": "https://oscarliang.com/deepspace-seeker3/",
+   "estimate": [
+    "mass_g",
+    "dims_mm"
    ]
   }
  ],
@@ -807,6 +949,86 @@
    "source": null,
    "estimate": [
     "all fields"
+   ]
+  },
+  {
+   "id": "vapor_x5",
+   "name": "GEPRC Vapor X5",
+   "wheelbase_mm": 230,
+   "mass_g": 206,
+   "arm_thickness_mm": 5,
+   "arm_width_mm": 13,
+   "body_mm": [
+    165,
+    36,
+    32
+   ],
+   "max_prop_mm": 133,
+   "min_prop_mm": 100,
+   "max_stator_mm": [
+    25,
+    9
+   ],
+   "max_battery_g": 280,
+   "arm_angle_deg": 51.6,
+   "ducted": false,
+   "props_out": false,
+   "battery_pos_mm": [
+    -10,
+    0,
+    48
+   ],
+   "cda_m2": [
+    0.0062,
+    0.023,
+    0.019
+   ],
+   "source": "https://geprc.com/product/gep-vapor-x-o4-pro-frame/ (wheelbase, thicknesses, 206 g with all printed parts); arm angle measured in the maker's picture from above",
+   "estimate": [
+    "arm_width_mm",
+    "max_*",
+    "battery_pos_mm",
+    "cda_m2 (as for the Source One)"
+   ]
+  },
+  {
+   "id": "seeker3",
+   "name": "DeepSpace Seeker3",
+   "wheelbase_mm": 139,
+   "mass_g": 50.4,
+   "arm_thickness_mm": 3.5,
+   "arm_width_mm": 7.5,
+   "body_mm": [
+    125,
+    30,
+    28
+   ],
+   "max_prop_mm": 77,
+   "min_prop_mm": 60,
+   "max_stator_mm": [
+    16,
+    5
+   ],
+   "max_battery_g": 110,
+   "arm_angle_deg": 52.2,
+   "ducted": false,
+   "props_out": false,
+   "battery_pos_mm": [
+    -10,
+    0,
+    42
+   ],
+   "cda_m2": [
+    0.003,
+    0.006,
+    0.0066
+   ],
+   "source": "https://oscarliang.com/deepspace-seeker3/ (wheelbase, arms, plates); arm angle measured in the picture from below",
+   "estimate": [
+    "mass_g",
+    "cda_m2",
+    "max_*",
+    "battery_pos_mm"
    ]
   }
  ]

@@ -1071,7 +1071,7 @@ static QuadModel& modelOf(const QuadParams& p, int level) {
   if (it != cache.end()) return it->second;
   if (cache.size() > 30) {
     for (auto& [k, m] : cache)
-      for (auto* x : {&m.body, &m.arm[0], &m.arm[1], &m.bell, &m.blade[0], &m.blade[1], &m.hub}) x->free();
+      for (auto* x : {&m.body, &m.arm[0], &m.arm[1], &m.arm[2], &m.arm[3], &m.bell, &m.blade[0], &m.blade[1], &m.hub}) x->free();
     cache.clear();
   }
   static const double fine[3] = {1, .5, .25};
@@ -1108,30 +1108,33 @@ void drawQuadModel(const DrawQuad& d) {
     D[i] = std::hypot(m.x - o.x, m.y - o.y);
     aq[i] = d.q * Quat::axis({0, 0, 1}, std::atan2(m.y - o.y, m.x - o.x)) * Quat::axis({0, 1, 0}, -d.armBend[i] * 0.18);
   }
-  for (int see = 0; see < 2; see++) {  // what is see-through comes after everything solid
+  // Solid parts first. Then the see-through ones: depth only, and after that just the surface nearest to the eye, so that
+  // the walls behind it do not shine through one by one.
+  for (int pass = 0; pass < 3; pass++) {
+    const bool see = pass > 0;
     fade(1);
-    if (see) rlDisableDepthMask();
+    if (pass == 1) rlColorMask(false, false, false, false);
+    if (pass == 2) rlColorMask(true, true, true, true);
     for (int i = 0; i < 4; i++) {
       if (d.armGone >> i & 1) continue;
       modelAt(O, aq[i]);
-      M.arm[i == 1 || i == 2 ? 0 : 1].draw(see);  // the drawing's arm is the front right one; its opposite is the same part
-      if (see) continue;
+      M.arm[i].draw(see);
       const Quat r = aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i]);
-      modelAt(O + aq[i].rot({D[i], 0, M.bellZ}), r), M.bell.draw(false);
-      modelAt(O + aq[i].rot({D[i], 0, M.propZ}), r), M.hub.draw(false);
+      modelAt(O + aq[i].rot({D[i], 0, M.bellZ}), r), M.bell.draw(see);
+      modelAt(O + aq[i].rot({D[i], 0, M.propZ}), r), M.hub.draw(see);
     }
     modelAt(O, d.q);
     M.body.draw(see);
-    if (!see) continue;
-    for (int i = 0; i < 4; i++) {
-      const float still = 1 - (float)blurred(d.rotorW[i]);
-      if (d.armGone >> i & 1 || still < .02f) continue;
-      fade(still);
-      const V3 c = O + aq[i].rot({D[i], 0, M.propZ});
-      for (int b = d.bladesLost[i]; b < p.blades; b++) {
-        modelAt(c, aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i] + 2 * kPi * b / p.blades));
-        M.blade[p.spin[i] > 0 ? 0 : 1].draw(true);
-      }
+  }
+  rlDisableDepthMask();
+  for (int i = 0; i < 4; i++) {
+    const float still = 1 - (float)blurred(d.rotorW[i]);
+    if (d.armGone >> i & 1 || still < .02f) continue;
+    fade(still);
+    const V3 c = O + aq[i].rot({D[i], 0, M.propZ});
+    for (int b = d.bladesLost[i]; b < p.blades; b++) {
+      modelAt(c, aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i] + 2 * kPi * b / p.blades));
+      M.blade[p.spin[i] > 0 ? 0 : 1].draw(true);
     }
   }
   rlDisableShader();
