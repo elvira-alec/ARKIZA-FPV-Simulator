@@ -2,7 +2,7 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
-## 1.0.19
+## 1.0.20
 
 - All drones are shown at their true size next to each other, in the menu, on the start screen and from outside.
 - Every drone is a real one now, built after the photos and drawings of its maker: BETAFPV Air75 II, GEPRC Vapor X5 (5-inch) and DeepSpace Seeker3 (3-inch), with their real motors, propellers, weights and colours.
@@ -12,6 +12,11 @@ The newest part is shown in the game when it offers the update. One short line f
 - Plainer drone models for Low and for the distance.
 - Flight physics checked against logs of real racing flights: thrust when flying fast and in turns is closer to them, and more is lost in the drone's own downwash.
 - Tumbling, hard landings and very fast hits are calculated more precisely, and the physics needs less than half the computing time.
+
+## 1.0.19
+- Analogue picture: more range, cleaner and with stronger colours when the signal is good.
+- A weak signal gets worse step by step but never goes black inside the map. It is only lost beyond the edge.
+- The picture no longer jumps up or down as a whole.
 
 ## 1.0.18
 - All graphics levels run much faster and look the same: what is hidden is no longer painted, and water costs nothing while you do not see it.
