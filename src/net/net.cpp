@@ -29,12 +29,39 @@
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
 #include "psa/crypto.h"
+#ifdef _WIN32
+#include "mbedtls/threading.h"
+#endif
 namespace fpv {
+#ifdef _WIN32
+// mbedTLS has no mutexes of its own on Windows: without these every TLS call fails.
+static void mtxInit(mbedtls_threading_mutex_t* m) { InitializeCriticalSection(&m->cs), m->valid = 1; }
+static void mtxFree(mbedtls_threading_mutex_t* m) {
+  if (m->valid) DeleteCriticalSection(&m->cs), m->valid = 0;
+}
+static int mtxLock(mbedtls_threading_mutex_t* m) {
+  if (!m->valid) return MBEDTLS_ERR_THREADING_BAD_INPUT_DATA;
+  EnterCriticalSection(&m->cs);
+  return 0;
+}
+static int mtxUnlock(mbedtls_threading_mutex_t* m) {
+  if (!m->valid) return MBEDTLS_ERR_THREADING_BAD_INPUT_DATA;
+  LeaveCriticalSection(&m->cs);
+  return 0;
+}
+static void setupMutexes() {  // before anything else of mbedTLS
+  static const bool once = (mbedtls_threading_set_alt(mtxInit, mtxFree, mtxLock, mtxUnlock), true);
+  (void)once;
+}
+#else
+static void setupMutexes() {}
+#endif
 struct Rng {
   mbedtls_entropy_context e;
   mbedtls_ctr_drbg_context d;
   std::mutex m;
   Rng() {
+    setupMutexes();
     mbedtls_entropy_init(&e);
     mbedtls_ctr_drbg_init(&d);
     if (mbedtls_ctr_drbg_seed(&d, mbedtls_entropy_func, &e, (const uint8_t*)"fpvsim", 6))
@@ -63,6 +90,7 @@ void netInit() {
 #else
   signal(SIGPIPE, SIG_IGN);
 #endif
+  setupMutexes();
   psa_crypto_init();
 }
 uint64_t nowUs() {

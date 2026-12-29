@@ -1,4 +1,4 @@
-// mbedTLS mutexes on Windows: a critical section, set up on first use by mbedTLS itself.
+// mbedTLS mutexes on Windows: a critical section, registered by setupMutexes() in net.cpp.
 #pragma once
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX

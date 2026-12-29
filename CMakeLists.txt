@@ -58,6 +58,10 @@ if(FPV_CLIENT)
   # Only for its OpenGL loader; the folder also holds a config.h that must not hide ours.
   set_source_files_properties(src/render/hd.cpp PROPERTIES INCLUDE_DIRECTORIES ${raylib_SOURCE_DIR}/src)
   target_link_libraries(fpv_client fpvsession raylib)
+  if(WIN32)
+    enable_language(RC)
+    target_sources(fpv_client PRIVATE deploy/windows/fpvsim.rc)  # program icon
+  endif()
 elseif(NOT raylib_POPULATED)
   FetchContent_Populate(raylib)
 endif()

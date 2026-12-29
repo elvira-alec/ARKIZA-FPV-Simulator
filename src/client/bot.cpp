@@ -60,14 +60,20 @@ int main(int argc, char** argv) {
     bool flew = false;
     double maxZ = 0;
     int seen = 0;
-    double hoverZ = 0;
+    double hoverZ = 0, tryAt = 1, up = 0;  // up: when the motors were seen armed
+    int tries = 1;
     while (nowUs() - t0 < secs * 1000000ull) {
       double t = (nowUs() - t0) * 1e-6;
       RcInput r;
-      r.arm = t > 1;
+      r.arm = t > tryAt;
       r.mode = 1;
       auto& c = s.own().s;
-      if (t > 1.3) {
+      // Like a pilot: throttle up only once armed, and flip the switch again when that did not work.
+      const bool on = s.own().out.armed;
+      if (on && !up) up = t;
+      if (!on && t < up + 0.3) up = 0;  // only guessed ahead, the server said no
+      if (!up && t > tryAt + 1.2) tryAt = t + 0.3, tries++;
+      if (up && t > up + 0.3) {
         double z = 14 + s.world.spawn.z;
         r.throttle = (float)clampv(0.13 + 0.05 * (z - c.pos.z) - 0.06 * c.vel.z, 0.0, 0.6);
         if (quad == "air75") r.throttle += 0.09f;
@@ -101,10 +107,10 @@ int main(int argc, char** argv) {
     printf(
         "controller=%s flew=%s alt=%.1f rtt=%.1fms jitter=%.1fms loss_down=%.1f%% loss_up=%.1f%% input_margin=%.1fms "
         "correction_mean=%.2fmm correction_max=%.1fmm attitude_corr=%.3fdeg jumps=%llu down=%.0fkbit/s update_mean=%lluus "
-        "update_max=%lluus others=%d\n",
+        "update_max=%lluus others=%d arm_tries=%d\n",
         s.fcName.c_str(), flew ? "yes" : "no", hoverZ, k.rttMs, k.jitterMs, k.downLoss, k.upLoss, k.marginMs, k.corrMm,
         k.corrMaxMm, k.corrDeg, (unsigned long long)k.jumps, k.bytes * 8.0 / secs / 1000, (unsigned long long)(sum / n),
-        (unsigned long long)worst, seen);
+        (unsigned long long)worst, seen, tries);
     return flew ? 0 : 1;
   } catch (std::exception& e) {
     fprintf(stderr, "error: %s\n", e.what());

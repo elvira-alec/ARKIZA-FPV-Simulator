@@ -267,7 +267,7 @@ struct App {
   int calStep = 0;
   fpv::Effects fx;
   RenderTexture2D rt{};
-  double slowT = 0, brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0;
+  double slowT = -3, brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0;
   bool wasArmed = false, wasOk = true;
   int lastGate = 0, lastLaps = 0;
   fpv::V3 lastVel, eyeHold;
@@ -1822,10 +1822,10 @@ struct App {
             fpv::drawRect(0, (H + vh) / 2.f, (float)W, (H - vh) / 2.f + 1, {0, 0, 0});
     }
     if (st.gfx && st.gfxAuto && !paused && !demo) {  // too slow for this computer: one level down
-      slowT = flight > 4 && fps < 40 ? slowT + dt : 0;
+      slowT = fps < 40 ? slowT + std::min(dt, 0.5) : std::min(slowT, 0.0);
       if (slowT > 4) {
         slowT = -4;  // let the change settle
-        st.gfx = st.gfx > 3 ? 1 : st.gfx - 1;
+        st.gfx = fps < 15 ? 0 : st.gfx > 3 ? 1 : st.gfx - 1;
         applyVideo();
         st.save();
         say(std::string("Graphics set to ") + kGfx[st.gfx] + " for smooth flying. Settings, Graphics changes it back.", true);

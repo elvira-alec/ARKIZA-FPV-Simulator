@@ -1,13 +1,17 @@
 FPV Simulator for Windows (64-bit)
 
-1. Unpack the whole folder. The programs need the "data" folder next to them.
-2. Start fpv_client.exe. Windows may warn about an unknown publisher, because the
-   program is not signed: choose "More info", then "Run anyway".
-3. Plug in your radio and open Controls. For a RadioMaster Pocket choose
-   "USB Joystick" on the radio when it asks.
+INSTALLER   Double-click fpvsim-windows-setup.exe. No administrator rights needed.
+PORTABLE    Unpack the whole zip and start fpv_client.exe. Keep the "data" folder next to it.
 
-The flight controller here is the built-in one, which follows Betaflight closely.
-Betaflight itself (SITL) runs on Linux, so you fly it when you join a Linux server.
+Windows may warn about an unknown publisher, because the program is not signed:
+choose "More info", then "Run anyway".
 
-fpv_server.exe and fpv_relay.exe are for hosting. fpv_server.exe writes server.json and
-owner.token into its folder on the first start. Set "flight_controller" to "builtin".
+FLY         Choose "Fly offline". No server is needed.
+CONTROLLER  Plug in your radio by USB and open Settings, Controls. On a RadioMaster
+            Pocket choose "USB Joystick" when the radio asks.
+SLOW?       Settings, Graphics: choose a lower preset.
+ONLINE      Under "Server and name" enter the address and token your server shows.
+
+Offline flight uses the built-in flight controller, which follows Betaflight closely.
+Betaflight itself runs on the server, so you fly it when you join one.
+Settings and lap times are kept in %APPDATA%\fpvsim.
