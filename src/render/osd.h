@@ -11,7 +11,9 @@ struct OsdData {
   int fate, upsideDown, imperial, showSticks, hide, noise;
   int style, pointer, horizon, color;                  // style: 0 classic, 1 minimal, 2 racing, 3 everything
   float cpAge, cpSpeed, cpDelta, cpMs, cpTop, lastMs;  // checkpoint line, shown while 0 < cpAge < 2.5 s
-  int cpLap, cpHasDelta, cpRecord, cpGate;             // hide: OsdHide bits; noise: 0 when damaged, 1 never, 2 always
+  float live;                                          // ms against the lap to beat, right now
+  int hasLive;
+  int cpLap, cpHasDelta, cpRecord, cpGate;  // hide: OsdHide bits; noise: 0 when damaged, 1 never, 2 always
 };
 enum OsdHide { kHideHorizon = 1, kHideLaps = 2, kHideLink = 4, kHideDamage = 8, kHideAll = 32 };
 // Text blocks grow away from their edge or corner, so they can never run into each other.
@@ -21,6 +23,7 @@ struct OsdCell {
   int line;  // 0 is nearest to the edge
   std::string text;
   bool warn = false, good = false;
+  float size = 1;
 };
 template <class S>
 void osdDamage(OsdData& o, const S& s) {  // S: QuadState

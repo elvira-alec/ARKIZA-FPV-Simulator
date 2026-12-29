@@ -8,7 +8,7 @@ static int n = 0, bad = 0;
     n++;                                                         \
     if (!(x)) bad++, printf("FAIL line %d %s\\n", __LINE__, #x); \
   } while (0)
-static bool near(float a, float b) { return std::fabs(a - b) < 0.002f; }
+static bool isNear(float a, float b) { return std::fabs(a - b) < 0.002f; }
 int main() {
   // channels: roll .5, pitch -.25, throttle 75%, yaw -1, arm on, mode low
   const float ch[8] = {0.5f, -0.25f, 0.5f, -1, 1, -1, 0, 0};
@@ -18,7 +18,7 @@ int main() {
     RcInput r = pl.read(b, p, 0.004);
     printf("%s: roll %.2f pitch %.2f throttle %.2f yaw %.2f arm %d mode %d\n", what, r.roll, r.pitch, r.throttle, r.yaw, r.arm,
            r.mode);
-    CHECK(near(r.roll, .5f) && near(r.pitch, -.25f) && near(r.throttle, .75f) && near(r.yaw, -1) && r.arm && r.mode == 0);
+    CHECK(isNear(r.roll, .5f) && isNear(r.pitch, -.25f) && isNear(r.throttle, .75f) && isNear(r.yaw, -1) && r.arm && r.mode == 0);
   };
   PadState usb;
   usb.present = true;

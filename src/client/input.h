@@ -55,7 +55,8 @@ class Pilot {
  public:
   RcInput read(const Bindings&, const PadState&, double dt);
   bool reset = false, viewPressed = false, markPressed = false, menuPressed = false;  // true for one read per press
-  bool keepArm = false;                                                               // a reset leaves the arm switch alone
+  bool camKeys = false;  // up and down arrows tilt the camera, so they do not fly
+  bool keepArm = false;  // a reset leaves the arm switch alone
   void disarm() {
     arm_ = false;
     thr_ = 0;

@@ -181,5 +181,22 @@ inline Rates ratesFromJson(const json& j) {
   r.thrExpo = clampv(j.value("thr_expo", 0.f), 0.f, 1.f);
   return r;
 }
-inline json ratesToJson(const Rates& r) { return {{"type", r.type}, {"rc_rate", r.rcRate}, {"super", r.super}, {"expo", r.expo}, {"limit", r.limit}, {"thr_mid", r.thrMid}, {"thr_expo", r.thrExpo}}; }
+// Parts of a custom quad, on top of the stock quad it is based on.
+inline void buildFromJson(const json& j, QuadConfig& c) {
+  c.motor = j.value("motor", c.motor);
+  c.prop = j.value("prop", c.prop);
+  c.battery = j.value("battery", c.battery);
+  c.esc = j.value("esc", c.esc);
+  c.frame = j.value("frame", c.frame);
+  c.kv = j.value("kv", c.kv);
+  c.payload = j.value("payload_g", c.payload * 1000) / 1000;
+}
+inline json buildToJson(const QuadConfig& c) {
+  return {{"quad", c.preset}, {"motor", c.motor}, {"prop", c.prop}, {"battery", c.battery},
+          {"esc", c.esc},     {"frame", c.frame}, {"kv", c.kv},     {"payload_g", c.payload * 1000}};
+}
+inline json ratesToJson(const Rates& r) {
+  return {{"type", r.type},   {"rc_rate", r.rcRate}, {"super", r.super},     {"expo", r.expo},
+          {"limit", r.limit}, {"thr_mid", r.thrMid}, {"thr_expo", r.thrExpo}};
+}
 }  // namespace fpv

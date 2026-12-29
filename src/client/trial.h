@@ -6,6 +6,7 @@
 namespace fpv {
 struct TrialLap {
   float ms = 0, top = 0;            // lap time, top speed in m/s
+  std::vector<float> trace;         // x, y, z every 0.1 s
   std::vector<float> split, speed;  // per checkpoint: time since the start line, speed through it
 };
 struct Trial {
@@ -18,12 +19,36 @@ struct Trial {
     bool lap = false, hasDelta = false, record = false;
     int gate = 0;
   } pass;
+  bool vsLast = false;  // compare with the lap before instead of the best one
+  const TrialLap& ref() const { return vsLast && !history.empty() ? history.back() : best; }
+  size_t at_ = 0;
+  int64_t lastCmp_ = 0;
+  float live = 0;  // ms ahead (-) or behind (+) at this very place
+  bool hasLive = false;
+  void compare(V3 p, float ms) {
+    const auto& t = ref().trace;
+    size_t n = t.size() / 3;
+    if (n < 3) return void(hasLive = false);
+    auto P = [&](size_t i) { return V3{t[3 * i], t[3 * i + 1], t[3 * i + 2]}; };
+    size_t from = at_ > 5 ? at_ - 5 : 0, to = std::min(n - 1, at_ + 40);
+    double bd = 1e18, when = 0;
+    for (size_t i = from; i < to; i++) {
+      V3 a = P(i), d = P(i + 1) - a;
+      double k = clampv(dot(p - a, d) / std::max(dot(d, d), 1e-9), 0.0, 1.0);
+      V3 q = p - (a + d * k);
+      if (dot(q, q) < bd) bd = dot(q, q), when = i + k, at_ = i;
+    }
+    live = ms - float(when * 100);
+    hasLive = true;
+  }
   bool passed = false;  // set by step(), cleared by the reader
   void restart() {      // back to the start line, keeps the best lap
     int64_t b = lap.best;
     lap = {};
     lap.best = b;
     cur = {};
+    at_ = 0;
+    hasLive = false;
   }
   void set(std::vector<Gate> g, TrialLap b) {
     gates = std::move(g);
@@ -33,12 +58,20 @@ struct Trial {
     lap.best = (int64_t)best.ms;
     cur = {};
     history.clear();
+    at_ = 0;
+    hasLive = false;
   }
   void step(V3 a, V3 b, double speed, int64_t tick, bool records = true) {
     if (gates.empty()) return;
     cur.top = std::max(cur.top, (float)speed);
     LapState was = lap;
     updateLap(gates, lap, a, b, tick);
+    if (was.start >= 0 && lap.start == was.start) {
+      float ms = float(tick - lap.start);
+      if (ms >= cur.trace.size() / 3 * 100 && cur.trace.size() < 18000)
+        cur.trace.insert(cur.trace.end(), {(float)b.x, (float)b.y, (float)b.z});
+      if (tick / 20 != lastCmp_) lastCmp_ = tick / 20, compare(b, ms);
+    }
     if (lap.next == was.next && lap.start == was.start) return;
     pass = {};
     pass.gate = was.next;
@@ -50,8 +83,8 @@ struct Trial {
         pass.lap = true;
         pass.ms = cur.ms;
         pass.top = cur.top;
-        pass.hasDelta = best.ms > 0;
-        pass.delta = cur.ms - best.ms;
+        pass.hasDelta = ref().ms > 0;
+        pass.delta = cur.ms - ref().ms;
         if (!records) lap.best = was.best;
         if (records && (best.ms <= 0 || cur.ms < best.ms)) best = cur, pass.record = true;
         history.push_back(cur);
@@ -59,9 +92,11 @@ struct Trial {
       }
       cur = {};
       cur.top = (float)speed;
+      at_ = 0;
+      hasLive = false;
     } else {
       pass.ms = float(tick - lap.start);
-      if (best.split.size() > (size_t)was.next) pass.hasDelta = true, pass.delta = pass.ms - best.split[was.next];
+      if (ref().split.size() > (size_t)was.next) pass.hasDelta = true, pass.delta = pass.ms - ref().split[was.next];
     }
     cur.split.resize(gates.size());
     cur.speed.resize(gates.size());

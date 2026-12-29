@@ -652,20 +652,92 @@ void drawWorld(const Gate* gate) {
   drawLayer(gW.water);
   rlDisableTexture();
   rlDisableShader();
-  if (gate) {  // corner brackets and an arrow mark the next opening
-    auto& g = *gate;
-    Frame3 f{g.c, Quat::axis({0, 0, 1}, g.yaw)};
-    const Color3 k{255, 214, 40};
-    double L = std::min(0.8, g.w * 0.2), y = g.w / 2 - 0.1, z = g.h / 2 - 0.1;
-    for (int a = -1; a <= 1; a += 2)
-      for (int b = -1; b <= 1; b += 2) {
-        double zz = b > 0 ? z - g.w * 0.12 : -z + 0.15;
-        box(f, {0, a * (y - L / 2), b * zz * (b > 0 ? 1 : -1)}, {0.03, L / 2, 0.035}, k);
-        box(f, {0, a * y, (b > 0 ? zz - L / 2 : zz + L / 2)}, {0.03, 0.035, L / 2}, k);
-      }
-    for (int s = -1; s <= 1; s += 2)
-      box({f.at(0, 0, z * 0.45 + 0.1), f.q * Quat::axis({1, 0, 0}, s * 0.8)}, {0, s * 0.0, 0.28}, {0.03, 0.04, 0.28}, k);
+  if (gate) drawCheckpoint(*gate, 1);
+}
+static const Color3 kGo{40, 255, 90};
+// A pane of green light in the opening. strength fades it, grow opens it up when it was just passed.
+void drawCheckpoint(const Gate& g, float strength, float grow) {
+  Frame3 f{g.c, Quat::axis({0, 0, 1}, g.yaw)};
+  const double y = g.w / 2 * (1 + grow), z = g.h / 2 * (1 + grow), glow = std::min(y, z) * 0.45,
+               bar = std::max(0.03, std::min(y, z) * 0.035);
+  const float t = (float)std::fmod(seconds(), 1000.0), pulse = 0.85f + 0.15f * std::sin(t * 5);
+  rlDrawRenderBatchActive();
+  rlDisableDepthMask();
+  rlDisableBackfaceCulling();
+  rlCheckRenderBatchLimit(200);
+  rlBegin(RL_TRIANGLES);
+  auto quad = [&](V3 a, V3 b, V3 c, V3 d, float outer, float inner) {  // a and b on the outer side
+    col(kGo, outer * strength), vtx(a), vtx(b);
+    col(kGo, inner * strength), vtx(c);
+    col(kGo, outer * strength), vtx(a);
+    col(kGo, inner * strength), vtx(c), vtx(d);
+  };
+  auto P = [&](double a, double b) { return f.at(0, a, b); };
+  auto ring = [&](double y0, double z0, double y1, double z1, float outer, float inner) {
+    const V3 o[4] = {P(-y0, -z0), P(y0, -z0), P(y0, z0), P(-y0, z0)}, n[4] = {P(-y1, -z1), P(y1, -z1), P(y1, z1), P(-y1, z1)};
+    for (int i = 0; i < 4; i++) quad(o[i], o[(i + 1) & 3], n[(i + 1) & 3], n[i], outer, inner);
+  };
+  ring(y, z, y - bar, z - bar, 0.95f, 0.95f);
+  ring(y - bar, z - bar, y - bar - glow, z - bar - glow, 0.50f * pulse, 0.10f);
+  quad(P(-y + bar + glow, -z + bar + glow), P(y - bar - glow, -z + bar + glow), P(y - bar - glow, z - bar - glow),
+       P(-y + bar + glow, z - bar - glow), 0.10f, 0.10f);
+  rlEnd();
+  rlDrawRenderBatchActive();
+  rlEnableBackfaceCulling();
+  rlEnableDepthMask();
+}
+// Chevrons drifting along the flying line, always turned so that the pilot can read them.
+void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, double reach) {
+  if (line.size() < 2) return;
+  size_t at = 0;
+  double bd = 1e18;
+  for (size_t i = 0; i < line.size(); i++) {
+    V3 d = line[i] - pos;
+    if (dot(d, d) < bd) bd = dot(d, d), at = i;
   }
+  double s = 0;
+  for (size_t i = 1; i <= at; i++) s += len(line[i] - line[i - 1]);
+  const double s0 = s;
+  double next = (std::floor(s0 / spacing - 1) + std::fmod(seconds() * 0.9, 1.0) + 1) * spacing;
+  while (next < s0) next += spacing;
+  rlDrawRenderBatchActive();
+  rlDisableDepthMask();
+  rlDisableBackfaceCulling();
+  for (size_t i = at + 1; i < line.size() && s < s0 + reach; i++) {
+    V3 a = line[i - 1], d = line[i] - a;
+    double l = len(d);
+    if (l < 1e-6) continue;
+    for (; next < s + l; next += spacing) {
+      V3 c = a + d * ((next - s) / l), e = c - gEye;
+      double away = len(e), size = spacing * 0.085;
+      float al = float(clampv((away - spacing * 0.5) / (spacing * 0.6), 0.0, 1.0) *
+                       clampv((s0 + reach - next) / (reach * 0.35), 0.0, 1.0));
+      if (al <= 0.02f || away < 0.01) continue;
+      V3 v = e * (1 / away), dir = d * (1 / l), t = dir - v * dot(dir, v), up = V3{0, 0, 1} - v * v.z;
+      t += up * (dot(dir, v) >= 0 ? 0.4 : -0.4);  // straight ahead reads as up
+      if (len(t) < 1e-6) continue;
+      t = norm(t);
+      V3 side = cross(v, t);
+      rlCheckRenderBatchLimit(24);
+      rlBegin(RL_TRIANGLES);
+      for (int pass = 0; pass < 2; pass++) {  // dark rim, then the arrow
+        double k = pass ? size : size * 1.0, w = pass ? 0.42 : 0.62, x = pass ? 1 : 1.12;
+        col(pass ? kGo : Color3{0, 60, 20}, al * (pass ? 0.95f : 0.45f));
+        for (int q = -1; q <= 1; q += 2) {
+          V3 tip = c + t * (k * (pass ? 1.0 : 1.1)), wing = c + side * (q * k * 1.15 * x) - t * (k * (pass ? 0.35 : 0.42)),
+             dn = t * (-k * w * 1.3);
+          V3 o = pass ? V3{} : t * (k * 0.0);
+          vtx(tip + o), vtx(wing + o), vtx(wing + dn);
+          vtx(tip + o), vtx(wing + dn), vtx(tip + dn);
+        }
+      }
+      rlEnd();
+    }
+    s += l;
+  }
+  rlDrawRenderBatchActive();
+  rlEnableBackfaceCulling();
+  rlEnableDepthMask();
 }
 void drawGroundShadow(const V3& p, double r) {  // small shadow below a quad, helps to judge height
   const World& w = *gCur;
@@ -1074,7 +1146,8 @@ void drawOsd(const OsdData& o, int w, int h) {
   const float mx = w * (1 - area) / 2 + std::min(w, h) * 0.035f, my = h * (1 - area) / 2 + std::min(w, h) * 0.035f, cx = w / 2.f,
               cy = h / 2.f;
   for (auto& c : layoutOsd(o)) {
-    float tw = textWidth(c.text, g), x = 0, y = 0;
+    const float g1 = g * c.size;
+    float tw = textWidth(c.text, g1), x = 0, y = 0;
     switch (c.at) {
       case kTopLeft:
         x = mx, y = my + c.line * lh;
@@ -1098,7 +1171,7 @@ void drawOsd(const OsdData& o, int w, int h) {
         x = cx - tw / 2, y = h * 0.64f + c.line * lh;
         break;
     }
-    drawText(std::round(x), std::round(y), g, c.text, c.warn ? red : c.good ? Color3{120, 255, 140} : ink);
+    drawText(std::round(x), std::round(y), g1, c.text, c.warn ? red : c.good ? Color3{120, 255, 140} : ink);
   }
   if (!(o.hide & kHideDamage)) {
     float any = o.hullLoss, s = g * 2.1f;

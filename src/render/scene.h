@@ -45,6 +45,8 @@ WorldStats worldStats();
 void beginScene(const Camera&, int w, int h, const World&);
 void drawWorld(int nextGate);
 void drawWorld(const Gate*);  // marks this opening, or none
+void drawCheckpoint(const Gate&, float strength, float grow = 0);
+void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, double reach);
 void drawGroundShadow(const V3& pos, double radius);
 void drawQuadModel(const DrawQuad&);
 void endScene();

@@ -36,7 +36,6 @@ std::vector<OsdCell> layoutOsd(const OsdData& o) {
   put(kTopRight, mmss(o.flightMs, false));
   if (o.gates && !(o.hide & kHideLaps) && st != 1) {
     put(kTopRight, "LAP " + f("%.0f", o.lap + 1.0) + " " + f("%.0f", o.gate + 1.0) + "/" + f("%.0f", o.gates));
-    if (o.lapMs >= 0) put(kTopRight, mmss(o.lapMs, true));
     if (o.lastMs > 0 && st >= 2) put(kTopRight, "LAST " + mmss(o.lastMs, true));
     if (o.bestMs > 0) put(kTopRight, "BEST " + mmss(o.bestMs, true));
   }
@@ -48,6 +47,13 @@ std::vector<OsdCell> layoutOsd(const OsdData& o) {
   if (st != 1) put(kLowRight, f(su, o.speed * sf));
   if (st == 0 || st == 3) put(kLowRight, f(o.imperial ? "%.0fFT" : "%.0fM", o.alt * (o.imperial ? 3.28084 : 1)));
   if (st == 0 || st == 3) put(kLowMid, o.mode == 1 ? "ANGL" : o.mode == 2 ? "HOR" : "ACRO");
+  // Lap timer: green while faster than the lap to beat, red while slower.
+  if (o.gates && o.lapMs >= 0 && !(o.hide & kHideLaps)) {
+    std::string t = mmss(o.lapMs, true);
+    if (o.hasLive) t += f("  %+.1f", o.live / 1000);
+    c.push_back({kTopMid, 0, t, o.hasLive && o.live > 0, o.hasLive && o.live <= 0, 1.6f});
+    used[kTopMid] = 2;
+  }
   // Checkpoint: speed, and time against the best lap.
   if (o.cpAge > 0 && o.cpAge < 2.5f && !(o.hide & kHideLaps)) {
     auto delta = [&] { return f("%+.2f", o.cpDelta / 1000); };

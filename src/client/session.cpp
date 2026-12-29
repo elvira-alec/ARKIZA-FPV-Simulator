@@ -77,9 +77,7 @@ void NetSession::join(const std::string& name, const json& setup) {
   mapId = j["map"];
   world = World::load(dataDir_ + "/maps/" + mapId + ".json");
   QuadConfig c = db_.quads.at(setup.value("quad", "freestyle5"));
-  c.motor = setup.value("motor", c.motor);
-  c.prop = setup.value("prop", c.prop);
-  c.battery = setup.value("battery", c.battery);
+  buildFromJson(setup, c);
   params_ = buildQuad(db_, c);
   craft_.fc.rates = setup.contains("rates") ? ratesFromJson(setup["rates"]) : Rates{};
   resetQuad(craft_.s, params_, world);
@@ -132,9 +130,7 @@ void NetSession::handleControl(const json& j) {
     if (id == id_) {
       fcName = p["fc"];
       QuadConfig c = db_.quads.at(p["quad"]);
-      c.motor = p["motor"];
-      c.prop = p["prop"];
-      c.battery = p["battery"];
+      buildFromJson(p, c);
       params_ = buildQuad(db_, c);
       craft_.fc.rates = ratesFromJson(p["rates"]);
       for (auto& h : hist_) h.tick = 0;

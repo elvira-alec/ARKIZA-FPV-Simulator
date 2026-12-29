@@ -115,6 +115,18 @@ static std::string fmt(const char* f, ...) {
   va_end(a);
   return b;
 }
+// The same motor wound for another KV. Turns go with 1/KV, so resistance goes with 1/KV^2 and
+// the current it takes and wastes goes with KV.
+Motor rewound(Motor m, double kv) {
+  if (kv <= 0) return m;
+  double k = kv / m.kv;
+  m.kv = kv;
+  m.rDc /= k * k;
+  m.rEff /= k * k;
+  m.i0 *= k;
+  m.iMax *= k;
+  return m;
+}
 std::vector<std::string> validate(const Database& db, const QuadConfig& q) {
   std::vector<std::string> e;
   auto miss = [&](const char* k, const std::string& id, bool ok) {
@@ -125,11 +137,17 @@ std::vector<std::string> validate(const Database& db, const QuadConfig& q) {
             miss("battery", q.battery, db.batteries.count(q.battery)) & miss("ESC", q.esc, db.escs.count(q.esc)) &
             miss("frame", q.frame, db.frames.count(q.frame));
   if (!ok) return e;
-  auto& m = db.motors.at(q.motor);
+  if (q.kv < 0 || (q.kv > 0 && (q.kv < db.motors.at(q.motor).kv * 0.5 || q.kv > db.motors.at(q.motor).kv * 1.6)))
+    e.push_back(fmt("KV out of range: %s can be wound for %.0f to %.0f KV.", db.motors.at(q.motor).name.c_str(),
+                    db.motors.at(q.motor).kv * 0.5, db.motors.at(q.motor).kv * 1.6));
+  const Motor m = rewound(db.motors.at(q.motor), q.kv);
   auto& p = db.props.at(q.prop);
   auto& b = db.batteries.at(q.battery);
   auto& s = db.escs.at(q.esc);
   auto& f = db.frames.at(q.frame);
+  if (q.payload < 0 || q.payload > f.maxBattery * 0.6)
+    e.push_back(
+        fmt("Extra weight out of range: %s carries at most %.0f g besides the battery.", f.name.c_str(), f.maxBattery * 600));
   if (b.mass > f.maxBattery)
     e.push_back(fmt("Battery too heavy for the frame: %s weighs %.0f g, but %s carries at most %.0f g.", b.name.c_str(),
                     b.mass * 1e3, f.name.c_str(), f.maxBattery * 1e3));
@@ -179,7 +197,7 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   }
   QuadParams o;
   o.config = q;
-  o.motor = db.motors.at(q.motor);
+  o.motor = rewound(db.motors.at(q.motor), q.kv);
   o.prop = db.props.at(q.prop);
   o.battery = db.batteries.at(q.battery);
   o.frame = db.frames.at(q.frame);
@@ -212,6 +230,10 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   }
   parts.push_back(box(esc.mass, {0, 0, f.body.z * 0.3}, esc.dims));
   parts.push_back(box(b.mass, f.batteryPos, b.dims));
+  if (q.payload > 0) {
+    double d = std::cbrt(q.payload / 1100);  // about as dense as an action camera
+    parts.push_back(box(q.payload, {f.body.x * 0.3, 0, f.body.z + d / 2}, {d, d, d}));
+  }
   for (auto& x : q.extras) parts.push_back(box(x.mass, x.pos, x.dims));
   V3 c;
   for (auto& x : parts) {

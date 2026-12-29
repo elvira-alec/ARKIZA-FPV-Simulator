@@ -77,11 +77,35 @@ void Synth::render(float* out, int n, float rate) {
           y = beep(t < 0.09f ? 1320.f : 880.f, 0.2f);
           break;
         case Sfx::Gate:
-          y = beep(1046, 0.09f);
+        case Sfx::GateFast:
+        case Sfx::GateSlow: {  // a rush of air and a bell: up when faster, down when slower
+          end = 0.75f;
+          const float up[3] = {1174.7f, 1760.f, 2349.3f}, dn[3] = {1174.7f, 987.8f, 784.f};
+          const bool fast = kind == (int)Sfx::GateFast, slow = kind == (int)Sfx::GateSlow;
+          float rush = std::exp(-(t - 0.06f) * (t - 0.06f) * 500);
+          s.lp += (nz - s.lp) * (0.08f + 0.35f * rush);
+          y = 0.5f * s.lp * rush;
+          for (int n = 0; n < (fast || slow ? 3 : 2); n++) {
+            float q = t - 0.055f * n, f = (slow ? dn : up)[n];
+            if (q > 0)
+              y += 0.13f * std::min(1.f, q * 400) * std::exp(-q * 7) *
+                   (std::sin(kTau * f * q) + 0.35f * std::sin(kTau * f * 2.76f * q) * std::exp(-q * 14) +
+                    0.3f * std::sin(kTau * f * 1.004f * q));
+          }
           break;
+        }
         case Sfx::Lap:
-          y = beep(t < 0.12f ? 1046.f : t < 0.24f ? 1318.f : 1568.f, 0.38f), end = 0.4f;
+        case Sfx::Record: {  // a chord that opens up, with an extra octave for a new best
+          end = 1.6f;
+          const float f[6] = {587.3f, 880.f, 1174.7f, 1480.f, 1760.f, 2349.3f};
+          for (int n = 0; n < (kind == (int)Sfx::Record ? 6 : 4); n++) {
+            float q = t - 0.07f * n;
+            if (q > 0)
+              y += 0.10f * std::min(1.f, q * 300) * std::exp(-q * 3.2f) *
+                   (std::sin(kTau * f[n] * q) + 0.4f * std::sin(kTau * f[n] * 2.005f * q) * std::exp(-q * 6));
+          }
           break;
+        }
         case Sfx::Battery:
           y = beep(2200, 0.12f);
           break;

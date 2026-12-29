@@ -6,7 +6,7 @@ namespace fpv {
 struct Volumes {
   float master = 0.7f, motor = 0.8f, wind = 0.6f, effects = 0.8f;
 };
-enum class Sfx { None, Hit, Explosion, Splash, Snap, Arm, Disarm, Gate, Lap, Battery };
+enum class Sfx { None, Hit, Explosion, Splash, Snap, Arm, Disarm, Gate, GateFast, GateSlow, Lap, Record, Battery };
 class Synth {
  public:
   // Called from the game loop.

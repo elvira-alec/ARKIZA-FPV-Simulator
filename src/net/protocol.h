@@ -3,7 +3,7 @@
 #include "net.h"
 #include "physics.h"
 namespace fpv {
-constexpr int kProto = 2, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
+constexpr int kProto = 3, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
 enum : uint8_t { kInput = 1, kState = 2 };
 struct InputSample {
   int16_t roll = 0, pitch = 0, yaw = 0;

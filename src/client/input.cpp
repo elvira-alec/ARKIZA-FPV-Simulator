@@ -193,13 +193,14 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt) {
     if (k.invert) v = -v;
     return true;
   };
+  auto IsDown = [&](int k) { return k && !(camKeys && (k == KEY_UP || k == KEY_DOWN)) && IsKeyDown(k); };
   auto keys = [&](int c) {
     auto& k = b.ch[c];
-    return (k.keyPos && IsKeyDown(k.keyPos) ? 1.f : 0.f) - (k.keyNeg && IsKeyDown(k.keyNeg) ? 1.f : 0.f);
+    return (IsDown(k.keyPos) ? 1.f : 0.f) - (IsDown(k.keyNeg) ? 1.f : 0.f);
   };
   auto down = [&](int c) {
     auto& k = b.ch[c];
-    return (k.button >= 0 && k.button < (int)p.buttons.size() && p.buttons[k.button]) || (k.keyPos && IsKeyDown(k.keyPos));
+    return (k.button >= 0 && k.button < (int)p.buttons.size() && p.buttons[k.button]) || IsDown(k.keyPos);
   };
   RcInput r;
   float* out[4] = {&r.roll, &r.pitch, nullptr, &r.yaw};

@@ -2,6 +2,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <chrono>
+#include "../src/client/trial.h"
+#include "route.h"
 #include "physics.h"
 using namespace fpv;
 static int fails = 0, checks = 0;
@@ -331,6 +334,65 @@ int main(int argc, char** argv) {
     }
   else
     printf("SITL comparison skipped: no betaflight_sitl path given\n");
+  // --- time trial: the live difference follows the pilot, records keep the faster lap
+  {
+    Trial t;
+    std::vector<Gate> g(4);
+    for (int i = 0; i < 4; i++) {
+      double a = i * kPi / 2;
+      g[i].c = {30 * std::cos(a), 30 * std::sin(a), 5};
+      g[i].yaw = a + kPi / 2;
+      g[i].w = g[i].h = 4;
+    }
+    t.set(g, {});
+    int64_t tk = 1;
+    double a = -.1;
+    float mid = 0;
+    bool had = false;
+    auto lap = [&](double speed) {  // around the circle at this speed
+      int laps = t.lap.laps;
+      for (int i = 0; i < 100000 && t.lap.laps == laps; i++, tk++) {
+        auto P = [&](double q) { return V3{30 * std::cos(q), 30 * std::sin(q), 5}; };
+        double b = a + speed / 30 * 1e-3;
+        t.step(P(a), P(b), speed, tk);
+        a = b;
+        if (std::fmod(a, 2 * kPi) > 3 && std::fmod(a, 2 * kPi) < 3.01) mid = t.live, had = t.hasLive;
+      }
+    };
+    lap(20);
+    CHECK(t.best.ms > 9300 && t.best.ms < 9500, "first lap %.0f ms", t.best.ms);
+    CHECK(!had, "nothing to compare with on the first lap");
+    lap(25);
+    CHECK(had && std::fabs(mid + 3 * 30 / 20. * 1000 - 3 * 30 / 25. * 1000) < 60, "faster lap shows %.0f ms half way", mid);
+    CHECK(t.pass.record && t.pass.delta < -1800, "new best");
+    lap(22);
+    CHECK(had && mid > 400 && !t.pass.record && t.pass.delta > 0, "slower lap shows %.0f ms", mid);
+    CHECK(t.history.size() == 3 && std::fabs(t.best.top - 25) < .1, "history and top speed");
+  }
+  // --- flying line: every leg on every map is found and touches nothing
+  for (const char* id : {"race", "park", "open", "site", "town"}) {
+    World w = World::load(data + "/maps/" + id + ".json");
+    auto t0 = std::chrono::steady_clock::now();
+    int bad = 0, touch = 0, n = (int)w.gates.size();
+    double way = 0, air = 0;
+    for (int i = 0; i <= n; i++) {
+      auto dir = [&](int k) { return V3{std::cos(w.gates[k].yaw), std::sin(w.gates[k].yaw), 0}; };
+      int a = (i + n - 1) % n, k = i % n;
+      V3 from = i ? w.gates[a].c : w.spawn + V3{0, 0, 1.7};
+      auto l = planLeg(w, from, i ? dir(a) : V3{}, w.gates[k].c, dir(k), .9);
+      bad += l.empty();
+      for (size_t q = 1; q < l.size(); q++) {
+        V3 nn;
+        double d;
+        way += len(l[q] - l[q - 1]);
+        touch += w.contact(l[q], .25, nn, d);
+      }
+      air += len(w.gates[k].c - from);
+    }
+    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    printf("route %-5s %2d legs, %4.0f m flown for %4.0f m straight, planned in %.0f ms\n", id, n + 1, way, air, ms);
+    CHECK(!bad && !touch, "%s: %d legs without a route, %d points touch something", id, bad, touch);
+  }
   // --- rate profiles: text import/export and every curve against the firmware itself
   {
     Rates r = betaflightDefaultRates(), q;

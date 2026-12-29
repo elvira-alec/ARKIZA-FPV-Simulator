@@ -4,7 +4,7 @@
 #include "session.h"
 using namespace fpv;
 int main(int argc, char** argv) {
-  std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*";
+  std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*", build = "{}";
   int port = 7777, secs = 10;
   Impair im;
   bool quiet = false, crash = false;
@@ -28,6 +28,8 @@ int main(int argc, char** argv) {
       im.jitterMs = std::stod(v);
     else if (a == "--loss")
       im.loss = std::stod(v) / 100;
+    else if (a == "--build")  // parts of a custom quad, as JSON
+      build = v;
     else if (a == "--pin")
       pin = v;
     else if (a == "--crash")  // dives into the ground at full throttle and reports the damage
@@ -51,7 +53,9 @@ int main(int argc, char** argv) {
     s.connect(host, port, tok, pin, fp);
     auto p = s.probe();
     if (!quiet) printf("probe: tls rtt %.2f ms, %.0f Mbit/s\n", p.rttMs, p.mbps);
-    s.join("bot", {{"quad", quad}});
+    json q = json::parse(build);
+    q["quad"] = quad;
+    s.join("bot", q);
     uint64_t t0 = nowUs(), sum = 0, n = 0, worst = 0;
     bool flew = false;
     double maxZ = 0;
@@ -88,8 +92,9 @@ int main(int argc, char** argv) {
     }
     if (crash) {
       auto& q = s.own().s;
-      printf("crash test: god_mode=%d crashed=%d fate=%d hull=%.2f props=%.2f/%.2f/%.2f/%.2f arms=%.2f/%.2f/%.2f/%.2f\n", s.rules().god,
-             q.crashed, (int)q.fate, q.hull, q.prop[0], q.prop[1], q.prop[2], q.prop[3], q.arm[0], q.arm[1], q.arm[2], q.arm[3]);
+      printf("crash test: god_mode=%d crashed=%d fate=%d hull=%.2f props=%.2f/%.2f/%.2f/%.2f arms=%.2f/%.2f/%.2f/%.2f\n",
+             s.rules().god, q.crashed, (int)q.fate, q.hull, q.prop[0], q.prop[1], q.prop[2], q.prop[3], q.arm[0], q.arm[1],
+             q.arm[2], q.arm[3]);
       return 0;
     }
     auto& k = s.stats;

@@ -460,9 +460,7 @@ struct Server {
     std::string preset = q.value("quad", c.preset.empty() ? "freestyle5" : c.preset);
     if (!db.quads.count(preset)) throw std::runtime_error("Unknown quad '" + clean(preset, 32) + "'.");
     if (preset != c.preset) c = db.quads.at(preset);
-    c.motor = q.value("motor", c.motor);
-    c.prop = q.value("prop", c.prop);
-    c.battery = q.value("battery", c.battery);
+    buildFromJson(q, c);
     QuadParams np = buildQuad(db, c);
     Rates r = q.contains("rates") ? ratesFromJson(q["rates"]) : p.rates;
     std::unique_ptr<SitlFc> f;
@@ -481,15 +479,11 @@ struct Server {
   }
   json roster() {
     json a = json::array();
-    for (auto& [s, p] : players)
-      a.push_back({{"id", p->id},
-                   {"name", p->name},
-                   {"quad", p->cfg.preset},
-                   {"motor", p->cfg.motor},
-                   {"prop", p->cfg.prop},
-                   {"battery", p->cfg.battery},
-                   {"rates", ratesToJson(p->rates)},
-                   {"fc", p->sitl ? "betaflight" : "builtin"}});
+    for (auto& [s, p] : players) {
+      json e = buildToJson(p->cfg);
+      e.update({{"id", p->id}, {"name", p->name}, {"rates", ratesToJson(p->rates)}, {"fc", p->sitl ? "betaflight" : "builtin"}});
+      a.push_back(e);
+    }
     return {{"type", "roster"}, {"map", mapId}, {"players", a}};
   }
   void broadcastRoster() {
