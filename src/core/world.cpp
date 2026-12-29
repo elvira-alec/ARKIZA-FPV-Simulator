@@ -383,20 +383,21 @@ World World::load(const std::string& path) {
     for (auto& e : j.value("lines", json::array()))
       lines.push_back({points(e), e["width"], e.value("depth", 0.0), e["type"] == "river"});
     buildTerrain(w, j["terrain"], lines);
-    w.spawn = {j["spawn"][0], j["spawn"][1], 0};
-    {  // a small platform to start from, above the highest ground it covers
-      const double ca = std::cos(w.spawnYaw), sa = std::sin(w.spawnYaw);
-      double top = std::max(w.ground(w.spawn.x, w.spawn.y), w.waterZ);
+    // A small platform to start from, above the highest ground it covers.
+    auto platform = [&](double x, double y, double yaw, double rise, int variant) {
+      const double ca = std::cos(yaw), sa = std::sin(yaw);
+      double top = std::max(w.ground(x, y), w.waterZ);
       for (double a : {-kPadHalf, 0.0, kPadHalf})
-        for (double b : {-kPadHalf, 0.0, kPadHalf})
-          top = std::max(top, w.ground(w.spawn.x + a * ca - b * sa, w.spawn.y + a * sa + b * ca));
-      w.spawn.z = top + 0.35;
+        for (double b : {-kPadHalf, 0.0, kPadHalf}) top = std::max(top, w.ground(x + a * ca - b * sa, y + a * sa + b * ca));
       PropDef pad;
       pad.type = "launch_pad";
-      pad.pos = w.spawn;
-      pad.yaw = w.spawnYaw;
+      pad.pos = {x, y, top + rise};
+      pad.yaw = yaw;
+      pad.variant = variant;
       addProp(w, pad);
-    }
+      return pad.pos;
+    };
+    w.spawn = platform(j["spawn"][0], j["spawn"][1], w.spawnYaw, 0.35, 0);
 
     struct Keep {
       double x, y, r;
@@ -455,6 +456,11 @@ World World::load(const std::string& path) {
         for (auto& p : swing(a.c, a.dir(), b.c, b.dir()))
           if (p.z - w.ground(p.x, p.y) < 9 && len(p - V3{keep.back().x, keep.back().y, p.z}) > 1.5) keep.push_back({p.x, p.y, 3});
       }
+      if (e.contains("start")) {
+        t.pad = true;
+        t.startYaw = e["start"][2].get<double>() * kPi / 180;
+        t.start = platform(e["start"][0], e["start"][1], t.startYaw, 0.5, 1);
+      }
       w.tracks.push_back(std::move(t));
     }
     uint32_t rs = 5000;
@@ -482,6 +488,7 @@ World World::load(const std::string& path) {
           ok = std::fabs(g - z) < tilt * 0.22 && g > w.waterZ + 0.4;
         }
         for (auto& k : keep) ok = ok && std::hypot(x - k.x, y - k.y) > (small ? k.r * 0.5 : k.r + gap * 0.5);
+        for (auto& t : w.tracks) ok = ok && (!t.pad || std::hypot(x - t.start.x, y - t.start.y) > 2);
         if (!ok) continue;
         PropDef p;
         p.type = types[size_t(hash01(i, 3, rs) * types.size()) % types.size()];

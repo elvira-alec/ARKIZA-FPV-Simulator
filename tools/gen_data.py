@@ -152,7 +152,7 @@ for i in range(5):
         x=-52+i*8.2+U(-.5,.5); y=-57+j*6.6+U(-.4,.4)
         if rng.random()<.12: continue
         yard.append(prop('container_stack' if rng.random()<.32 else 'container',x,y,rng.choice([0,0,90])+U(-4,4),variant=int(rng.random()<.35),clear=4))
-site=dict(id='site',name='Construction Site',size=84,spawn=[-14,-22],spawn_yaw_deg=3,water_z=-6,
+site=dict(id='site',name='Construction Site',size=84,spawn=[-11.84,-17.08],spawn_yaw_deg=-21.7,water_z=-6,
  theme=dict(sky_top=[104,146,190],sky_low=[214,218,214],fog=[208,210,206],water=[110,120,96],peak=[136,144,154],sun=[-.5,-.5,.6],fog_dist=460,peaks=.5),
  terrain=dict(seed=41,cell=2,extent=150,amplitude=.7,scale=26,base=2,edge_height=16,palette=dict(grass=[158,134,100],grass2=[136,124,88],rock=[128,116,100],dirt=[178,158,126],sand=[170,140,100]),features=[flat(-2,8,24,2,5),flat(-38,38,14,2,5),flat(30,22,17,2,5),flat(42,-4,12,2,5),flat(29,-46,9,-2.4,3.2),flat(-14,-22,4,2,5)]+[flat(x,y,4,2,5) for x,y in pts]),
  lines=[dict(type='path',points=pts,closed=True,width=3.2)],
@@ -337,4 +337,18 @@ c=Course(opn,'harbour','Harbour')
 c.gate(80,-134,-50).air(91.5,-148.5,3.24,-56,5.6,4.6).air(82,-174,12.4,180,7,5).air(41.6,-160.2,6.25,214,6.4,5.6).air(18.4,-175.8,7.89,214,6.4,5.6).air(12,-140,14,70,8,6).air(110,10,3.6,25,4,5).air(134,-30,8,-100,8,6)
 c=Course(town,'cathedral','Cathedral')
 c.gate(-14,35,0).loop(1,35,0).air(16.5,35,8.11,0,3.5,3.5).air(35.8,35,3.02,0,4.2,4.7).air(63,45,10,90,6,5).air(46,57,19,185,6,5).air(18.8,43.6,18.5,180,3.5,3.5).air(-3,45.5,2.06,180,3.8,3.9).air(-23.6,35,3.02,0,4.2,4)
+# ---- start platforms ----
+# x, y and direction of the box each track starts from: close to its start portal, facing it, and at least 3 m away from
+# the line of every track of the map, so that it is not in the way at the end of a lap. tests/test_tracks.cpp checks this.
+# The round of the building site starts from the platform of the map.
+STARTS=dict(
+  race=dict(round=(67.81,-9.01,101.4),arches=(29.5,94,-104),farm=(-42.36,7.05,-64.3),abbey=(109.5,27,-99.5),cable=(8.13,48.31,35.9)),
+  park=dict(round=(-10,7.5,29.4),keep=(3,64.5,-70.6),village=(-13,-50,180),ruin=(-12.5,-80,-96.1),church=(-16,-24.5,160.7)),
+  open=dict(round=(-28.71,-17.25,14.5),bando=(-115.97,-48.27,64.4),light=(-191.11,-179.02,173.4),arches=(71.62,-121.18,87.6),harbour=(71.66,-127.95,-36)),
+  site=dict(crane=(-16.39,-26.67,-57.1),north=(45.5,66,-146.3),hall=(35.37,-21.83,103.5),gantry=(6.5,-80,33.7)),
+  town=dict(round=(-41.56,-50.73,12.5),belfry=(37.06,-72.5,80.9),attic=(-60.87,2.18,-6.3),wall=(-65,70.71,32.7),cathedral=(-32,34,3.2)),
+)
+for m in(race,park,opn,site,town):
+    for t in m['tracks']:
+        if t['id'] in STARTS[m['id']]: t['start']=list(STARTS[m['id']][t['id']])
 for m in(race,park,opn,site,town): json.dump(m,open(f"{root}/maps/{m['id']}.json",'w'),separators=(',',':'))

@@ -214,6 +214,34 @@ int main(int argc, char** argv) {
           res.push_back({room >= (small ? .35 : .55), b});
           snprintf(b, sizeof b, "%s: turn of %.1f m radius for %s towards checkpoint %d", name.c_str(), turn, quad, nt);
           res.push_back({turn >= 1.3, b});
+          // The start platforms, of all tracks and of the map, are never in the way, and this track's leads into it.
+          for (size_t o = 0; o <= w.tracks.size(); o++) {
+            const bool map = o == w.tracks.size();
+            if (!map && !w.tracks[o].pad) continue;
+            const V3 pad = (map ? w.spawn : w.tracks[o].start) + V3{0, 0, .3};
+            double gap = 1e9;
+            for (auto& l : legs)
+              for (size_t i = 1; i < l.size(); i++) gap = std::min(gap, len((l[i] + l[i - 1]) * .5 - pad));
+            snprintf(b, sizeof b, "%s: platform of %s is %.1f m from the line", name.c_str(),
+                     map ? "the map" : w.tracks[o].id.c_str(), gap);
+            res.push_back({gap >= 2.9, b});
+          }
+          for (int slot = 0; slot < 10; slot++) {
+            QuadState q;
+            resetQuad(q, p, w, slot, int(&t - w.tracks.data()));
+            V3 nn;
+            double d;
+            res.push_back({!w.contact(q.pos + V3{0, 0, .35}, .3, nn, d), name + ": no room on the platform"});
+          }
+          {
+            const V3 at = t.pad ? t.start : w.spawn, to = t.gates[0].c - at;
+            const double yaw = t.pad ? t.startYaw : w.spawnYaw;
+            auto l = planLeg(w, at + V3{0, 0, 1.3}, {}, t.gates[0].c, t.gates[0].dir(), want, .6, want);
+            snprintf(b, sizeof b, "%s: bad way from the platform to the start portal", name.c_str());
+            res.push_back({!l.empty() && tightest(l) >= 2 && std::hypot(to.x, to.y) < 20 &&
+                               std::cos(yaw) * to.x + std::sin(yaw) * to.y > .95 * std::hypot(to.x, to.y),
+                           b});
+          }
           if (!all) continue;
           Flown f = fly(w, t, whole(legs, small ? 9 : 13, small ? 9 : 14, small ? 5 : 8), p);
           res.push_back({f.ok, name + ": " + quad + " " + f.why});

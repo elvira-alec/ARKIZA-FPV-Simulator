@@ -44,6 +44,9 @@ struct Gate {
 struct Track {
   std::string id, name;
   std::vector<Gate> gates;
+  bool pad = false;  // has its own platform in front of the start portal, out of the way of every lap
+  V3 start;          // the middle of its top
+  double startYaw = 0;
 };
 struct Path {
   std::vector<V3> p;  // left and right edge points, alternating
@@ -110,7 +113,7 @@ struct PropDef {
   uint32_t seed = 1;
   int variant = 0;
 };
-constexpr double kPadHalf = 0.9;       // half the width of the platform where the quads start
+constexpr double kPadHalf = 0.9;       // half the width of the platforms where the quads start
 void addProp(World&, const PropDef&);  // throws on an unknown type
 double hash01(uint32_t a, uint32_t b, uint32_t c);
 }  // namespace fpv

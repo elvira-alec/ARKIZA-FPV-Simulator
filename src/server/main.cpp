@@ -263,7 +263,7 @@ struct Server {
     }
     broadcastRoster(b);
   }
-  void respawn(Player& p) {
+  void respawn(Player& p, int track = -1) {
     double used = 0;
     (void)used;
     uint32_t sd = p.craft.seed;
@@ -273,7 +273,7 @@ struct Server {
     p.craft = Craft{};
     p.craft.seed = sd;
     p.craft.fc.rates = r;
-    resetQuad(p.craft.s, p.params, *p.lobby->world, p.slot);
+    resetQuad(p.craft.s, p.params, *p.lobby->world, p.slot, track);
     p.epoch++;
     p.flightTicks = 0;
     p.courses.restart();
@@ -359,7 +359,7 @@ struct Server {
       if (e.block == b) p.held = e.s;
     }
     bool rst = p.held.flags & 8;
-    if (rst && !p.resetHeld) respawn(p);
+    if (rst && !p.resetHeld) respawn(p, resetTrack(p.held));
     p.resetHeld = rst;
     RcInput r = unpackRc(p.held);
     if (nowUs() - p.lastRxUs > 1000000) { r = RcInput{}; }  // link lost: failsafe disarm

@@ -2,6 +2,13 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.11
+- Every track starts from its own wooden platform, facing its start portal and out of the way of every lap.
+- A reset while flying a track, or after crashing on it, leads back to the platform of that track. Fly away somewhere else and it leads to the start of the map again.
+- "Reset goes to" in the pause menu picks a track to start from.
+- Online: needs a server of version 1.0.11.
+- The start of the construction site moved, it was close to the line of a track.
+
 ## 1.0.10
 - "Show stick inputs" under Settings, Camera and OSD draws both sticks in flight, for a controller and for keyboard and mouse. It works with the OSD off too.
 - Fixed: circles of the OSD were invisible, such as the dot and circle pointers and the propellers in the damage picture.

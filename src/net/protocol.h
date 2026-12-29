@@ -3,7 +3,7 @@
 #include "net.h"
 #include "physics.h"
 namespace fpv {
-constexpr int kProto = 6, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
+constexpr int kProto = 7, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
 constexpr int kLobbySize = 10;         // most pilots on one map, one colour for each
 enum : uint8_t { kInput = 1, kState = 2 };
 // Paint numbers (kPaint) of the pilots of a lobby, told apart even when far away.
@@ -12,12 +12,13 @@ struct InputSample {
   int16_t roll = 0, pitch = 0, yaw = 0;
   uint16_t throttle = 0;
   uint8_t flags = 0;
-};  // flags: 1 arm, 2-4 mode, 8 reset
-inline InputSample packRc(const RcInput& r, bool reset) {
+};  // flags: 1 arm, 2-4 mode, 8 reset, 16-128 where to: 0 the platform of the map, otherwise track + 1
+inline InputSample packRc(const RcInput& r, bool reset, int track = -1) {
   auto q = [](float v) { return (int16_t)std::lround(clampv(v, -1.f, 1.f) * 32767); };
   return {q(r.roll), q(r.pitch), q(r.yaw), (uint16_t)std::lround(clampv(r.throttle, 0.f, 1.f) * 65535),
-          (uint8_t)((r.arm ? 1 : 0) | (r.mode & 3) << 1 | (reset ? 8 : 0))};
+          (uint8_t)((r.arm ? 1 : 0) | (r.mode & 3) << 1 | (reset ? 8 : 0) | clampv(track + 1, 0, 15) << 4)};
 }
+inline int resetTrack(const InputSample& s) { return (s.flags >> 4) - 1; }
 inline RcInput unpackRc(const InputSample& s) {
   RcInput r;
   r.roll = s.roll / 32767.f;

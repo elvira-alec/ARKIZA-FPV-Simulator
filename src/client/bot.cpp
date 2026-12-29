@@ -26,7 +26,7 @@ static void follow(const std::vector<V3>& line, const Craft& c, size_t& at, RcIn
 }
 int main(int argc, char** argv) {
   std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*", build = "{}", lobby, name = "bot";
-  int port = 7777, secs = 10, track = -1;
+  int port = 7777, secs = 10, track = -1, start = -1;
   Impair im;
   bool quiet = false, crash = false, list = false;
   for (int i = 1; i + 1 < argc; i += 2) {
@@ -59,6 +59,8 @@ int main(int argc, char** argv) {
       name = v;
     else if (a == "--track")  // flies through the start portal of this track
       track = std::stoi(v);
+    else if (a == "--start")  // resets to the platform of this track after 3 s and stays there
+      start = std::stoi(v);
     else if (a == "--list")  // print the lobbies and leave
       list = v == "1";
     else if (a == "--crash")  // dives into the ground at full throttle and reports the damage
@@ -133,7 +135,8 @@ int main(int argc, char** argv) {
         if (crash && t > 4) r.throttle = 1, r.pitch = 1, r.roll = r.yaw = 0, r.mode = 0;
       }
       uint64_t a = nowUs();
-      s.update(r, false);
+      if (start >= 0 && t > 3) r = {};
+      s.update(r, start >= 0 && t > 3 && t < 3.2, start);
       uint64_t d = nowUs() - a;
       sum += d;
       n++;
@@ -152,6 +155,11 @@ int main(int argc, char** argv) {
              s.rules().god, q.crashed, (int)q.fate, q.hull, q.prop[0], q.prop[1], q.prop[2], q.prop[3], q.arm[0], q.arm[1],
              q.arm[2], q.arm[3]);
       return 0;
+    }
+    if (start >= 0) {
+      const double off = len(s.own().s.pos - s.world.tracks.at(start).start);
+      printf("start=%d off=%.2f m\n", start, off);
+      return off < 1 ? 0 : 1;
     }
     if (track >= 0) printf("track=%d next=%d timed=%d\n", s.boardTrack(), s.lap().next, s.lap().start >= 0);
     auto& k = s.stats;

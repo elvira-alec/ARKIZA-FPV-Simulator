@@ -28,6 +28,7 @@ r=0; for i in $(seq 10); do wait ${bots[$i]} || r=1; done
 [ $r = 0 ] && [ "$(cat b/*.txt | grep -c 'others=9')" = 10 ]; ck $? "all ten fly and see the nine others"
 grep "controller=" b/1.txt
 [ "$(cat b/*.txt | grep -o 'colour [0-9]*' | sort -u | wc -l)" = 10 ]; ck $? "ten different colours"
+bot b $C --seconds 7 --lobby "Start:town" --start 3 > b/start.txt 2>&1; ck $? "a reset leads to the platform of the track"; grep -h start= b/start.txt; sleep .5
 bot b $C --seconds 28 --lobby "Tracks:site" --track 1 > b/track.txt 2>&1 & t1=$!; bot b $C --seconds 28 --lobby "More:race" --track 3 > b/track3.txt 2>&1; wait $t1
 grep -h track= b/track.txt b/track3.txt
 grep -q "track=1 next=1 timed=1" b/track.txt && grep -q "track=3 next=1 timed=1" b/track3.txt; ck $? "the start portal decides which track is timed"

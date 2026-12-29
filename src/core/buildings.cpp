@@ -388,6 +388,17 @@ void pallet(Build& b) {
 }
 void launchPad(Build& b) {  // the top is at height 0, the legs reach into sloping ground
   const double h = kPadHalf;
+  if (b.d.variant) {  // the start of a track: a wooden box, the arrow points at the start portal
+    for (int i = 0; i < 6; i++) b.box({-h + h / 6 * (2 * i + 1), 0, -.05}, {h / 3 - .02, 2 * h, .1}, b.vary(kPlank, .10));
+    b.box({0, 0, -.85}, {2 * h - .1, 2 * h - .1, 1.5}, b.vary(C{122, 84, 50}, .04));
+    for (double s : {-1., 1.}) {
+      b.box({0, s * (h + .03), -.07}, {2 * h + .12, .06, .16}, kOrange);
+      b.box({s * (h + .03), 0, -.07}, {.06, 2 * h, .16}, kOrange);
+      for (double t : {-1., 1.}) b.box({s * (h - .05), t * (h - .05), -.85}, {.14, .14, 1.5}, kPlank);
+      b.box({.38, s * .2, 0}, {.72, .13, .012}, kWhite, Quat::axis({0, 0, 1}, -s * .7));
+    }
+    return;
+  }
   b.box({0, 0, -.05}, {2 * h, 2 * h, .1}, kPlank);
   for (double s : {-1., 1.}) {
     b.box({0, s * (h + .03), -.07}, {2 * h + .12, .06, .16}, kOrange);

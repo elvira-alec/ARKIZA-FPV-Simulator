@@ -30,7 +30,8 @@ struct SimOptions {
   bool sensors = true;
   Rules rules;
 };
-void resetQuad(QuadState&, const QuadParams&, const World&, int slot = 0);
+// track: starts on the platform of that track, if it has one, otherwise on the one of the map.
+void resetQuad(QuadState&, const QuadParams&, const World&, int slot = 0, int track = -1);
 FcIn sensorRead(QuadState&, const V3& prevW, const SimOptions&, uint32_t seed, uint64_t tick, double dt);
 void physicsStep(QuadState&, const QuadParams&, const World&, const float motor[4], const SimOptions&, uint32_t seed,
                  uint64_t tick, double dt);

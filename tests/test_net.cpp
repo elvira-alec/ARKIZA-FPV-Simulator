@@ -48,6 +48,7 @@ int main() {
   rc.mode = 2;
   for (int i = 0; i < 12; i++) ip.samples.push_back(packRc(rc, i == 1));
   CHECK(decode(encode(ip), iq) && iq.samples.size() == 12 && iq.newestBlock == 1234);
+  CHECK(resetTrack(iq.samples[0]) == -1 && resetTrack(packRc(rc, true, 0)) == 0 && resetTrack(packRc(rc, true, 4)) == 4);
   RcInput r2 = unpackRc(iq.samples[0]);
   CHECK(std::fabs(r2.roll + 0.5f) < 1e-4 && std::fabs(r2.throttle - 0.25f) < 1e-4 && r2.arm && r2.mode == 2);
 

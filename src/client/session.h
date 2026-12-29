@@ -61,7 +61,8 @@ class NetSession {
   std::vector<Score> scores() const;         // best lap first, all on the track below
   int boardTrack() const { return track_; }  // index in world.tracks: the one we flew last
   void sendControl(const json&);
-  void update(const RcInput&, bool reset);  // call every frame, or faster
+  // Call every frame, or faster. track: whose platform a reset leads to, -1 for the one of the map.
+  void update(const RcInput&, bool reset, int track = -1);
   const Craft& own() const { return craft_; }
   V3 viewPos() const;
   Quat viewQuat() const;

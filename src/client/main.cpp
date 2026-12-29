@@ -330,6 +330,8 @@ struct App {
   int onTrack = 0;
   fpv::V3 lastVel, eyeHold;
   bool holding = false, askReset = false, recording = false;
+  int home_ = -1;           // see chooseHome
+  bool homePicked = false;  // chosen in the menu, the next reset goes there
   fpv::Trial trial;
   fpv::RoutePlanner route;
   fpv::Gate ghost;  // the checkpoint just passed, fading
@@ -526,7 +528,7 @@ struct App {
     craft.seed = sd;
     craft.fc.sawDisarm = saw;
     craft.fc.rates = st.profiles[st.prof()];
-    fpv::resetQuad(craft.s, prm, world);
+    fpv::resetQuad(craft.s, prm, world, 0, home_);
     trial.restart();
     lastLaps = lastGate = 0;
     flight = 0;
@@ -544,6 +546,7 @@ struct App {
     if (st.course == 0) tracks = map().tracks;
     if (st.course == 1 && st.courses.count(mapId())) tracks.push_back({"own", "", st.courses[mapId()]});
     recording = false;
+    home_ = -1, homePicked = false;
     draft.clear();
     const auto& pr = net ? net->params() : prm;
     std::vector<std::vector<fpv::Gate>> g;
@@ -562,6 +565,12 @@ struct App {
     trial.vsLast = st.versus == 1;
     route.use(k);
     leaving.reset();
+  }
+  // Where a reset leads: the platform of the track being flown, or the one of the map (-1).
+  void chooseHome(int k) { home_ = st.course == 0 && k >= 0 && k < (int)tracks.size() && tracks[k].pad ? k : -1; }
+  void watchHome(fpv::V3 pos, bool flies) {  // after flying away somewhere else, a reset leads to the map's again
+    if (trial.racing()) chooseHome(onTrack), homePicked = false;
+    if (home_ >= 0 && !homePicked && !trial.racing() && flies && fpv::len(pos - tracks[home_].start) > 45) home_ = -1;
   }
   // One step of the flight for the timer. In free flight every start portal is open, and the one flown through decides.
   void timeIt(fpv::V3 a, fpv::V3 b, double speed, int64_t at, bool records) {
@@ -2568,11 +2577,21 @@ struct App {
       scr = Screen::Fly;
       return;
     }
-    if (row(i++, y += d, "New quad at the start", fpv::describe(binds.ch[fpv::kReset], false, pad.present, xbox()), false) == 2) {
+    if (row(i++, y += d, "Reset now", fpv::describe(binds.ch[fpv::kReset], false, pad.present, xbox()), false) == 2) {
       askReset = true;
       scr = Screen::Fly;
       return;
     }
+    bool pads = false;
+    for (auto& t : tracks) pads |= t.pad;
+    if (pads)
+      if (int r = row(i++, y += d, "Reset goes to", home_ < 0 ? "start of the map" : "start of " + tracks[home_].name, true)) {
+        const int n = (int)tracks.size() + 1;  // 0 is the map
+        int k = home_ + 1;
+        do k = (k + r + n) % n;
+        while (k && !tracks[k - 1].pad);
+        home_ = k - 1, homePicked = true;
+      }
     if (net && row(i++, y += d, "Lobbies",
                    net->lobby.name + ", " + std::to_string(net->scores().size()) + " of " + std::to_string(net->lobby.max),
                    false) == 2) {
@@ -2846,7 +2865,7 @@ struct App {
     bool armed;
     std::vector<fpv::RemoteQuad> rem;
     if (net) {
-      if (!paused) net->update(rc, rst);
+      if (!paused) net->update(rc, rst, home_);
       if (!net->alive()) {
         std::string e = net->lastError.empty() ? "Connection to the server was lost." : net->lastError;
         leave();
@@ -2896,6 +2915,7 @@ struct App {
       pos = s->pos + s->vel * (acc * 1e-3);
       q = s->q * fpv::Quat::rotvec(s->w * (acc * 1e-3));
     }
+    if (rst && !paused) homePicked = false;
     if (paused) dt = 0;
     if (w->uid != courseUid) courseUid = w->uid, setCourse();  // the server changed the map
     if (!paused && pilot.trackPressed && !recording) toggleTrack();
@@ -2936,6 +2956,7 @@ struct App {
     } else {
       leaving.reset();
     }
+    if (!paused) watchHome(pos, armed && !s->crashed && !rst);
     if (armed) flight += dt;
     if (s->crashed && pilot.reset) flight = 0;
     for (int i = 0; i < 4; i++) rot[i] = std::fmod(rot[i] + s->motorW[i] * dt, 2 * fpv::kPi);

@@ -318,7 +318,7 @@ void NetSession::onState(const StatePacket& p, uint64_t at) {
   pending_ = p;
   havePending_ = true;
 }
-void NetSession::update(const RcInput& rc, bool reset) {
+void NetSession::update(const RcInput& rc, bool reset, int track) {
   uint64_t now = nowUs();
   {
     std::deque<std::string> q;
@@ -374,7 +374,7 @@ void NetSession::update(const RcInput& rc, bool reset) {
   tickF_ += dt;
   uint32_t target = (uint32_t)tickF_, blk = target / kBlock;
   if (blk > newestBlock_) {
-    InputSample s = packRc(rc, reset);
+    InputSample s = packRc(rc, reset, track);
     for (uint32_t b = std::max(newestBlock_ + 1, blk > 60 ? blk - 60 : 1); b <= blk; b++) inputs_[b & 1023] = {b, s};
     newestBlock_ = blk;
     newestInputUs = now;
