@@ -2420,6 +2420,8 @@ struct App {
               : st.noise == 2 ? "analogue look, always"
                               : "only when damaged",
               [&](int r) { st.noise = (st.noise + r + 3) % 3; }, "Off keeps the picture clean even after a crash."},
+             {"Show stick inputs", onoff(st.sticks), [&](int) { st.sticks = !st.sticks; },
+              "Draws both sticks in flight, for a controller and for keyboard and mouse."},
              {"OSD details", "...", [&](int) { go(Screen::Osd); }, "Size, colour, units, and what is shown."},
              {"Picture shape",
               st.shape == 1   ? "4:3"
@@ -2449,8 +2451,7 @@ struct App {
              {"OSD area", pct(st.osdArea), [&](int r) { st.osdArea += 5 * r; }, "Smaller moves the numbers towards the middle."},
              {"Lap times", bit(fpv::kHideLaps), flip(fpv::kHideLaps), ""},
              {"Link quality", bit(fpv::kHideLink), flip(fpv::kHideLink), ""},
-             {"Damage picture", bit(fpv::kHideDamage), flip(fpv::kHideDamage), "Appears when something is damaged."},
-             {"Stick display", onoff(st.sticks), [&](int) { st.sticks = !st.sticks; }, ""}},
+             {"Damage picture", bit(fpv::kHideDamage), flip(fpv::kHideDamage), "Appears when something is damaged."}},
             nullptr);
   }
   void sound() {

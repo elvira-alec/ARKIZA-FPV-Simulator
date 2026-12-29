@@ -1241,8 +1241,8 @@ static void disc2(float x, float y, float r0, float r1, Color3 c, float al = 1, 
   for (int i = 0; i < n * part - 0.01f; i++) {
     float a = from + i * 6.28319f / n, b = from + (i + 1) * 6.28319f / n, ca = std::cos(a), sa = std::sin(a), cb = std::cos(b),
           sb = std::sin(b);
-    tri2(x + r1 * ca, y + r1 * sa, x + r1 * cb, y + r1 * sb, x + r0 * cb, y + r0 * sb);
-    if (r0 > 0) tri2(x + r1 * ca, y + r1 * sa, x + r0 * cb, y + r0 * sb, x + r0 * ca, y + r0 * sa);
+    tri2(x + r1 * cb, y + r1 * sb, x + r1 * ca, y + r1 * sa, x + r0 * cb, y + r0 * sb);  // this way round, or it is culled
+    if (r0 > 0) tri2(x + r0 * cb, y + r0 * sb, x + r1 * ca, y + r1 * sa, x + r0 * ca, y + r0 * sa);
   }
   rlEnd();
 }
@@ -1294,6 +1294,21 @@ static void damagePicture(const OsdData& o, float x, float y, float s) {
   drawRect(x - s * .12f, y - s * .52f, s * .24f, s * .16f, edge, .85f);  // camera
   drawRect(x - s * .15f, y - s * .20f, s * .30f, s * .56f, edge, .35f);  // battery
 }
+// Both sticks as they fly the quad now, whatever moves them: a controller, keys or the mouse. Left: throttle and yaw.
+static void drawSticks(const OsdData& o, int w, int h) {
+  const float g = std::max(1.f, h / 45.f * o.textSize), s = g * 2.2f, y = h - h * .05f - g * 3.2f - s;
+  for (int k = 0; k < 2; k++) {
+    const float x = w / 2.f + (k ? 1 : -1) * s * 1.25f;
+    const float a = clampv(k ? o.stick[0] : o.stick[3], -1.f, 1.f), b = clampv(k ? o.stick[1] : o.stick[2] * 2 - 1, -1.f, 1.f);
+    const float x1 = x + a * s * .88f, y1 = y - b * s * .88f, y0 = k ? y : y + s * .88f;
+    const Color3 ink{240, 246, 248}, mark{255, 122, 26};
+    drawRect(x - s, y - s, 2 * s, 2 * s, {8, 12, 16}, 0.45f);
+    drawRect(x - s, y - .5f, 2 * s, 1, ink, 0.35f);
+    drawRect(x - .5f, y - s, 1, 2 * s, ink, 0.35f);
+    line2(x, y0, x1, y1, std::max(1.f, g * .16f), mark, .7f);
+    disc2(x1, y1, 0, g * .42f, mark);
+  }
+}
 void drawOsd(const OsdData& o, int w, int h) {
   // Broken video: a damaged quad drops lines, a drowned one ends in snow.
   float lvl = o.noise == 1 ? 0 : o.fate == 2 ? 1 : o.fate == 3 ? 0.9f : clampv((o.hullLoss - 0.3f) * 0.7f, 0.f, 0.6f);
@@ -1310,6 +1325,7 @@ void drawOsd(const OsdData& o, int w, int h) {
                len * len * w * (lvl > .8f ? .12f : .5f), h / 180.f, i & 1 ? Color3{230, 232, 236} : Color3{20, 22, 26}, 0.75f);
     }
   }
+  if (o.showSticks) drawSticks(o, w, h);  // also with everything else switched off
   if (o.hide & kHideAll) return;
   static const Color3 tones[4] = {{245, 245, 245}, {120, 255, 140}, {255, 200, 80}, {130, 230, 255}};
   const Color3 ink = tones[clampv(o.color, 0, 3)], red{255, 84, 64};
@@ -1349,16 +1365,6 @@ void drawOsd(const OsdData& o, int w, int h) {
     float any = o.hullLoss, s = g * 2.1f;
     for (int i = 0; i < 4; i++) any = std::max({any, o.propLoss[i], o.armLoss[i]});
     if (any > 0.01f || o.fate == 1) damagePicture(o, w - mx - s * 1.65f, cy + s * .2f, s);
-  }
-  if (o.showSticks) {
-    float s = g * 1.8f, y = h - my - lh * 2.2f - s;
-    for (int k = 0; k < 2; k++) {
-      float x = cx + (k ? 1 : -1) * s * 1.4f, a = k ? o.stick[0] : o.stick[3], b2 = k ? o.stick[1] : o.stick[2] * 2 - 1;
-      drawRect(x - s, y - s, 2 * s, 2 * s, {0, 0, 0}, 0.30f);
-      drawRect(x - s, y - .5f, 2 * s, 1, ink, 0.4f);
-      drawRect(x - .5f, y - s, 1, 2 * s, ink, 0.4f);
-      disc2(x + a * s, y - b2 * s, 0, g * .28f, ink);
-    }
   }
   // Artificial horizon: turns and moves with the quad. The pointer in the centre stands still.
   const float t = std::max(1.f, std::round(h / 420.f));

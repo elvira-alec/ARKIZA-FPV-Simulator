@@ -163,7 +163,7 @@ Only rates are imported, not PIDs or filters.
 - Battery: drain speed, wear, winter flying, voltage sag.
 - Wind, slow motion, radio delay, automatic new quad after a crash.
 
-**Camera and OSD:** field of view (50 to 130°), video static (only when damaged, off, always), picture shape, OSD layout (classic, minimal, racing, everything, off), centre pointer (8 kinds), horizon, colour, text size, area, damage picture, stick display, units.
+**Camera and OSD:** field of view (50 to 130°), video static (only when damaged, off, always), picture shape, OSD layout (classic, minimal, racing, everything, off), centre pointer (8 kinds), horizon, colour, text size, area, damage picture, stick inputs, units.
 
 Settings are stored in `~/.config/fpvsim/client.json` (Linux) or `%APPDATA%\fpvsim\client.json` (Windows). This file also contains your server token, so do not share it.
 

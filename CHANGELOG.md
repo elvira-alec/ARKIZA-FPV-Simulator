@@ -2,6 +2,10 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.10
+- "Show stick inputs" under Settings, Camera and OSD draws both sticks in flight, for a controller and for keyboard and mouse. It works with the OSD off too.
+- Fixed: circles of the OSD were invisible, such as the dot and circle pointers and the propellers in the damage picture.
+
 ## 1.0.9
 - Xbox controllers work completely: X resets, Y changes the view, B changes the flight mode, RB sets a checkpoint, the View button switches the tracks, the Menu button pauses.
 - Wireless Xbox 360 controllers on the PC receiver work too, also when they are switched on after the game has started.
