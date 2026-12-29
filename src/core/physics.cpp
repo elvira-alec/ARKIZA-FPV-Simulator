@@ -25,6 +25,22 @@ static double cpScale(double x) {
   x = clampv(x, -1.0, 1.4);
   return std::max(1 - 0.78 * x * x, -0.4);
 }
+// Translational lift. Sideways air carries the wake away, so the propeller sucks less air down onto itself and gives more
+// thrust at the same speed. ct is CT/CT0 of axial flow, vh the hover induced velocity, climb and lat the axial and sideways
+// air speed over the propeller, tip its tip speed. Glauert momentum theory with a linear blade element, relative to axial flow.
+static double translationalLift(const QuadParams& p, double ct, double vh, double climb, double lat, double tip) {
+  if (ct <= 0.02 || lat < 0.1 * vh || tip < 10) return 1;
+  climb = std::max(climb, -vh);  // below that the momentum theory has no single answer
+  const double c = vh * vh * ct, v0 = -climb / 2 + std::sqrt(climb * climb / 4 + c);  // induced velocity without sideways air
+  double v = v0;
+  for (int i = 0; i < 2; i++) {  // Newton for v * hypot(lat, climb + v) = c
+    const double a = climb + v, s = std::sqrt(lat * lat + a * a);
+    v -= (v * s - c) / (s + v * a / s);
+  }
+  const double mu = std::min(lat / tip, 0.6),
+               r = (ct * p.inflowSpan + v0 / tip + 1.6 * mu * mu * p.j0 / kPi) / (ct * p.inflowSpan + v / tip);
+  return clampv(r, 1.0, 1.6);
+}
 static double smoothNoise(uint32_t seed, uint64_t tick, uint32_t ch, int period) {
   uint64_t b = tick / period;
   double f = double(tick % period) / period;
@@ -119,18 +135,20 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
     }
     double w = s.motorW[i], n = w / (2 * kPi), grip = propGrip(s.prop[i], p.blades);
     V3 vp = vRel + cross(s.w, p.motorPos[i]);
-    double J = n > 5 ? vp.z / (n * D) : 0, x = J / p.j0, ct = p.ct0 * ctScale(x), cp = p.cp0 * cpScale(x);
+    double J = n > 5 ? vp.z / (n * D) : 0, x = J / p.j0, rel = ctScale(x), ct = p.ct0 * rel, cp = p.cp0 * cpScale(x);
     double T = grip * ct * kRho * n * n * D4, Q = std::max(grip, 0.01) * cp * kRho * n * n * D4 * D / (2 * kPi),
            T0 = grip * p.ct0 * kRho * n * n * D4;
     T *= p.installed;
     // Descending into the wake: strongest near 0.4-1.4 times hover induced velocity, blown clear by sideways air.
     const double R = D / 2;
-    double vh = std::sqrt(std::max(T0, 1e-6) / (2 * kRho * A)), xd = -vp.z / vh, lat = std::hypot(vp.x, vp.y) / vh;
-    double target =
-        n > 20 ? clampv((xd - 0.15) / 0.5, 0.0, 1.0) * clampv((2.6 - xd) / 1.2, 0.0, 1.0) * std::exp(-lat * lat * 0.8) : 0;
+    double vh = std::sqrt(std::max(T0, 1e-6) / (2 * kRho * A)), xd = -vp.z / vh, lat = std::sqrt(vp.x * vp.x + vp.y * vp.y) / vh;
+    double target = n > 20 && xd > 0.15 && xd < 2.6
+                        ? std::min((xd - 0.15) / 0.5, 1.0) * std::min((2.6 - xd) / 1.2, 1.0) * std::exp(-lat * lat * 0.8)
+                        : 0;
     s.wash[i] += (target - s.wash[i]) * dt / (target > s.wash[i] ? 0.06 : 0.15);
-    if (o.washStrength > 0)
-      T *= 1 - o.washStrength * s.wash[i] * clampv(0.14 + 0.13 * smoothNoise(seed, tick, 10 + i, 22), 0.0, 0.5);
+    if (o.washStrength > 0 && s.wash[i] > 1e-4)
+      T *= 1 - o.washStrength * s.wash[i] * clampv(0.26 + 0.13 * smoothNoise(seed, tick, 10 + i, 22), 0.0, 0.6);
+    T *= translationalLift(p, rel, vh, vp.z, lat * vh, w * R);
     // Falling fast on slow propellers: the air hits the blades flat, beyond what the thrust curve covers.
     if (double cover = 0.6 * p.j0 * n * D; -vp.z > cover)
       T += grip * 0.5 * kRho * 1.1 * p.blades * 0.085 * D * R * (vp.z * vp.z - cover * cover);

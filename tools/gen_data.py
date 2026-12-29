@@ -18,7 +18,7 @@ motors=[
  M('bf0802_25000','BETAFPV 0802 25000KV (Air75 II Racing)',25000,[8,2],1.88,None,430,0.45,8.15,[1,1],1.0,'https://betafpv.com/products/0802-brushless-motors-2026',['r_eff_mohm','idle_a','mass_g']),
  M('bf0702se_23000','BETAFPV 0702SE II 23000KV',23000,[7,2],1.45,None,600,0.35,5,[1,1],1.0,'https://betafpv.com/products/0702-ii-brushless-motors',['r_eff_mohm','idle_a','max_a']),
 ]
-def P(id,name,d,pitch,b,m,ct,cp,shaft,src,est): return dict(id=id,name=name,diameter_mm=d,pitch_in=pitch,blades=b,mass_g=m,ct0=ct,cp0=cp,j0=round(0.95*pitch*25.4/d,3),shaft_mm=shaft,source=src,estimate=est+['j0 (0.95 x pitch/diameter, from UIUC DA4052 5x3.75x3 and GWS 5x4.3)'])
+def P(id,name,d,pitch,b,m,ct,cp,shaft,src,est): return dict(id=id,name=name,diameter_mm=d,pitch_in=pitch,blades=b,mass_g=m,ct0=ct,cp0=cp,j0=round(0.13+0.80*pitch*25.4/d,3),shaft_mm=shaft,source=src,estimate=est+['j0 (0.13 + 0.80 x pitch/diameter, line through the four UIUC DA4052 5-inch props)'])
 props=[
  P('t5147','T-Motor T5147 tri-blade',129.5,4.7,3,4.2,0.205,0.118,5,F60,['mass_g','cp0 (from table current and KV)']),
  P('gf51466','Gemfan 51466 V2 tri-blade',129.5,4.6,3,4.2,0.184,0.098,5,'https://www.getfpv.com/gemfan-hurricane-51466-v2-3-blade-propeller-mck-edition-set-of-4.html ; thrust: '+F60,['cp0 (from table current and KV)']),

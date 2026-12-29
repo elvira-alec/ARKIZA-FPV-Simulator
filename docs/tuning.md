@@ -25,9 +25,9 @@ build/x64/fpv_flighttest data build/betaflight_sitl
 | Manoeuvre | How to fly it | 5-inch 6S | Air75 II | 3-inch 3S |
 |---|---|---|---|---|
 | Hover throttle | Hold still, read throttle | 24.5 % | 30.2 % | 27.7 % |
-| Punch-out height | Hover, full throttle, height gained after 1 s | 20.2 m | 8.9 m | 12.1 m |
-| Punch-out speed | Same, climb speed after 1 s | 33.8 m/s | 15.0 m/s | 18.0 m/s |
-| Top speed | Full throttle at 78° tilt until speed is steady | 152 km/h | 73 km/h | 77 km/h |
+| Punch-out height | Hover, full throttle, height gained after 1 s | 20.0 m | 8.8 m | 12.5 m |
+| Punch-out speed | Same, climb speed after 1 s | 33.7 m/s | 14.9 m/s | 19.0 m/s |
+| Top speed | Full throttle at 78° tilt until speed is steady | 153 km/h | 74 km/h | 82 km/h |
 | Long fall | Level, zero throttle for 12 s, sink speed | 18.4 m/s | 11.4 m/s | 14.0 m/s |
 | Roll step | Full stick roll (667°/s here), time to 50 % / 90 % | 19 / 45 ms | 20 / 38 ms | 17 / 45 ms |
 

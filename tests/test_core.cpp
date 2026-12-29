@@ -203,6 +203,38 @@ int main(int argc, char** argv) {
   printf("ground effect x%.3f, wash x%.3f\n", near / far, desc / descNo);
   CHECK(near > far * 1.05 && near < far * 1.3, "ground effect");
   CHECK(desc < descNo * 0.95, "wash");
+  {  // --- sideways air gives more thrust at the same motor speed, straight up and down it changes nothing
+    double prev = 0, still = 0;
+    for (double side : {0.0, 0.5, 2.0, 5.0, 10.0, 15.0}) {
+      QuadState s;
+      resetQuad(s, p5, sky);
+      const float m[4] = {.3f, .3f, .3f, .3f};
+      for (int i = 0; i < 400; i++) {
+        s.pos = {0, 0, 50}, s.vel = {side, 0, 0}, s.q = Quat{}, s.w = {};
+        physicsStep(s, p5, sky, m, quiet, 3, i, 1e-3);
+      }
+      const double gain = s.acc.z / std::pow(s.motorW[0], 2) * 1e6;
+      if (side == 0) still = gain;
+      CHECK(gain >= prev, "lift grows with sideways speed, %.1f m/s", side);
+      if (side == 0.5) CHECK(gain < still * 1.01, "hardly any at %.1f m/s", side);
+      // Flight logs of a racing quad with other motors: about 1.12 at 6.5 m/s, 1.3 above 15 m/s.
+      if (side == 10) CHECK(gain > still * 1.05 && gain < still * 1.3, "x%.3f at 10 m/s", gain / still);
+      prev = gain;
+    }
+    for (double up : {-60.0, -20.0, -8.0, -1.0, 0.0, 8.0, 40.0})  // no nonsense at the edges, motors stopped or at full speed
+      for (double side : {0.01, 1.0, 20.0, 60.0})
+        for (float thr : {0.f, .055f, 1.f}) {
+          QuadState s;
+          resetQuad(s, p5, sky);
+          const float m[4] = {thr, thr, thr, thr};
+          for (int i = 0; i < 300; i++) {
+            s.pos = {0, 0, 50}, s.vel = {side, 0, up}, s.q = Quat{}, s.w = {};
+            physicsStep(s, p5, sky, m, quiet, 3, i, 1e-3);
+          }
+          CHECK(std::isfinite(s.acc.z) && std::isfinite(s.motorW[0]) && std::fabs(s.acc.z) <= 156, "%.0f %.0f %.2f", up, side,
+                thr);
+        }
+  }
   // --- battery sags under load and recovers
   {
     Craft c;

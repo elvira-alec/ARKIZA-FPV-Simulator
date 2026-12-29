@@ -36,13 +36,14 @@ It is closed source and its physics is its developers' own work, so it was not d
 | Stock 5-inch | 646 g, 1700 KV, thrust to weight 8.2 on the bench | Usual weight 625 to 670 g: https://blog.uavmodel.com/fpv-drone-weight-reduction-how-to-build-a-lightweight-5-inch/ |
 | Rotor inertia | From motor and prop mass | ESTIMATE. Published values conflict by a factor of about 15 |
 | Prop thrust and torque against airspeed | With x = J/J0: CT/CT0 = 1 − 0.35x − 0.65x², CP/CP0 = 1 − 0.78x² | Fitted to UIUC data for the DA4052 5x3.75 three-blade, read from a third-party copy (GitHub: pfreitas97, `Parser_UIUC_AeroData`) |
-| Zero-thrust advance ratio J0 | 0.95 × pitch / diameter | ESTIMATE from two UIUC props |
+| Zero-thrust advance ratio J0 | 0.13 + 0.80 × pitch / diameter | Line through four UIUC props of one family (DA4052 5x1.58, 5x2.65, 5x3.75x3, 5x4.92). Props with little pitch still pull beyond their pitch speed. Up to 1.0.17 it was 0.95 × pitch / diameter, too low for the 3-inch |
+| Translational lift | Sideways air removes the wake, so thrust rises at the same motor speed: Glauert momentum theory with a linear blade element, at most +60 % | Theory, no fitted number. Checked by replaying the logged motor outputs and voltage of a real 5-inch racing quad with the same motor and prop as in the parts list (TII Racing data set, CC BY 4.0, https://github.com/tii-racing/drone-racing-dataset): measured over calculated thrust went from 1.15 to 1.44 down to 1.01 to 1.16 at 15 to 22 m/s sideways, and stays near 1.0 below. TU Delft identified the same effect on another 5-inch quad (`k_hor`, https://github.com/tudelft/optimal_quad_control_RL) |
 | Rotor and body drag | Quadratic per axis plus rotor drag | TU Delft M16: https://github.com/tudelft/optimal_quad_control_RL. Other frames: ESTIMATE |
 | Idle speed | Below 6 % throttle the ESC duty equals the command. The no-load current fades with motor speed | Follows from motor voltage and KV. The fade is an ESTIMATE |
 | Falling flat | Body: seen area times 1.25. Blades: hit flat by the air above the range of the thrust curve, factor 1.1 | Area from the frame dimensions, factors ESTIMATE. A 5-inch settles at 18.4 m/s. For comparison only: 18.5 m/s was reported for an uncontrolled small quadcopter of another type (AIAA 2023-1741, abstract) |
 | Battery | Open-circuit voltage curve, 70 % ohmic and 30 % slow resistance with 1.5 s time constant | Curve from UFine, Tycorun and circuits-diy articles. The split follows an idea in SimITL (GPL). All cell resistances: ESTIMATE |
 | Ground effect | Cheeseman and Bennett, limited to about 20 % | Textbook formula |
-| Prop wash | Random thrust changes when sinking into your own air | Literature reports more than 15 % variation (ScienceDirect). Strength and frequency: ESTIMATE |
+| Prop wash | 26 % less thrust on average when sinking into your own air, and random changes on top | The mean from 22 dives and pull-outs in the TII flight logs, where 14 % was too little. Literature reports more than 15 % variation (ScienceDirect). Size and frequency of the random part: ESTIMATE |
 | Wind gusts | Slow random variation, weaker near the ground | ESTIMATE |
 | Damage: strengths, blade wear, arm fatigue, explosion | Impact energy per part | ESTIMATE |
 | Worn and cold battery factors | More resistance, less capacity | ESTIMATE |
