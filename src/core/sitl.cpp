@@ -24,6 +24,7 @@ SitlFc::SitlFc(const std::string& exe, const std::string& baseCli, const std::ve
   std::string text((std::istreambuf_iterator<char>(base)), {}), tail;
   for (auto& l : quadCli) tail += l + "\n";
   for (auto& l : ratesToCli(rates)) tail += l + "\n";
+  for (auto& l : levelToCli(rates)) tail += l + "\n";
   text += "\n" + tail;
   bool wrote = write(cfd, text.data(), text.size()) == (ssize_t)text.size();
   close(cfd);
@@ -86,8 +87,7 @@ void SitlFc::send(const FcIn& in, uint32_t dtUs) {
   r.rc[2] = us(in.rc.throttle * 2 - 1);
   r.rc[3] = us(in.rc.yaw);
   r.rc[4] = in.rc.arm ? 2000 : 1000;
-  r.rc[5] = in.rc.mode == 1 ? 2000 : 1000;
-  r.rc[6] = in.rc.mode == 2 ? 1500 : 1000;
+  r.rc[5] = in.rc.mode == 1 ? 2000 : in.rc.mode == 2 ? 1500 : 1000;  // one switch with three positions, see betaflight_base.cli
   if (::send(fd_, &r, sizeof r, MSG_NOSIGNAL) != (ssize_t)sizeof r) throw std::runtime_error("Betaflight SITL exited");
 }
 FcOut SitlFc::recv() {

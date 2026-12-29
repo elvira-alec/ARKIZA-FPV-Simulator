@@ -75,7 +75,7 @@ free:
   Exec '"${EXE}"'
 SectionEnd
 Section "Uninstall"
-  ; Only what was installed. Settings, rates and lap times in %APPDATA%\fpvsim stay.
+  ; Settings, rates and lap times stay unless the pilot says otherwise. Without windows (/S) they always stay.
   Delete "$INSTDIR\ARKIZA Flight Sim.exe"
   Delete "$INSTDIR\README.txt"
   Delete "$INSTDIR\LICENSE"
@@ -85,5 +85,8 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\ARKIZA Flight Sim.lnk"
   Delete "$DESKTOP\ARKIZA Flight Sim.lnk"
   DeleteRegKey HKCU "${KEY}"
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete your settings, rates and lap times?" /SD IDNO IDNO keep
+  RMDir /r "$APPDATA\fpvsim"
+keep:
   DeleteRegKey HKCU "Software\ARKIZAFlightSim"
 SectionEnd

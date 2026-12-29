@@ -16,10 +16,16 @@ struct Rates {
   int type = kRatesBetaflight;
   float rcRate[3] = {1.0f, 1.0f, 1.0f}, super[3] = {0.70f, 0.70f, 0.70f}, expo[3] = {0, 0, 0}, limit[3] = {1998, 1998, 1998};
   float thrMid = 0.5f, thrExpo = 0;
+  float thrStart = 0, thrEnd = 1;  // output at the lowest and highest stick, done before the flight controller
+  // Not part of a Betaflight rate profile, but pilots set them together: angle_limit, angle_p_gain,
+  // horizon_limit_degrees, horizon_level_strength (CLI values) and the motor idle.
+  float angleLimit = 60, angleGain = 50, horizonLimit = 135, horizonGain = 75, idle = 0.055f;
 };
 Rates betaflightDefaultRates();                           // what a freshly flashed 4.5 uses: ACTUAL 70 / 670
 void ratesLimits(int type, float& rcRate, float& super);  // highest values Betaflight accepts
 float throttleCurve(const Rates&, float throttle);
+float throttleOut(const Rates&, float stick);                                  // with start and end, as the pilot sees it
+float throttleStick(const Rates&, float stick);                                // what the flight controller must get for that
 bool ratesFromCli(const std::string& text, Rates&, std::string& nameOrError);  // reads diff, dump or single set lines
 std::string ratesToCliText(const Rates&, const std::string& name);             // to paste into the CLI
 float betaflightRate(const Rates&, int axis, float stick);                     // deg/s
@@ -51,7 +57,7 @@ struct BuiltinFc {
   float rcThr = 0;
   float g1[3] = {}, g2[3] = {}, d1[3] = {}, d2[3] = {}, prevD[3] = {}, dr[3][2] = {}, dl[3][2] = {}, relax[3] = {}, yawP = 0,
         I[3] = {}, ag[2] = {}, agPrev = 0, boost = 0, mixRange = 0, thrOut = 0, angF[2][3] = {}, angT[2] = {}, yawSp = 0,
-        attErr[2] = {}, angFf[2][3] = {};
+        attErr[2] = {}, angFf[2][3] = {}, horS = 0;
   FcOut step(const FcIn&, double dt);
 };
 // Runs the real Betaflight firmware in lockstep. Linux only; construction throws elsewhere.
@@ -72,4 +78,5 @@ class SitlFc {
   Quat att_;
 };
 std::vector<std::string> ratesToCli(const Rates&);
+std::vector<std::string> levelToCli(const Rates&);  // levelling and idle
 }  // namespace fpv

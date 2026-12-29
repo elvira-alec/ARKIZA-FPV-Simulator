@@ -84,7 +84,10 @@ struct Settings {
     // are those of its 65 mm sister (ESTIMATE, docs/decisions.md).
     fpv::Rates w;
     for (int i = 0; i < 3; i++) w.rcRate[i] = i == 2 ? 1.2f : 1.1f, w.super[i] = i == 2 ? 0.64f : 0.75f, w.expo[i] = 0.10f;
-    return {{"betaflight default", fpv::betaflightDefaultRates()}, {"air75 ii stock", w}};
+    fpv::Rates l;  // Betaflight 1.20 / 0.72 / 0.30, 857 deg/s, idle 4 %
+    for (int i = 0; i < 3; i++) l.rcRate[i] = 1.2f, l.super[i] = 0.72f, l.expo[i] = 0.30f;
+    l.idle = 0.04f;
+    return {{"betaflight default", fpv::betaflightDefaultRates()}, {"air75 ii stock", w}, {"freestyle 857", l}};
   }
   std::string& prof() {  // the profile of the chosen quad
     if (profiles.empty()) profiles = stockProfiles();
@@ -178,6 +181,8 @@ struct Settings {
       }
       if (j.value("profiles_version", 1) < 2)  // older files had one profile for everything
         for (auto& [k, v] : stockProfiles()) profiles[k] = v;
+      else if (j.value("profiles_version", 1) < 3 && !profiles.count("freestyle 857"))
+        profiles["freestyle 857"] = stockProfiles()["freestyle 857"];
       rateFor = j.value("rates_for_quad", rateFor);
       if (j.contains("pins"))
         for (auto& [k, v] : j["pins"].items()) pins[k] = v;
@@ -219,7 +224,7 @@ struct Settings {
               {"map", map},
               {"controller", fc},
               {"camera_tilt_for_quad", tiltFor},
-              {"profiles_version", 2},
+              {"profiles_version", 3},
               {"rates_for_quad", rateFor},
               {"pins", pins},
               {"offline_rules", fpv::rulesToJson(rules)},
@@ -358,7 +363,7 @@ struct App {
     if (mouse()) return fpv::mouseBindings();
     fpv::Bindings b = fpv::defaultBindings(fpv::kindOf(pad));
     if (pad.present || !st.keys)  // no key flies the quad unless the pilot asks for it
-      for (int c = 0; c <= fpv::kMode; c++) b.ch[c].keyPos = b.ch[c].keyNeg = 0;
+      for (int c = 0; c < (pad.present ? (int)fpv::kArm : (int)fpv::kReset); c++) b.ch[c].keyPos = b.ch[c].keyNeg = 0;
     return b;
   }
   void loadBinds() {
@@ -375,6 +380,7 @@ struct App {
   bool bannerGood = true;
   void banner(const std::string& a, const std::string& b, bool ok) { bannerTop = a, bannerSub = b, bannerGood = ok, bannerT = 4; }
   void findPad() {
+    fpv::lookForPads(GetTime(), scr != Screen::Fly, !padSeen.empty());
     pad = fpv::readPad();
     const std::string raw = pad.present ? pad.name : "";
     const bool ignored = pad.present && st.keys && raw == st.ignorePad;
@@ -881,8 +887,10 @@ struct App {
                             : st.keys      ? "KEYBOARD"
                                            : "NO CONTROLLER YET";
     const std::string arm =
-        "Ready. Arm: " + (pad.present && binds.ch[fpv::kArm].axis >= 0 ? "your arm switch"
-                                                                       : fpv::describe(binds.ch[fpv::kArm], false, pad.present));
+        "Ready. Arm: " + (pad.present && pilot.armSwitch() ? "your arm switch"
+                          : pad.present && binds.ch[fpv::kArm].axis >= 0 && binds.ch[fpv::kArm].keyPos
+                              ? fpv::describe(binds.ch[fpv::kArm], false, false) + " (or set a switch in Controls)"
+                              : fpv::describe(binds.ch[fpv::kArm], false, pad.present));
     fpv::drawText(x + s * 1.8f, y, s, top, ok ? fpv::Color3{240, 246, 248} : c);
     fpv::drawText(x + s * 1.8f, y + s * 1.7f, s * 0.8f, ok ? arm : "Plug one in, it is found by itself.", {190, 212, 222});
     if (!ok) fpv::drawText(x + s * 1.8f, y + s * 2.9f, s * 0.8f, "No controller? Change \"Fly with\".", {190, 212, 222});
@@ -1269,7 +1277,7 @@ struct App {
     say("Rates read from " + from + ", saved as \"" + n + "\".", true);
   }
   void rates() {
-    float s = u(), y = s * 7.4f, d = s * 2.05f;
+    const float s = u();
     title("RATES");
     fpv::drawText(s * 24, s * 3.5f, s, "for " + cfg().name, {160, 205, 225}, false);
     if (IsFileDropped()) {
@@ -1283,91 +1291,303 @@ struct App {
       }
       UnloadDroppedFiles(l);
     }
+    if (ratesWas.empty()) ratesWas = st.profiles;
     auto& r = st.profiles[st.prof()];
-    int k, i = 0;
-    if ((k = row(i++, y, "Profile", st.prof(), true))) st.prof() = cycle(st.profiles, st.prof(), k);
-    if ((k = row(i++, y += d, "Type", fpv::kRatesTypeName[r.type], true))) {
-      static const float start[fpv::kRatesTypes][3] = {
-          {1, .7f, 0},
-          {.37f, .8f, .5f},
-          {1, .7f, 0},
-          {.07f, .67f, 0},
-          {1, .67f, 0}};  // Betaflight's own starting points for actual rates, similar speeds for the others
-      r.type = (r.type + k + fpv::kRatesTypes) % fpv::kRatesTypes;
-      for (int a = 0; a < 3; a++) r.rcRate[a] = start[r.type][0], r.super[a] = start[r.type][1], r.expo[a] = start[r.type][2];
-    }
-    static const char* names[fpv::kRatesTypes][2] = {
-        {"RC rate", "super rate"}, {"rate", "acro+"}, {"RC rate", "rate"}, {"centre", "max rate"}, {"RC rate", "max rate"}};
-    static const float unit[fpv::kRatesTypes][2] = {{1, 1}, {1000, 100}, {1, 1}, {1000, 1000}, {1, 1000}};
+    // Every number has its own box: click it and type, or change it in small steps.
+    struct Cell {
+      float x, y, w;
+      std::string text;
+      bool number, on;
+      std::function<void(int)> step;    // number: up and down; choice: left and right; button: press
+      std::function<void(double)> put;  // a typed number
+    };
+    std::vector<Cell> cells;
+    auto label = [&](float x, float y0, const std::string& t, fpv::Color3 c = {150, 166, 176}, float k = 0.8f) {
+      fpv::drawText(x * s, y0 * s, s * k, t, c, false);
+    };
+    // un: what the box shows for a stored 1; the smallest step is 0.01 stored, as in Betaflight
+    auto num = [&](float x, float y0, float& v, float lo, float hi, float un, float st1 = 0.01f) {
+      const int dec = st1 * un >= 0.99f ? 0 : st1 * un > 0.05f ? 1 : 2;
+      cells.push_back({x, y0, 8.6f, TextFormat("%.*f", dec, v * un), true, true,
+                       [&v, lo, hi, st1](int q) { v = fpv::clampv(std::round((v + q * st1) / st1) * st1, lo, hi); },
+                       [&v, lo, hi, un, st1](double t) { v = fpv::clampv((float)(std::round(t / un / st1) * st1), lo, hi); }});
+    };
+    const fpv::Color3 axc[3] = {{255, 100, 84}, {120, 230, 130}, {110, 170, 255}};
     const char* ax[3] = {"Roll", "Pitch", "Yaw"};
+    label(4, 7.7f, "Profile", {205, 214, 220}, 1);
+    cells.push_back({13, 7.2f, 28, st.prof(), false, true, [&](int q) { st.prof() = cycle(st.profiles, st.prof(), q); }, {}});
+    label(4, 10.3f, "Model", {205, 214, 220}, 1);
+    cells.push_back({13,
+                     9.8f,
+                     28,
+                     fpv::kRatesTypeName[r.type],
+                     false,
+                     true,
+                     [&](int q) {
+                       static const float start[fpv::kRatesTypes][3] = {
+                           {1, .7f, 0}, {.37f, .8f, .5f}, {1, .7f, 0}, {.07f, .67f, 0}, {1, .67f, 0}};  // similar speeds for all
+                       r.type = (r.type + q + fpv::kRatesTypes) % fpv::kRatesTypes;
+                       for (int a = 0; a < 3; a++)
+                         r.rcRate[a] = start[r.type][0], r.super[a] = start[r.type][1], r.expo[a] = start[r.type][2];
+                     },
+                     {}});
+    static const char* names[fpv::kRatesTypes][3] = {{"RC RATE", "RATE", "RC EXPO"},
+                                                     {"RATE", "ACRO+", "EXPO"},
+                                                     {"RC RATE", "RATE", "RC CURVE"},
+                                                     {"CENTRE", "MAX RATE", "EXPO"},
+                                                     {"RC RATE", "MAX RATE", "EXPO"}};
+    static const float unit[fpv::kRatesTypes][2] = {{1, 1}, {1000, 100}, {1, 1}, {1000, 1000}, {1, 1000}};
+    const float col[4] = {13, 22.4f, 31.8f, 41.2f}, gx = 52.5f;
     float maxRc, maxS;
     fpv::ratesLimits(r.type, maxRc, maxS);
-    const float top = y;
-    int hot = -1;
-    y += s * 0.4f;
+    for (int c = 0; c < 3; c++) label(col[c], 13.1f, names[r.type][c]);
+    label(col[3], 13.1f, "MAX DEG/S");
     for (int a = 0; a < 3; a++) {
-      auto adj = [&](const char* n, float& v, float lo, float hi, float un) {
-        if (sel == i) hot = a;
-        int q = row(i++, y += d, std::string(ax[a]) + " " + n, un > 1 ? TextFormat("%.0f", v * un) : TextFormat("%.2f", v), true);
-        if (q) v = fpv::clampv(std::round((v + q * (IsKeyDown(KEY_LEFT_SHIFT) ? 0.10f : 0.01f)) * 100) / 100, lo, hi);
-      };
-      adj(names[r.type][0], r.rcRate[a], 0.01f, maxRc, unit[r.type][0]);
-      adj(names[r.type][1], r.super[a], 0, maxS, unit[r.type][1]);
-      adj("expo", r.expo[a], 0, 1, 1);
-      y += s * 0.3f;
+      const float cy = 14.3f + 2.6f * a;
+      fpv::drawRect(s * 4, s * (cy + 0.65f), s * 0.8f, s * 0.8f, axc[a]);
+      label(5.6f, cy + 0.6f, ax[a], {205, 214, 220}, 1);
+      num(col[0], cy, r.rcRate[a], 0.01f, maxRc, unit[r.type][0]);
+      num(col[1], cy, r.super[a], 0, maxS, unit[r.type][1]);
+      num(col[2], cy, r.expo[a], 0, 1, 1);
+      label(col[3] + 0.5f, cy + 0.6f, TextFormat("%.1f", fpv::betaflightRate(r, a, 1)), axc[a], 1);
     }
-    // Curves: stick to turn rate, as in the Betaflight configurator.
-    {
-      float gx = s * 48, gy = top + s * 1.5f, gw = std::min(W - gx - s * 4, s * 26), gh = s * 12.5f, m = 200;
-      if (gw > s * 8) {
-        for (int a = 0; a < 3; a++) m = std::max(m, fpv::betaflightRate(r, a, 1));
-        fpv::drawRect(gx, gy, gw, gh, {30, 38, 45});
-        static const fpv::Color3 c[3] = {{255, 110, 90}, {120, 230, 130}, {110, 170, 255}};
-        for (int a = 0; a < 3; a++) {
-          for (int q = 0; q < 120; q++) {
-            float x = q / 119.f, v = fpv::betaflightRate(r, a, x) / m;
-            fpv::drawRect(gx + x * (gw - s * .3f), gy + (1 - v) * (gh - s * .3f), s * (hot == a ? .4f : .25f),
-                          s * (hot == a ? .4f : .25f), c[a]);
-          }
-          fpv::drawText(gx, gy + gh + s * (.8f + a * 1.5f), s,
-                        std::string(ax[a]) + TextFormat("  max %.0f deg/s", fpv::betaflightRate(r, a, 1)), c[a], false);
-        }
+    static const char* thr[4] = {"START %", "MID %", "EXPO %", "END %"};
+    label(4, 24.1f, "Throttle", {205, 214, 220}, 1);
+    for (int c = 0; c < 4; c++) label(col[c], 22.4f, thr[c]);
+    num(col[0], 23.5f, r.thrStart, 0, 0.2f, 100);
+    num(col[1], 23.5f, r.thrMid, 0, 1, 100);
+    num(col[2], 23.5f, r.thrExpo, 0, 1, 100);
+    num(col[3], 23.5f, r.thrEnd, 0.25f, 1, 100);
+    label(col[0], 27, "MAX ANGLE"), label(col[1], 27, "STRENGTH");
+    label(4, 28.7f, "Angle", {205, 214, 220}, 1);
+    num(col[0], 28.1f, r.angleLimit, 10, 85, 1, 1);
+    num(col[1], 28.1f, r.angleGain, 0, 200, 1, 1);
+    label(col[2], 27, "END ANGLE"), label(col[3], 27, "STRENGTH");
+    label(col[2] - 0.f, 30.6f, "Horizon mode", {150, 166, 176});
+    label(col[0], 30.6f, "Angle mode", {150, 166, 176});
+    num(col[2], 28.1f, r.horizonLimit, 10, 250, 1, 1);
+    num(col[3], 28.1f, r.horizonGain, 0, 100, 1, 1);
+    label(4, 33.1f, "Motor idle %", {205, 214, 220}, 1);
+    num(col[1], 32.5f, r.idle, 0.02f, 0.12f, 100, 0.001f);
+    const int buttons = (int)cells.size();
+    int act = 0;
+    static const char* const bt[7] = {"Back", "Undo", "Default", "Save as", "Import", "Export", "Delete"};
+    for (int b = 0; b < 7; b++)
+      cells.push_back(
+          {4 + 10.4f * b, 36.6f, 9.8f, bt[b], false, b != 6 || st.profiles.size() > 1, [&act, b](int) { act = b + 1; }, {}});
+
+    // ---- the boxes ----
+    const int n = (int)cells.size();
+    sel = std::min(sel, n - 1);
+    const bool naming = editField == 0;
+    const Vector2 m = GetMousePosition(), md = GetMouseDelta();
+    const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    std::function<void()> todo;  // carried out after drawing, because it may change what the boxes show
+    auto begin = [&] {
+      editField = 60;
+      edit.clear();
+    };
+    auto commit = [&] {
+      char* end = nullptr;
+      const double v = std::strtod(edit.c_str(), &end);
+      if (end != edit.c_str() && sel < buttons && cells[sel].put) todo = [f = cells[sel].put, v] { f(v); };
+      editField = -1;
+    };
+    bool fresh = false;
+    for (int i = 0; i < n; i++) {
+      const Cell& c = cells[i];
+      const float x = c.x * s, y0 = c.y * s, w = c.w * s, h = s * 2.2f;
+      const bool hov = c.on && m.x >= x && m.x < x + w && m.y >= y0 && m.y < y0 + h, button = i >= buttons;
+      if (hov && !naming && editField < 0 && frameNo > 5 && (md.x || md.y)) sel = i;
+      if (hov && click && !naming) {
+        if (editField == 60) commit();
+        const bool was = todo != nullptr;
+        sel = i;
+        if (!c.number)
+          todo = [first = todo, f = c.step, q = !button && m.x < x + s * 2 ? -1 : 1] {
+            if (first) first();
+            f(q);
+          };
+        else if (m.x > x + w - s * 3.2f)
+          todo = [first = todo, f = c.step, q = m.x > x + w - s * 1.6f ? 1 : -1] {
+            if (first) first();
+            f(q);
+          };
+        else if (!was || editField != 60)
+          begin(), fresh = true;
+      }
+      const bool cur = sel == i, typing = cur && editField == 60;
+      const float e = std::max(1.f, s * 0.12f);
+      fpv::drawRect(x, y0, w, h, cur ? fpv::Color3{255, 150, 70} : fpv::Color3{78, 94, 106});
+      fpv::drawRect(x + e, y0 + e, w - 2 * e, h - 2 * e,
+                    typing   ? fpv::Color3{60, 44, 30}
+                    : button ? fpv::Color3{44, 58, 68}
+                             : fpv::Color3{26, 34, 41});
+      const fpv::Color3 tc = !c.on ? fpv::Color3{110, 120, 128} : cur ? fpv::Color3{255, 255, 255} : fpv::Color3{190, 218, 232};
+      const std::string t = typing ? edit + "_" : i == 0 && naming ? edit + "_" : c.text;
+      if (c.number) {
+        fpv::drawText(x + s * 0.6f, y0 + s * 0.6f, s, t, tc, false);
+        fpv::drawText(x + w - s * 3, y0 + s * 0.6f, s, "-", {255, 170, 100}, false);
+        fpv::drawText(x + w - s * 1.5f, y0 + s * 0.6f, s, "+", {255, 170, 100}, false);
+      } else {
+        fpv::drawText(x + (w - fpv::textWidth(t, s)) / 2, y0 + s * 0.6f, s, t, tc, false);
+        if (!button)
+          fpv::drawText(x + s * 0.6f, y0 + s * 0.6f, s, "<", {255, 170, 100}, false),
+              fpv::drawText(x + w - s * 1.6f, y0 + s * 0.6f, s, ">", {255, 170, 100}, false);
       }
     }
-    if (row(i++, y += d, "Import from clipboard", "Betaflight CLI text, or drop a file here", false) == 2) {
-      const char* t = GetClipboardText();
-      importRates(t ? t : "", "the clipboard");
-      return;
+    if (editField == 60 && !fresh) {
+      for (int ch = GetCharPressed(); ch; ch = GetCharPressed())
+        if (((ch >= '0' && ch <= '9') || ch == '.' || ch == ',') && edit.size() < 5) edit += ch == ',' ? '.' : (char)ch;
+      if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !edit.empty()) edit.pop_back();
+      const bool tab = IsKeyPressed(KEY_TAB);
+      if (tab || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+        commit();
+        if (tab) sel = (sel + 1) % n;
+      } else if (IsKeyPressed(KEY_ESCAPE))
+        editField = -1;
+      else if (click && !todo)
+        commit();
+    } else if (editField < 0 && !fresh) {
+      const Cell& c = cells[sel];
+      int q = 0;
+      for (int ch = GetCharPressed(); ch; ch = GetCharPressed()) {
+        if (c.number && editField < 0 && ((ch >= '0' && ch <= '9') || ch == '.')) begin();
+        if (editField == 60 && ((ch >= '0' && ch <= '9') || ch == '.')) edit += (char)ch;
+        if (ch == '+') q = 1;
+        if (ch == '-') q = -1;
+      }
+      const float wh = GetMouseWheelMove();
+      if (wh && c.number) q = wh > 0 ? 1 : -1;
+      if (IsKeyPressed(KEY_PAGE_UP) || IsKeyPressedRepeat(KEY_PAGE_UP)) q = 1;
+      if (IsKeyPressed(KEY_PAGE_DOWN) || IsKeyPressedRepeat(KEY_PAGE_DOWN)) q = -1;
+      if (q && c.number)
+        todo = [f = c.step, q = q * (IsKeyDown(KEY_LEFT_SHIFT) ? 10 : 1)] { f(q); };
+      else if (editField < 0 && IsKeyPressed(KEY_ENTER)) {
+        if (c.number)
+          begin();
+        else if (c.on)
+          todo = [f = c.step] { f(1); };
+      }
+      if (editField < 0) {  // arrow keys go to the nearest box in that direction, or change a choice
+        auto key = [](int k) { return IsKeyPressed(k) || IsKeyPressedRepeat(k); };
+        const int dx = key(KEY_RIGHT) - key(KEY_LEFT), dy = key(KEY_DOWN) - key(KEY_UP);
+        if (dx && sel < 2)
+          todo = [f = c.step, dx] { f(dx); };
+        else if (dx || dy) {
+          float best = 1e9f;
+          int to = sel;
+          for (int i = 0; i < n; i++) {
+            const float ex = cells[i].x + cells[i].w / 2 - c.x - c.w / 2, ey = cells[i].y - c.y;
+            const float along = dx ? ex * dx : ey * dy, off = std::fabs(dx ? ey : ex);
+            if (i == sel || !cells[i].on || along < 0.5f || (dx && off > 1)) continue;
+            const float cost = dx ? along : along * 20 + off;
+            if (cost < best) best = cost, to = i;
+          }
+          sel = to;
+        }
+        if (IsKeyPressed(KEY_ESCAPE)) act = 1;
+      }
     }
-    if (row(i++, y += d, "Export to clipboard", "ready to paste into the CLI", false) == 2) {
-      std::string t = fpv::ratesToCliText(r, st.prof()), f = st.prof();
-      SetClipboardText(t.c_str());
-      for (char& c : f)
-        if (!std::isalnum((unsigned char)c)) c = '_';
-      std::error_code e;
-      fs::create_directories(ratesDir(), e);
-      f = ratesDir() + "/" + f + ".txt";
-      std::ofstream(f) << t;
-      say("Copied. Also saved as " + f, true);
+
+    // ---- graphs: stick to turn rate, and the throttle; the dots are the sticks right now ----
+    auto graph = [&](float y0, float w, float h) {
+      fpv::drawRect(gx * s, y0 * s, w * s, h * s, {26, 34, 41});
+      fpv::drawRect((gx + w / 2) * s, y0 * s, 1, h * s, {86, 102, 114});
+      fpv::drawRect(gx * s, (y0 + h / 2) * s, w * s, 1, {86, 102, 114});
+    };
+    auto dot = [&](float y0, float w, float h, float px, float py, float size, fpv::Color3 c) {  // px, py: 0..1
+      fpv::drawRect((gx + px * w) * s - size * s / 2, (y0 + (1 - py) * h) * s - size * s / 2, size * s, size * s, c);
+    };
+    const float gw = std::min(23.5f, W / s - gx - 3), gh = 14, ty = 23.5f, th = 11.5f;
+    if (gw > 8) {
+      float top = 1;
+      for (int a = 0; a < 3; a++) top = std::max(top, fpv::betaflightRate(r, a, 1));
+      graph(7.2f, gw, gh);
+      const int hot = sel >= 2 && sel < 11 ? (sel - 2) / 3 : -1;
+      for (int o = 0; o < 3; o++) {
+        const int a = hot < 0 ? 2 - o : (hot + 1 + o) % 3;  // the axis being changed lies on top
+        for (int q = 0; q <= 240; q++)
+          dot(7.2f, gw, gh, q / 240.f, 0.5f + fpv::betaflightRate(r, a, q / 120.f - 1) / top * 0.49f, hot == a ? 0.34f : 0.2f,
+              axc[a]);
+      }
+      const float in[3] = {rc.roll, rc.pitch, rc.yaw};
+      for (int a = 0; a < 3; a++)
+        if (std::fabs(in[a]) > 0.01f)
+          dot(7.2f, gw, gh, (in[a] + 1) / 2, 0.5f + fpv::betaflightRate(r, a, in[a]) / top * 0.49f, 0.9f, axc[a]);
+      label(gx + 0.5f, 7.8f, TextFormat("%.0f deg/s", top), {230, 236, 240});
+      graph(ty, gw, th);
+      for (int q = 0; q <= 160; q++)
+        dot(ty, gw, th, q / 160.f, fpv::throttleOut(r, q / 160.f) * 0.98f + 0.01f, 0.24f, {255, 190, 120});
+      if (rc.throttle > 0.005f)
+        dot(ty, gw, th, rc.throttle, fpv::throttleOut(r, rc.throttle) * 0.98f + 0.01f, 0.9f, {255, 122, 26});
+      label(gx + 0.5f, ty + 0.6f, "throttle", {230, 236, 240});
     }
-    if (row(i++, y += d, "Save as new profile", editField == 0 ? edit + "_" : "", false) == 2) {
-      editField = 0;
-      edit = "";
-      while (GetCharPressed()) {}
-    } else {
-      std::string n;
-      if (textField(0, n, 20) && !n.empty()) {
-        fpv::Rates c = st.profiles[st.prof()];
-        st.profiles[n] = c;
-        st.prof() = n;
+    footer(naming                 ? "Type a name for the new profile, then Enter."
+           : editField == 60      ? "Type the number. Enter takes it, Tab goes on to the next box, Esc cancels."
+           : sel == 0 || sel == 1 ? "Left and right choose. Each quad keeps its own profile."
+           : sel == buttons + 4   ? "Copy the Betaflight CLI text first (diff or dump), or drop a file here."
+           : sel == buttons + 5   ? "Copies the rates as text for the Betaflight CLI."
+           : sel < buttons        ? "Click a number and type it. + and - or the mouse wheel: small steps."
+                                  : "Everything is saved by itself. Undo goes back to how it was before.");
+    if (naming) {
+      std::string nn;
+      if (textField(0, nn, 20) && !nn.empty()) {
+        const fpv::Rates c = st.profiles[st.prof()];
+        st.profiles[nn] = c;
+        st.prof() = nn;
         st.save();
       }
     }
-    if (row(i++, y += d, "Delete this profile", "", false, st.profiles.size() > 1) == 2) st.profiles.erase(st.prof());
-    if (row(i++, y += d, "Back", "", false) == 2) return back();
-    nav(i);
-    footer("Shift: bigger steps. Each quad keeps its own profile.");
+    if (todo) {
+      todo();
+      r.thrStart = std::min(r.thrStart, r.thrEnd - 0.05f);
+      if (!act) st.save();
+    }
+    switch (act) {
+      case 1:
+        ratesWas.clear();
+        return back();
+      case 2:
+        st.profiles = ratesWas;
+        st.save();
+        say("Back to how the rates were when you opened this screen.", true);
+        break;
+      case 3:
+        st.profiles[st.prof()] =
+            Settings::stockProfiles().count(st.prof()) ? Settings::stockProfiles()[st.prof()] : fpv::betaflightDefaultRates();
+        st.save();
+        say("Default values set. Undo brings yours back.", true);
+        break;
+      case 4:
+        editField = 0;
+        edit = "";
+        while (GetCharPressed()) {}
+        break;
+      case 5: {
+        const char* t = GetClipboardText();
+        importRates(t ? t : "", "the clipboard");
+        break;
+      }
+      case 6: {
+        std::string t = fpv::ratesToCliText(st.profiles[st.prof()], st.prof()), f = st.prof();
+        SetClipboardText(t.c_str());
+        for (char& c : f)
+          if (!std::isalnum((unsigned char)c)) c = '_';
+        std::error_code e;
+        fs::create_directories(ratesDir(), e);
+        f = ratesDir() + "/" + f + ".txt";
+        std::ofstream(f) << t;
+        say("Copied. Also saved as " + f, true);
+        break;
+      }
+      case 7:
+        st.profiles.erase(st.prof());
+        st.save();
+        break;
+    }
   }
+  std::map<std::string, fpv::Rates> ratesWas;  // for Undo
   bool bindNeg = false;
   static int anyKey() {
     for (int m = MOUSE_BUTTON_LEFT; m <= MOUSE_BUTTON_EXTRA; m++)
@@ -1957,6 +2177,7 @@ struct App {
     for (auto& c : b.ch) c.keyPos = c.keyNeg = 0;
     rc = pilot.read(b, pad, 0);
     if (!pad.present) rc.throttle = 0, rc.roll = rc.pitch = rc.yaw = 0;
+    if (net->own().out.armed) rc.throttle = fpv::throttleStick(st.profiles[st.prof()], rc.throttle);
     net->update(rc, false);
   }
   void server() {
@@ -2096,6 +2317,8 @@ struct App {
       }
       chase = demoChase;
     }
+    if (!paused && (net ? net->own().out.armed : craft.out.armed))
+      rc.throttle = fpv::throttleStick(st.profiles[st.prof()], rc.throttle);
     fpv::V3 pos;
     fpv::Quat q;
     const fpv::QuadState* s;

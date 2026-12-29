@@ -34,6 +34,30 @@ int main() {
   fly(usb, "RadioMaster Pocket, USB");
   usb.mapped = true;  // even if a controller database claims it is a gamepad
   fly(usb, "same, listed as gamepad");
+  {  // a new EdgeTX model has only the four sticks: CH5 and CH6 stay in the middle
+    PadState four = usb;
+    four.axes[4] = four.axes[5] = 0;
+    Pilot pl;
+    Bindings b = defaultBindings(kindOf(four));
+    RcInput r = pl.read(b, four, .004);
+    CHECK(!r.arm && r.mode == 0 && !pl.armSwitch());
+    four.axes[4] = 1;
+    CHECK(pl.read(b, four, .004).arm && pl.armSwitch());
+    four.axes[4] = 0;  // from now on it is a switch, the middle is off
+    CHECK(!pl.read(b, four, .004).arm);
+  }
+  {  // which of several devices flies
+    PadState odd = usb, pad = usb, mouse = usb;
+    odd.mapped = mouse.mapped = false;
+    odd.name = "USB Joystick", pad.name = "Xbox Controller", mouse.name = "Gaming Mouse";
+    mouse.axes.resize(1);
+    const std::string edge = "0300000009120000544f000000000000";
+    CHECK(kindOf(odd) == PadKind::Radio && padRank(odd, edge) > padRank(odd, "03000000341200000000"));
+    CHECK(padRank(usb, "") > padRank(odd, "") && padRank(odd, "") > padRank(pad, "") && padRank(pad, "") > padRank(mouse, ""));
+    CHECK(padRank(mouse, "") == 0 && padRank({}, edge) == 0);
+    odd.name = "Radiomaster Pocket ELRS";
+    CHECK(kindOf(odd) == PadKind::Radio);
+  }
   PadState ble;
   ble.present = true;
   ble.name = "ELRS Joystick";

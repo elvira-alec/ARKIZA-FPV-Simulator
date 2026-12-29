@@ -179,6 +179,13 @@ inline Rates ratesFromJson(const json& j) {
   g("limit", r.limit, 200, 1998);
   r.thrMid = clampv(j.value("thr_mid", 0.5f), 0.f, 1.f);
   r.thrExpo = clampv(j.value("thr_expo", 0.f), 0.f, 1.f);
+  r.thrEnd = clampv(j.value("thr_end", 1.f), 0.25f, 1.f);
+  r.thrStart = clampv(j.value("thr_start", 0.f), 0.f, 0.2f);
+  r.angleLimit = std::round(clampv(j.value("angle_limit", 60.f), 10.f, 85.f));
+  r.angleGain = std::round(clampv(j.value("angle_strength", 50.f), 0.f, 200.f));
+  r.horizonLimit = std::round(clampv(j.value("horizon_limit", 135.f), 10.f, 250.f));
+  r.horizonGain = std::round(clampv(j.value("horizon_strength", 75.f), 0.f, 100.f));
+  r.idle = std::round(clampv(j.value("idle", 0.055f), 0.02f, 0.12f) * 1000) / 1000;
   return r;
 }
 // Parts of a custom quad, on top of the stock quad it is based on.
@@ -196,7 +203,19 @@ inline json buildToJson(const QuadConfig& c) {
           {"esc", c.esc},     {"frame", c.frame}, {"kv", c.kv},     {"payload_g", c.payload * 1000}};
 }
 inline json ratesToJson(const Rates& r) {
-  return {{"type", r.type},   {"rc_rate", r.rcRate}, {"super", r.super},     {"expo", r.expo},
-          {"limit", r.limit}, {"thr_mid", r.thrMid}, {"thr_expo", r.thrExpo}};
+  return {{"type", r.type},
+          {"rc_rate", r.rcRate},
+          {"super", r.super},
+          {"expo", r.expo},
+          {"limit", r.limit},
+          {"thr_mid", r.thrMid},
+          {"thr_expo", r.thrExpo},
+          {"thr_start", r.thrStart},
+          {"thr_end", r.thrEnd},
+          {"angle_limit", r.angleLimit},
+          {"angle_strength", r.angleGain},
+          {"horizon_limit", r.horizonLimit},
+          {"horizon_strength", r.horizonGain},
+          {"idle", r.idle}};
 }
 }  // namespace fpv

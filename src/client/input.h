@@ -33,6 +33,8 @@ struct PadState {
   std::vector<float> axes;
   std::vector<unsigned char> buttons;
 };
+void lookForPads(double now, bool calm, bool have);     // calm: a pause of some milliseconds does not matter
+int padRank(const PadState&, const std::string& guid);  // the highest one flies, 0 is no controller
 PadState readPad();  // first connected controller; RC transmitters in USB joystick mode included
 enum class PadKind { Keyboard, Gamepad, Radio, ElrsBluetooth };
 PadKind kindOf(const PadState&);
@@ -70,13 +72,15 @@ class Pilot {
   bool camKeys = false;               // up and down arrows tilt the camera, so they do not fly
   bool keepArm = false;               // a reset leaves the arm switch alone
   void setMode(int m) { mode_ = m; }  // 0 acro, 1 angle, 2 horizon
+  // A radio whose channel has no switch in its mixer sends the middle for ever.
+  bool armSwitch() const { return live_[0]; }
   void disarm() {
     arm_ = false;
     thr_ = mouseThr_ = turn_ = 0;
   }
 
  private:
-  bool arm_ = false;
+  bool arm_ = false, live_[2] = {};  // the arm and mode axes have shown a switch position
   int mode_ = 0;
   float thr_ = 0, mouseThr_ = 0, turn_ = 0;
   bool pArm_ = false, pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false;

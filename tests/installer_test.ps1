@@ -11,7 +11,10 @@ if ($g.ExitCode -ne 0) { throw "game returned $($g.ExitCode)" }
 mkdir -Force r/latest/download, r/download/v99.0.0 | Out-Null
 (Get-Content dist/update.json -Raw) -replace '"version": "[0-9.]+"', '"version": "99.0.0"' | Set-Content r/latest/download/update.json
 Copy-Item dist/ARKIZA-Flight-Sim-Setup.exe r/download/v99.0.0/
-$web = Start-Process python -ArgumentList '-m http.server 8123 --bind 127.0.0.1 --directory r' -PassThru; Start-Sleep 3
+$web = Start-Process python -ArgumentList '-m http.server 8123 --bind 127.0.0.1 --directory r' -PassThru
+for ($i = 0; ; $i++) { # it can take a while to start
+  try { Invoke-WebRequest http://127.0.0.1:8123/latest/download/update.json -TimeoutSec 2 | Out-Null; break }
+  catch { if ($i -ge 40) { throw 'the test server did not start' }; Start-Sleep 1 } }
 $env:FPVSIM_RELEASES = 'http://127.0.0.1:8123'
 Remove-Item "$d\README.txt" # comes back only if the update really installs
 $g = Start-Process $exe -ArgumentList '--update' -Wait -PassThru

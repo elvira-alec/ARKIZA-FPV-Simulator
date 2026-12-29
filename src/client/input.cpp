@@ -6,6 +6,7 @@ int glfwJoystickIsGamepad(int);
 const float* glfwGetJoystickAxes(int, int*);
 const unsigned char* glfwGetJoystickButtons(int, int*);
 const char* glfwGetJoystickName(int);
+const char* glfwGetJoystickGUID(int);
 struct GLFWgamepadstate {
   unsigned char buttons[15];
   float axes[6];
@@ -23,10 +24,10 @@ PadKind kindOf(const PadState& p) {
   if (!p.present) return PadKind::Keyboard;
   std::string n = lower(p.name);
   auto has = [&](const char* k) { return n.find(k) != std::string::npos; };
-  if (has("elrs") || has("expresslrs")) return PadKind::ElrsBluetooth;
   for (const char* k : {"radiomaster", "edgetx", "opentx", "taranis", "frsky", "jumper", "flysky", "betafpv", "tbs", "tango",
                         "iflight", "axisflying"})
     if (has(k)) return PadKind::Radio;
+  if (has("elrs") || has("expresslrs")) return PadKind::ElrsBluetooth;
   return p.mapped ? PadKind::Gamepad : PadKind::Radio;
 }
 Bindings defaultBindings(PadKind kind) {
@@ -100,8 +101,24 @@ Bindings bindingsFromJson(const json& j, Bindings b) {
     }
   return b;
 }
+int padRank(const PadState& p, const std::string& guid) {
+  if (!p.present) return 0;
+  // EdgeTX and OpenTX: USB vendor 1209, product 4F54, whatever the radio calls itself
+  if (guid.size() >= 20 && guid.compare(8, 4, "0912") == 0 && guid.compare(16, 4, "544f") == 0) return 6;
+  PadState q = p;
+  q.mapped = true;  // now only a known name makes it a radio
+  if (kindOf(q) != PadKind::Gamepad) return 5;
+  if (p.mapped) return 3;
+  return p.axes.size() >= 4 ? 4 : p.axes.size() >= 2 ? 1 : 0;  // some keyboards and mice pretend to be a joystick
+}
 PadState readPad() {
   PadState best;
+  int top = 0;
+  auto take = [&](const PadState& p) {
+    const char* g = glfwGetJoystickGUID(p.id);
+    const int r = padRank(p, g ? g : "");
+    if (r > top) top = r, best = p;
+  };
   for (int i = 0; i < 16; i++) {
     if (!glfwJoystickPresent(i)) continue;
     PadState p;
@@ -119,7 +136,7 @@ PadState readPad() {
         p.axes.assign(s.axes, s.axes + 6);
         p.buttons.assign(s.buttons, s.buttons + 15);
       }
-      if (!best.present) best = p;
+      take(p);
       continue;
     }
     int k = 0;
@@ -127,7 +144,7 @@ PadState readPad() {
     p.axes.assign(a, a + (a ? k : 0));
     const unsigned char* b = glfwGetJoystickButtons(i, &k);
     p.buttons.assign(b, b + (b ? k : 0));
-    if (p.axes.size() >= 4) return p;  // a radio wins over a gamepad
+    take(p);
   }
   return best;
 }
@@ -235,14 +252,18 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   }
   r.throttle = std::max(t, thr_);
   // A switch on an axis follows its position; buttons and keys toggle.
-  if (axis(kArm, v)) arm_ = v > 0.2f;
+  // A channel without a switch in the radio's mixer stays in the middle: then the key arms and the mode is left alone.
+  if (!axis(kArm, v))
+    live_[0] = false;
+  else if (live_[0] = live_[0] || std::fabs(v) > 0.5f; live_[0])
+    arm_ = v > 0.2f;
   bool a = down(kArm);
-  if (a && !pArm_) {
+  if (a && !pArm_ && !live_[0]) {
     arm_ = !arm_;
     if (arm_) thr_ = 0;
   }
   pArm_ = a;
-  if (axis(kMode, v)) mode_ = v < -0.33f ? 0 : v > 0.33f ? 1 : 2;
+  if (axis(kMode, v) && (live_[1] = live_[1] || std::fabs(v) > 0.5f)) mode_ = v < -0.33f ? 0 : v > 0.33f ? 1 : 2;
   bool m = down(kMode);
   if (m && !pMode_) mode_ = (mode_ + 1) % 3;
   pMode_ = m;
@@ -255,7 +276,7 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   if (reset) {
     thr_ = 0;
     auto& k = b.ch[kArm];
-    if (k.axis < 0 && !keepArm) arm_ = false;
+    if ((k.axis < 0 || !live_[0]) && !keepArm) arm_ = false;
   }
   viewPressed = pressed(kView, pView_);
   markPressed = pressed(kMark, pMark_);

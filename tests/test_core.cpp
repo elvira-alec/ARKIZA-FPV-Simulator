@@ -430,6 +430,16 @@ int main(int argc, char** argv) {
       CHECK(same, "round trip type %d", t);
     }
     std::string info;
+    r = Rates{};  // the example of another simulator: 1.20 / 0.72 / 0.30 is 857.14 deg/s
+    for (int a = 0; a < 3; a++) r.rcRate[a] = 1.2f, r.super[a] = .72f, r.expo[a] = .3f;
+    CHECK(std::fabs(betaflightRate(r, 0, 1) - 857.14f) < .1f, "857.14 deg/s, got %.2f", betaflightRate(r, 0, 1));
+    r.thrStart = .1f, r.thrEnd = .8f, r.thrMid = .3f, r.thrExpo = .4f;
+    CHECK(ratesFromCli(ratesToCliText(r, "x"), q, info) && std::fabs(q.thrEnd - .8f) < 1e-4, "throttle limit goes along");
+    CHECK(throttleStick(Rates{}, .37f) == .37f, "no change without start and end");
+    for (float t : {0.f, .2f, .5f, .9f, 1.f}) {
+      const float got = throttleCurve(r, throttleStick(r, t)), want = .1f + .7f * throttleCurve(r, t);
+      CHECK(std::fabs(got - want) < 1e-3, "throttle %.1f gives %.3f, wanted %.3f", t, got, want);
+    }
     CHECK(ratesFromCli(
               "rateprofile 0\r\nset roll_srate = 50\r\nrateprofile 1\r\nset rateprofile_name = RACE\r\nset roll_srate = 90\r\n"
               "rateprofile 1\r\n",
@@ -438,6 +448,40 @@ int main(int argc, char** argv) {
           "selected profile wins (%s)", info.c_str());
     CHECK(!ratesFromCli("hello", q, info) && !ratesFromCli("set roll_srate = 9000", q, info), "bad text refused");
   }
+  if (!sitl.empty())  // levelling and idle against the firmware, with other values than its defaults
+    for (int mode : {1, 2})
+      for (int own : {0, 1}) {
+        Rates r;
+        if (own) r.angleLimit = 45, r.angleGain = 80, r.horizonLimit = 100, r.horizonGain = 50, r.idle = .04f;
+        SitlFc bf(sitl, data + "/betaflight_base.cli", p5.config.cli, r);
+        Craft a, b;
+        a.fc.rates = r;
+        resetQuad(a.s, p5, sky);
+        a.s.pos.z = 300;
+        b.s = a.s;
+        double sum = 0, top = 0;
+        int n = 0;
+        for (int i = 0; i < 3300 /* longer, and the attitude estimate of the firmware drifts in the fall */; i++) {
+          RcInput in;
+          in.mode = (uint8_t)mode;
+          in.arm = i > 50;
+          if (i > 100) in.throttle = .15f;
+          if (i > 600) in.roll = (i / 900) % 3 == 1 ? (mode == 1 ? 1.f : .2f) : 0;
+          a.step(p5, sky, in, i / 4 + 1, {}, i);
+          b.step(p5, sky, in, i / 4 + 1, {}, i, &bf);
+          if (i == 200)
+            CHECK(std::fabs(a.out.motor[0] - b.out.motor[0]) < .02, "idle: %.3f, Betaflight %.3f", a.out.motor[0],
+                  b.out.motor[0]);
+          float ta[2], tb[2];
+          trueTilt(a.s.q, ta), trueTilt(b.s.q, tb);
+          if (i > 600)
+            sum += (ta[0] - tb[0]) * (ta[0] - tb[0]), n++, top = i % 900 == 899 ? std::max<double>(top, std::fabs(tb[0])) : top;
+        }
+        printf("%s mode%s: tilt differs by %.1f deg rms, Betaflight tilts up to %.0f deg\n", mode == 1 ? "angle" : "horizon",
+               own ? " with own values" : "", std::sqrt(sum / n), top);
+        CHECK(std::sqrt(sum / n) < 6, "levelling differs, mode %d own %d: %.1f", mode, own, std::sqrt(sum / n));
+        if (mode == 1) CHECK(std::fabs(top - r.angleLimit) < 6, "angle limit %.0f, reached %.0f", r.angleLimit, top);
+      }
   if (!sitl.empty()) {
     const float v[kRatesTypes][3] = {{1.1f, .7f, .2f}, {.4f, .8f, .5f}, {.9f, .7f, .3f}, {.12f, .7f, .4f}, {1.0f, .7f, .3f}};
     for (int t = 0; t < kRatesTypes; t++) {

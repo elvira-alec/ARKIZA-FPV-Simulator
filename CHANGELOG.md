@@ -2,6 +2,14 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.4
+- Rates: every value has its own number box. Click it and type, or change it in small steps with + and -, the mouse wheel or Page Up and Page Down. The turn rate in deg/s and the graph of all three axes follow at once, with the sticks shown live.
+- New values: throttle start and end, angle limit and strength, horizon mode, motor idle. Undo, default values, and a ready profile with 857 deg/s.
+- Radios are found even when Windows announces them late, and go before any other game controller.
+- A radio without a switch on channel 5 can arm with SPACE, and one without a switch on channel 6 no longer flies in horizon mode.
+- Horizon mode levels exactly as in Betaflight.
+- Removing the game asks whether settings and lap times should go too.
+
 ## 1.0.3
 - "Fly with" on the first screen switches between controller, WASD and mouse, and keyboard only
 

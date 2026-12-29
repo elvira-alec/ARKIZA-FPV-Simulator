@@ -51,6 +51,17 @@ float throttleCurve(const Rates& r, float t) {
   float x = t - r.thrMid, y = x > 0 ? 1 - r.thrMid : x < 0 ? r.thrMid : 1;
   return cf(r.thrMid + x * (1 - r.thrExpo + r.thrExpo * x * x / (y * y)), 0, 1);
 }
+float throttleOut(const Rates& r, float t) { return r.thrStart + (r.thrEnd - r.thrStart) * throttleCurve(r, t); }
+float throttleStick(const Rates& r, float t) {
+  if (r.thrStart <= 0 && r.thrEnd >= 1) return t;
+  const float want = throttleOut(r, t);
+  float lo = 0, hi = 1;
+  for (int i = 0; i < 20; i++) {
+    const float m = (lo + hi) / 2;
+    (throttleCurve(r, m) < want ? lo : hi) = m;
+  }
+  return want <= 0 ? 0 : hi;
+}
 static float gain(float hz, float dt) {
   float w = 2 * (float)kPi * hz * dt;
   return w / (w + 1);
@@ -139,6 +150,13 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
     ang[a] += attErr[a];
     o.attErr[a] = attErr[a];
   }
+  float level = 0;
+  if (in.rc.mode == 2) {  // calcHorizonLevelStrength, sticks limit 75 %, 500 ms to come back
+    const float stick = std::max(std::fabs(cmd[0]), std::fabs(cmd[1])), tilt = std::max(std::fabs(ang[0]), std::fabs(ang[1]));
+    level = std::max((rates.horizonLimit - tilt) / rates.horizonLimit, 0.0f) * std::max((0.75f - stick) / 0.75f, 0.0f) *
+            std::min(rates.horizonGain / 100, 1.0f);
+    level = std::min(level, pt1(horS, level, gain(1 / (2 * (float)kPi * 0.5f), (float)dtD)));
+  }
   for (int k = 0; k < N; k++) {
     float t = k * dt, throttle = pt3(thr, rcThr, kThr);
     float curve = throttle * (1 - throttle) * 0.5f + throttle;
@@ -154,8 +172,9 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
       g = pt1(g2[a], pt1(g1[a], g, kg1), kg2);
       float dg = pt1(d2[a], pt1(d1[a], g, kd1), kd2), sp = pt3(pt[a], raw[a], kSm), f = pt3(ffLp[a], ff[a], kSm);
       if (a < 2 && in.rc.mode) {
-        float target = 60 * sp / maxR[a], rate = (target - ang[a]) * 5 + pt3(angFf[a], 60 * f * 0.5f / maxR[a],
-                                                                             gain(1000 / (2 * (float)kPi * 80) * 1.961459f, dt));
+        float target = rates.angleLimit * sp / maxR[a],
+              rate = (target - ang[a]) * rates.angleGain / 10 +
+                     pt3(angFf[a], rates.angleLimit * f * 0.5f / maxR[a], gain(1000 / (2 * (float)kPi * 80) * 1.961459f, dt));
         // Yaw is commanded about the vertical, so part of it appears on the tilted roll and pitch axes.
         rate += yawSp * std::sin(angT[1 - a] * (float)kPi / 180) * (a == 0 ? -1 : 1);
         rate = pt3(angF[a], rate, gain(50 * 1.961459f, dt));
@@ -164,9 +183,7 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
           sp = rate;
           f = 0;
         } else {
-          float s = cf(1 - std::max(std::fabs(cmd[0]), std::fabs(cmd[1])), 0, 1) *
-                    cf((135 - std::max(std::fabs(ang[0]), std::fabs(ang[1]))) / 135, 0, 1);
-          sp = sp * (1 - s) + rate * s;
+          sp = sp * (1 - level) + rate * level;
         }
       }
       if (a == 2 && in.rc.mode == 1) {
@@ -202,7 +219,8 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
     float n = mixRange > 1 ? 1 / mixRange : 1;
     throttle = cf(throttle, -mn * n, 1 - mx * n);
     thrOut = throttle;
-    for (int m = 0; m < 4; m++) o.motor[m] = armed ? cf(0.055f + 0.945f * (mix[m] * n + throttle), 0.055f, 1) : 0;
+    for (int m = 0; m < 4; m++)
+      o.motor[m] = armed ? cf(rates.idle + (1 - rates.idle) * (mix[m] * n + throttle), rates.idle, 1) : 0;
     if (!armed)
       for (float& i : I) i = 0;
   }
@@ -227,17 +245,26 @@ std::vector<std::string> ratesToCli(const Rates& r) {
   }
   return v;
 }
+std::vector<std::string> levelToCli(const Rates& r) {
+  auto set = [](const char* k, float x) { return std::string("set ") + k + " = " + std::to_string((int)std::lround(x)); };
+  return {set("angle_limit", r.angleLimit), set("angle_p_gain", r.angleGain), set("horizon_limit_degrees", r.horizonLimit),
+          set("horizon_level_strength", r.horizonGain), set("min_throttle", 1000 + 1000 * r.idle)};
+}
 std::string ratesToCliText(const Rates& r, const std::string& name) {
   std::string t =
       "# rates \"" + name +
       "\" from ARKIZA Flight Sim, for Betaflight 4.3 and later\n# select the rate profile first (rateprofile 0), then paste\n";
   for (auto& l : ratesToCli(r)) t += l + "\n";
+  t += r.thrEnd < 1 ? "set throttle_limit_type = SCALE\nset throttle_limit_percent = " + std::to_string(pc(r.thrEnd)) + "\n"
+                    : "set throttle_limit_type = OFF\n";
   return t + "save\n";
 }
 bool ratesFromCli(const std::string& text, Rates& out, std::string& info) {
   struct P {
     Rates r = betaflightDefaultRates();  // a diff leaves out everything that is at its default
     int n = 0;
+    float end = 1;
+    bool scale = false;
     std::string name;
   };
   std::map<int, P> all;
@@ -273,12 +300,14 @@ bool ratesFromCli(const std::string& text, Rates& out, std::string& info) {
       p.n++;
       continue;
     }
+    if (k == "throttle_limit_type") p.scale = v == "scale";
     char* end = nullptr;
     double x = std::strtod(v.c_str(), &end);
     if (end == v.c_str()) continue;
     auto put = [&](float& o, double y) { o = (float)y, p.n++; };
     if (k == "thr_mid") put(p.r.thrMid, x / 100);
     if (k == "thr_expo") put(p.r.thrExpo, x / 100);
+    if (k == "throttle_limit_percent") p.end = clampv((float)x / 100, 0.25f, 1.f);
     const char* n[3] = {"roll", "pitch", "yaw"};
     for (int a = 0; a < 3; a++) {
       std::string b = n[a];
@@ -301,6 +330,7 @@ bool ratesFromCli(const std::string& text, Rates& out, std::string& info) {
   if (best->r.thrMid < 0 || best->r.thrMid > 1 || best->r.thrExpo < 0 || best->r.thrExpo > 1)
     return info = "A throttle value is outside the range Betaflight allows.", false;
   out = best->r;
+  if (best->scale) out.thrEnd = best->end;
   info = best->name;
   return true;
 }
