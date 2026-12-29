@@ -94,6 +94,7 @@ struct Player {
   uint64_t lossTop = 0, lossRx = 0, rxCount = 0, lossT = 0;
   uint8_t loss = 0;
   bool sitlFailed = false;
+  uint32_t flightTicks = 0;
 };
 using PlayerPtr = std::shared_ptr<Player>;
 
@@ -149,6 +150,7 @@ struct Server {
     p.craft.fc.rates = r;
     resetQuad(p.craft.s, p.params, world, p.slot);
     p.epoch++;
+    p.flightTicks = 0;
     p.lap = {};
   }
 
@@ -271,6 +273,7 @@ struct Server {
       Player& p = *ps[i];
       V3 a = p.craft.s.pos;
       p.craft.apply(p.params, world, out[i], opt, tick);
+      if (p.craft.out.armed) p.flightTicks++;
       if (!p.craft.s.crashed) updateLap(world, p.lap, a, p.craft.s.pos, tick);
     }
   }
@@ -866,6 +869,7 @@ struct Server {
     o.mah = (float)s.usedAh * 1000;
     o.throttle = unpackRc(me.held).throttle;
     o.armed = me.craft.out.armed;
+    o.armSwitch = me.held.flags & 1;
     o.crashed = s.crashed;
     o.mode = unpackRc(me.held).mode;
     double r, pi, y;
@@ -882,7 +886,7 @@ struct Server {
     o.bestMs = (float)me.lap.best;
     o.gate = me.lap.next;
     o.gates = (int)world.gates.size();
-    o.flightMs = 0;
+    o.flightMs = (float)me.flightTicks;
   }
 #else
   void hostSession(TlsStream&, Player&) { throw std::runtime_error("HOST_RENDER needs a Linux server."); }

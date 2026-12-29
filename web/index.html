@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FPV Simulator</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#11161b;color:#e8edf0;font:16px/1.45 system-ui,sans-serif;height:100vh;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+form{position:fixed;inset:0;margin:auto;width:min(360px,92vw);height:max-content;background:#1b232a;padding:24px;border-radius:6px;display:grid;gap:14px}
+h1{font-size:20px;margin:0}label{display:grid;gap:4px;font-size:14px}input,select,button{font:inherit;padding:9px 10px;border-radius:4px;border:1px solid #46525c;background:#11161b;color:inherit}
+button{background:#e07b28;border-color:#e07b28;color:#160c03;font-weight:600;cursor:pointer}button:hover{background:#ee8f41}:focus-visible{outline:2px solid #6cc4e8;outline-offset:2px}
+#msg{color:#ff9b82;min-height:1.4em;margin:0;font-size:14px}#hud{position:fixed;left:8px;bottom:6px;font:12px ui-monospace,monospace;background:#000a;padding:2px 6px;border-radius:3px}.note{font-size:13px;color:#a9b5bd;margin:0}[hidden]{display:none!important}
+</style></head><body><canvas id="c" hidden></canvas><div id="hud" hidden></div>
+<form id="f"><h1>FPV Simulator</h1><p class="note">The server draws the picture and streams it here. This mode is experimental and adds video delay; the desktop client responds faster.</p>
+<label>Access token<input id="tok" type="password" autocomplete="off" required></label><label>Pilot name<input id="name" maxlength="20" value="pilot"></label>
+<label>Quad<select id="quad"><option value="freestyle5">5-inch Freestyle 6S</option><option value="air75">BETAFPV Air75 II</option><option value="light3">3-inch Toothpick</option></select></label>
+<button>Fly</button><p id="msg" role="alert"></p><p class="note">Keys: W/S throttle, A/D yaw, arrows roll and pitch, Space arm, M mode, R reset. A gamepad works too: A arms, B changes mode, X resets.</p></form>
+<script>
+"use strict";const $=i=>document.getElementById(i),cv=$("c"),cx=cv.getContext("2d",{alpha:false,desynchronized:true});let ws,dec,id=0,sent=new Map(),keys={},arm=0,mode=1,thr=0,timer,cfgd=false,stat={lat:[],enc:0,ren:0,n:0,dec:0};
+const fail=t=>{clearInterval(timer);$("msg").textContent=t;$("f").hidden=false;cv.hidden=$("hud").hidden=true;cfgd=false;arm=0;thr=0;if(dec&&dec.state!=="closed")dec.close()};
+$("f").onsubmit=e=>{e.preventDefault();$("msg").textContent="";if(!("VideoDecoder"in window))return fail("This browser cannot decode the stream (WebCodecs is missing). Use a current Chrome, Edge, Firefox or Safari, or the desktop client.");
+ ws=new WebSocket("wss://"+location.host+"/ws");ws.binaryType="arraybuffer";let err="";ws.onopen=()=>{ws.send(JSON.stringify({token:$("tok").value.trim(),name:$("name").value,quad:$("quad").value}));timer=setInterval(send,4)};
+ ws.onmessage=m=>{if(typeof m.data==="string"){err=JSON.parse(m.data).error||"";return}video(m.data)};ws.onclose=()=>fail(err||"Connection closed.")};
+function video(b){const v=new DataView(b),kind=v.getUint32(4,true),iid=v.getUint32(8,true),key=v.getUint32(12,true),d=new Uint8Array(b,28);
+ if(kind===1){const h=x=>x.toString(16).padStart(2,"0");if(dec&&dec.state!=="closed")dec.close();dec=new VideoDecoder({output:show,error:e=>{ws.close();$("msg").textContent=e.message}});dec.configure({codec:"avc1."+h(d[1])+h(d[2])+h(d[3]),optimizeForLatency:true});cfgd=true;$("f").hidden=true;cv.hidden=$("hud").hidden=false;return}
+ if(!cfgd)return;stat.ren=v.getUint32(20,true)/1000;stat.enc=v.getUint32(24,true)/1000;dec.decode(new EncodedVideoChunk({type:key?"key":"delta",timestamp:iid*1000+(stat.n++%1000),data:d}))}
+function show(f){if(cv.width!==f.displayWidth){cv.width=f.displayWidth;cv.height=f.displayHeight}cx.drawImage(f,0,0);const i=Math.floor(f.timestamp/1000);f.close();const t=sent.get(i);if(t){stat.lat.push(performance.now()-t);if(stat.lat.length>120)stat.lat.shift();for(const k of sent.keys())if(k<i)sent.delete(k)}
+ const a=[...stat.lat].sort((x,y)=>x-y);window.fpvStats={median:a[a.length>>1],p95:a[Math.floor(a.length*.95)],frames:stat.n,render:stat.ren,encode:stat.enc};$("hud").textContent=`input to picture ${(a[a.length>>1]||0).toFixed(0)} ms | render ${stat.ren.toFixed(1)} | encode ${stat.enc.toFixed(1)}`}
+let pb=[];function send(){if(ws.readyState!==1||ws.bufferedAmount>4000)return;const d=.004;let r=0,p=0,y=0,rst=!!keys.KeyR,g=[...navigator.getGamepads()].find(Boolean);const ax=(a,b)=>(keys[a]?1:0)-(keys[b]?1:0);
+ r=ax("ArrowRight","ArrowLeft")*.6;p=ax("ArrowUp","ArrowDown")*.6;y=ax("KeyD","KeyA")*.6;thr=Math.min(1,Math.max(0,thr+ax("KeyW","KeyS")*d*.7));let t=thr;
+ if(g){const z=x=>Math.abs(x)<.04?0:x;if(g.axes.length>=4){r=r||z(g.axes[2]);p=p||-z(g.axes[3]);y=y||z(g.axes[0]);t=Math.max(t,Math.max(0,-z(g.axes[1])))}const b=g.buttons.map(q=>q.pressed);if(b[0]&&!pb[0])arm^=1;if(b[1]&&!pb[1])mode=(mode+1)%3;rst=rst||b[2];pb=b}
+ const b=new ArrayBuffer(13),v=new DataView(b),q=x=>Math.round(Math.max(-1,Math.min(1,x))*32767);v.setUint32(0,++id,true);v.setInt16(4,q(r),true);v.setInt16(6,q(p),true);v.setInt16(8,q(y),true);v.setUint16(10,Math.round(t*65535),true);v.setUint8(12,arm|mode<<1|(rst?8:0));sent.set(id,performance.now());if(sent.size>3000)sent.clear();ws.send(b)}
+addEventListener("keydown",e=>{if($("f").hidden===false)return;if(!e.repeat){if(e.code==="Space")arm^=1;if(e.code==="KeyM")mode=(mode+1)%3}keys[e.code]=1;if(/Arrow|Space/.test(e.code))e.preventDefault()});addEventListener("keyup",e=>{keys[e.code]=0});addEventListener("blur",()=>{keys={}});
+</script></body></html>

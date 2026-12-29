@@ -40,6 +40,8 @@ std::vector<OsdCell> layoutOsd(const OsdData& o) {
   c.push_back({13, 15, o.mode == 1 ? "ANGL" : o.mode == 2 ? "HOR" : "ACRO", false});
   if (o.crashed)
     c.push_back({9, 11, "CRASHED - RESET", true});
+  else if (!o.armed && o.armSwitch)
+    c.push_back({6, 11, "THROTTLE DOWN, RE-ARM", true});  // Betaflight refuses to arm with throttle up
   else if (!o.armed)
     c.push_back({11, 11, "DISARMED", true});
   else if (cell < 3.3f)

@@ -4,7 +4,7 @@
 #include "session.h"
 using namespace fpv;
 int main(int argc, char** argv) {
-  std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin;
+  std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*";
   int port = 7777, secs = 10;
   Impair im;
   bool quiet = false;

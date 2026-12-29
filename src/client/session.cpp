@@ -18,7 +18,11 @@ void NetSession::connect(const std::string& host, int port, const std::string& t
   ctl_ = tlsConnect(s);
   if (!ctl_) throw std::runtime_error("Secure connection failed.");
   seen = ctl_->peerFingerprint;
-  if (!pinned.empty() && pinned != seen) {
+  if (pinned.empty()) {
+    ctl_->close();
+    throw UnknownServer("New server.");
+  }
+  if (pinned != "*" && pinned != seen) {
     ctl_->close();
     throw std::runtime_error("The server's identity changed. Expected " + pinned.substr(0, 16) + "..., got " +
                              seen.substr(0, 16) + "... The token was not sent.");

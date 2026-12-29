@@ -25,11 +25,14 @@ struct LinkStats {
 struct ProbeResult {
   double rttMs = 0, mbps = 0;
 };
+struct UnknownServer : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
 class NetSession {
  public:
   NetSession(const Database&, std::string dataDir);
   ~NetSession();
-  // pinnedFingerprint empty: trust on first use; peer fingerprint is returned through `seen`.
+  // pinned: expected certificate fingerprint. Empty = throw UnknownServer before the token is sent; "*" = accept any (tests).
   void connect(const std::string& host, int port, const std::string& token, const std::string& pinned,
                std::string& seen);  // throws
   ProbeResult probe();
