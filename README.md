@@ -1,0 +1,266 @@
+# FPV Simulator
+
+An FPV quadcopter simulator for Linux and Windows, with a server for a small board such as the Orange Pi 4 Pro.
+
+- Physics at 1 kHz: motor, propeller, battery, drag, prop wash, ground effect and damage are calculated from real component data.
+- On Linux the real **Betaflight 4.5.2** firmware flies the quad.
+- **Windows uses the built-in controller, not Betaflight SITL.** It follows Betaflight closely (about 2 to 3°/s difference in rotation speed). Windows players who join a Linux server fly with Betaflight there.
+- Three stock quads (5-inch 6S, Air75 II, 3-inch 3S), your own quads, five maps, laps, multiplayer.
+
+Not yet tested: Windows, a real radio, a real GPU, sound output, the Orange Pi, play over the internet. See [docs/decisions.md](docs/decisions.md) for sources and known gaps, [docs/perf.md](docs/perf.md) for measurements.
+
+## Quick start
+
+`tools/package.sh` writes the packages to `dist/`.
+
+### Linux
+
+```bash
+tar xzf fpvsim-linux-x86_64.tar.gz
+```
+
+```bash
+fpvsim-linux-x86_64/fpvsim
+```
+
+- `./install.sh` in that folder adds a menu entry for your user. `./install.sh --remove` removes it.
+- There may also be a single-file version: `fpvsim-x86_64.AppImage`. Make it executable and start it.
+- You need OpenGL 3.3 and a system with glibc 2.31 or newer (Ubuntu 20.04, Debian 11 or later).
+
+### Windows
+
+1. Unpack `fpvsim-windows-x86_64.zip` completely.
+2. Start `fpv_client.exe`. It is not signed, so Windows may warn: choose "More info", then "Run anyway".
+
+### First flight
+
+1. Choose "Fly offline".
+2. Press SPACE to arm, then hold W to raise the throttle.
+3. Press M to change the flight mode. Angle mode levels itself and is the easiest start.
+4. Press R for a new quad.
+
+## Controls
+
+Every function can be changed under "Controls", to keys, sticks, switches or buttons.
+
+| Function | Keyboard | Gamepad |
+|---|---|---|
+| Roll, pitch | Arrow keys | Right stick |
+| Throttle, yaw | W/S, A/D | Left stick |
+| Arm | SPACE | Button 0 |
+| Flight mode | M | Button 1 |
+| Reset (new quad) | R | Button 2 |
+| Change view | V | Button 3 |
+| Set checkpoint | C | |
+| Pause menu | P or Esc | |
+| Full screen | F11 | |
+| Camera tilt | Page Up/Down, or Up/Down arrows while a controller flies | |
+
+- **Camera tilt** is saved for each quad.
+- **Reset** can be put on a switch or button. "Arm again after reset" (Settings, Flight and damage) puts you back in the air at once.
+
+### RadioMaster Pocket and other EdgeTX radios, by USB
+
+1. Turn the radio on and connect it by USB.
+2. Choose **USB Joystick** on the radio.
+3. Open "Controls" in the simulator. Channels 1 to 4 are roll, pitch, throttle, yaw; channel 5 arms; channel 6 changes the mode.
+4. If a stick does the wrong thing, choose "Set up radio or gamepad" and follow the text for each channel.
+
+If a switch does nothing, check that it is assigned to channel 5 or 6 in the radio's mixer.
+
+### ExpressLRS by Bluetooth
+
+1. On the radio, open the ExpressLRS Lua script and start **BLE Joystick**.
+2. Pair it with the computer like any Bluetooth device.
+3. The simulator recognises its channel order. USB has less delay, so prefer it if you can.
+
+### Calibration
+
+"Controls", "Calibrate sticks":
+
+1. Move both sticks around their full edge and flip every switch. Press Enter.
+2. Let go, put the throttle all the way down, wait a moment. Press Enter.
+3. Check that every bar follows its stick.
+
+For a gamepad whose throttle stick springs back, set "Throttle" to "zero at stick centre".
+
+## Laps and checkpoints
+
+In the pause menu, "Laps" chooses between the gates of the map, your own course, and off. Laps run one after another without stopping.
+
+- **Timer** at the top: green when you are ahead, red when behind. It compares with your best lap or the lap before.
+- **Checkpoints** are bright green panes. Speed and split time appear as you pass.
+- **Guide arrows** (off, small, medium, large) show a flyable line to the next checkpoint and on to the ones after it.
+- **Your own course:** choose "Record my own course", fly, and press C at each checkpoint. The first one is the start line. Fly through it again to finish the course. It is saved per map.
+- God mode and slow motion do not set records.
+
+## Your own quads
+
+"Quad and parts" changes frame, motor, motor KV, propeller, battery, ESC, extra weight, camera tilt and rates. Changing a stock quad makes a copy. Parts that do not fit are explained on the screen. Your quads also work online.
+
+## Rates, with Betaflight import and export
+
+All five Betaflight rates types are supported. Each quad remembers its own profile.
+
+- **Import:** run `diff` or `dump` in the Betaflight CLI, copy the text, and choose "Import from clipboard". Or drop a text file on the Rates screen.
+- **Export:** copies the commands to the clipboard and saves a file in the `rates` folder next to your settings. Paste them into the Betaflight CLI and type `save`.
+
+Only rates are imported, not PIDs or filters.
+
+## Settings
+
+**Flight and damage** (offline; a server uses its own rules):
+
+- Damage strength, or none. Propellers chip, arms crack and break off. Very hard crashes destroy the quad.
+- God mode: nothing breaks, and water does not kill the quad. Without it, landing in water loses the quad.
+- Battery: drain speed, wear, winter flying, voltage sag.
+- Wind, slow motion, radio delay, automatic new quad after a crash.
+
+**Camera and OSD:** field of view (50 to 130°), video static (only when damaged, off, always), picture shape, OSD layout (classic, minimal, racing, everything, off), centre pointer (8 kinds), horizon, colour, text size, area, damage picture, stick display, units.
+
+Settings are stored in `~/.config/fpvsim/client.json` (Linux) or `%APPDATA%\fpvsim\client.json` (Windows). This file also contains your server token, so do not share it.
+
+## Graphics
+
+<!-- GRAPHICS -->
+
+## Server on the Orange Pi
+
+Copy `fpvsim-server-aarch64.tar.gz` to the board (64-bit Linux), then:
+
+```bash
+tar xzf fpvsim-server-aarch64.tar.gz && cd fpvsim-server-aarch64
+```
+
+```bash
+./pi_bench.sh
+```
+
+```bash
+sudo ./install_server.sh
+```
+
+- The benchmark comes first, because it needs the board idle. It tells you whether the board keeps up at 1 kHz.
+- The installer creates a service, puts the physics on the fastest core and prints the **owner token**.
+- In the client, open "Server and name", enter address, port 7777 and token, then choose "Fly online".
+- On the first connection the client shows the server's fingerprint. Compare it with the one in the server log.
+
+Useful commands on the board:
+
+```bash
+journalctl -u fpvsim-server -f
+```
+
+```bash
+sudo -u fpvsim /opt/fpvsim/fpv_server --config /etc/fpvsim/server.json --add-token anna
+```
+
+```bash
+sudo -u fpvsim /opt/fpvsim/fpv_server --config /etc/fpvsim/server.json --revoke-token anna
+```
+
+```bash
+sudo systemctl restart fpvsim-server
+```
+
+Give every pilot their own token, so you can remove one without affecting the others. Restart the service after adding or removing one.
+Map, damage, wind and other rules are in `/etc/fpvsim/server.json`. Restart the service after a change.
+
+Client and server need the same version, because they compare their data files.
+
+A server also runs on a PC: start `fpv_server` in its folder. It writes `server.json` and `owner.token` there on first start.
+
+## Playing over the internet
+
+### Option A: port forwarding
+
+Lowest delay, but players see your home address.
+
+1. Give the board a fixed address in your router.
+2. Forward port **7777, TCP and UDP**, to the board. Forward nothing else, and **never SSH**.
+3. If your home address changes, set up dynamic DNS in the router and give players that name.
+
+This does not work if your provider shares one IPv4 address between customers (CGNAT). Use the relay then.
+
+### Option B: relay
+
+A small cloud server forwards the traffic. Your home address stays hidden and you open no port at home. The way through the cloud adds delay, so pick a location near you.
+
+1. Copy `fpv_relay`, `install_relay.sh` and `fpvsim-relay.service` to the cloud server. For an x86 server take them from the Linux package, for ARM from the board package.
+2. Install it. It prints a secret.
+
+   ```bash
+   sudo ./install_relay.sh
+   ```
+
+3. Open TCP and UDP 7777 and 7778 in the cloud firewall.
+4. At home, save the secret as `/var/lib/fpvsim/relay.secret` (owner `fpvsim`, mode 600). Set `relay.host` in `server.json` to the cloud address and restart the service.
+5. Players connect to the cloud address, port 7777.
+
+The relay cannot read the traffic. Login and flight data stay encrypted between player and home server.
+
+## Rendering modes
+
+- **CLIENT_RENDER** (normal): your computer draws the picture and predicts your quad.
+- **HOST_RENDER (experimental):** the server draws the picture and sends video to a browser, for computers without a usable GPU. It is off by default and needs a working GPU driver on the server. In software it managed about 16 fps on the test machine.
+
+To try it on the board: run `./build_worker.sh`, then `sudo ./install_server.sh`, set `modes.host_render` to `true` and restart. Then open `https://<server>:7777` in a browser. The browser warns about the self-signed certificate; compare the fingerprint before you continue.
+
+"Online mode: Automatic" picks HOST_RENDER only if your PC is too slow and the connection is good enough.
+
+## Latency, honestly
+
+- In CLIENT_RENDER your own quad does not wait for the network. Even with 150 ms round trip the controls stay direct.
+- Internet play is still **not like LAN**. Other pilots appear slightly in the past, and collisions can be corrected after a round trip. The worse the connection, the more you notice it.
+- In HOST_RENDER you feel the whole round trip plus encoding and decoding in every movement.
+- For the lowest delay: radio by USB, vertical sync off, a high refresh rate monitor, network cable instead of Wi-Fi.
+- Total delay from stick to screen has not been measured. [docs/perf.md](docs/perf.md) lists what has.
+
+## Security
+
+- No default passwords. Tokens, certificate and relay secret are generated on first start.
+- Login and settings use TLS, flight data is encrypted with keys that change every session.
+- The client remembers the server's fingerprint and refuses to send your token if it changes.
+- Connection attempts are logged and limited. Five failed logins ban an address for 10 minutes.
+- Move `owner.token` to your client, then delete it from the server.
+- Only port 7777 has to be reachable. For remote maintenance use a VPN, not a public SSH port.
+
+## Build from source
+
+Needed: CMake, a C++17 compiler, git, and on Linux the X11 and OpenGL headers. The first configure downloads raylib and mbedTLS.
+
+```bash
+sudo apt install cmake g++ git libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev
+```
+
+```bash
+cmake -S . -B build/x64 && cmake --build build/x64 -j
+```
+
+```bash
+tools/build_sitl.sh
+```
+
+```bash
+build/x64/fpv_client
+```
+
+- `tools/build_sitl.sh` downloads and builds Betaflight. Without it the built-in controller flies.
+- Server only: add `-DFPV_CLIENT=OFF`.
+- All packages: `tools/package.sh all`. The top of the script lists what it needs.
+
+Tests:
+
+```bash
+build/x64/test_core data build/betaflight_sitl
+```
+
+```bash
+tests/net_test.sh build/x64
+```
+
+To make it fly more like another simulator or your real quad, see [docs/tuning.md](docs/tuning.md).
+
+## Licence
+
+GPL-3.0, see [LICENSE](LICENSE). Third-party software is listed in [docs/decisions.md](docs/decisions.md#11-third-party-software).

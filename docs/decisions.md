@@ -1,0 +1,213 @@
+# Decisions, sources and estimates
+
+What was chosen, why, where the numbers come from, and what is not known.
+**ESTIMATE** marks a value without a published source. The same marks are in `data/components.json` and `data/quads.json` (fields `source` and `estimate`), which `tools/gen_data.py` writes.
+
+How the component values were checked: many shop and manufacturer pages could not be opened from the build machine. Those values come from search-result extracts of the listed pages, not from the pages themselves. Check them before relying on one.
+
+## 1. Basic choices
+
+| Decision | Reason |
+|---|---|
+| C++17 with CMake | Betaflight and the physics need predictable timing at 1 kHz. One code base for Linux, Windows and ARM. |
+| raylib 5.5 | Small, permissive licence, handles window, OpenGL, audio and controllers on Linux and Windows. A full engine would add size and input delay. |
+| Betaflight 4.5.2 as a separate process, in lockstep | The real firmware runs the PID loop, filters, mixer and rates. Lockstep: it advances exactly one step per physics step, so results do not depend on machine speed. |
+| Built-in controller | A copy of the behaviour of Betaflight's PID loop. Used for client prediction, and for flying on Windows and macOS, where SITL is not shipped. It differs from SITL by 2.3 to 2.9°/s rms. |
+| Double precision, fixed 1 kHz step | No drift between client and server, no dependence on frame rate. |
+| Physics in its own library, no graphics inside | Server, client, bot, tests and flight test all use the same code. |
+| GPL-3.0 | Betaflight is GPL-3.0. |
+
+### Velocidrone
+
+It is closed source and its physics is its developers' own work, so it was not decompiled or copied. [tuning.md](tuning.md) shows how to compare from the outside, by flying.
+
+## 2. Physics
+
+| Part | Model | Source |
+|---|---|---|
+| Motion | Six degrees of freedom, inertia from the position, mass and size of every part | Standard mechanics |
+| Motor | KV, loaded resistance, idle current, current limit | Published thrust tables below |
+| Loaded resistance | About 3.1 × the DC winding resistance where no RPM data exists | Fitted to the T-Motor F60 Pro V and EMAX tables. ESTIMATE for other motors |
+| ESC throttle to duty curve | Fitted to the F60 Pro V table | https://www.ligpower.com/product/f60prov-fpv-motor.html |
+| Rotor inertia | From motor and prop mass | ESTIMATE. Published values conflict by a factor of about 15 |
+| Prop thrust and torque against airspeed | With x = J/J0: CT/CT0 = 1 − 0.35x − 0.65x², CP/CP0 = 1 − 0.78x² | Fitted to UIUC data for the DA4052 5x3.75 three-blade, read from a third-party copy (GitHub: pfreitas97, `Parser_UIUC_AeroData`) |
+| Zero-thrust advance ratio J0 | 0.95 × pitch / diameter | ESTIMATE from two UIUC props |
+| Rotor and body drag | Quadratic per axis plus rotor drag | TU Delft M16: https://github.com/tudelft/optimal_quad_control_RL. Other frames: ESTIMATE |
+| Battery | Open-circuit voltage curve, 70 % ohmic and 30 % slow resistance with 1.5 s time constant | Curve from UFine, Tycorun and circuits-diy articles. The split follows an idea in SimITL (GPL). All cell resistances: ESTIMATE |
+| Ground effect | Cheeseman and Bennett, limited to about 20 % | Textbook formula |
+| Prop wash | Random thrust changes when sinking into your own air | Literature reports more than 15 % variation (ScienceDirect). Strength and frequency: ESTIMATE |
+| Wind gusts | Slow random variation, weaker near the ground | ESTIMATE |
+| Damage: strengths, blade wear, arm fatigue, explosion | Impact energy per part | ESTIMATE |
+| Worn and cold battery factors | More resistance, less capacity | ESTIMATE |
+
+## 3. Components
+
+### Motors
+
+| Motor | Source | ESTIMATE |
+|---|---|---|
+| T-Motor F60 Pro V 1950KV | https://www.ligpower.com/product/f60prov-fpv-motor.html | shaft; resistance fitted to the table |
+| EMAX ECO II 2207 1700/1900KV | https://shop.emax-usa.com/collections/power-systems/products/eco-ii-2207-brushless-motor-1700kv-1900kv-2400kv | loaded resistance, shaft |
+| EMAX ECO II 2306 1900KV | https://www.flyingtech.co.uk/product/emax-eco-ii-series-2306-motor-1700kv-1900kv-2400kv/ | loaded resistance, shaft, lower cell limit |
+| iFlight XING2 2207 1855KV | https://shop.iflight.com/xing2-2207-4s-6s-fpv-motor-unibell-pro1464 | loaded resistance, idle current, shaft |
+| T-Motor Velox V2207 V3 1950KV | https://store.tmotor.com/product/v2207-v3-kv1950-fpv-motor.html | loaded resistance, cells, shaft |
+| T-Motor F1404 3800KV | https://www.ligpower.com/product/f1404-kv3800-fpv-motor.html | shaft; resistance fitted to the table |
+| BETAFPV 0802 22000/25000KV | https://betafpv.com/products/0802-brushless-motors-2026 | loaded resistance, idle current, exact mass (1.88 or 1.95 g published) |
+| BETAFPV 0702SE II 23000KV | https://betafpv.com/products/0702-ii-brushless-motors | loaded resistance, idle and maximum current |
+
+### Propellers
+
+J0 is an ESTIMATE for all of them.
+
+| Prop | Source | ESTIMATE |
+|---|---|---|
+| T-Motor T5147 | F60 Pro V table | mass, CP |
+| Gemfan 51466 V2 | getfpv.com; thrust from the F60 Pro V table | CP |
+| HQProp 5x4.3x3 V1S | racedayquads.com | CT, CP |
+| Gemfan 5152 two-blade | getfpv.com | CT, CP, pitch (sources say 5.2 or 4.2) |
+| Gemfan 3016 | getfpv.com; thrust from the F1404 table | CP |
+| Gemfan 1614 40 mm | https://betafpv.com/products/gemfan-1614-3-blade-propellers-1-0mm-shaft ; two thrust points from rcdrone.top | CT, CP |
+| HQProp Ultralight 40 mm | https://www.rotorama.com/product/hqprop-ultralight-40mm | CT, CP, shaft |
+| Gemfan 1610 two-blade | getfpv.com | CT, CP |
+
+### Batteries, ESCs and frames
+
+| Part | Source | ESTIMATE |
+|---|---|---|
+| CNHL Black, Tattu R-Line V5, Tattu 450 3S | getfpv, pyrodrone, rotorama, progressiverc, racedayquads (links in `tools/gen_data.py`) | cell resistance |
+| BETAFPV LAVA II 480, LAVA 550 | betafpv.com | cell resistance |
+| SpeedyBee F405 V4 55A | https://oscarliang.com/speedybee-f405-v4/ | |
+| BETAFPV Matrix 1S 5-in-1 II | betafpv.com | size |
+| Generic 35A 3-inch AIO | none | everything |
+| TBS Source One V6 | https://github.com/tbs-trappy/source_one, drawing dated 2025-08-19: 239.9 mm wheelbase, 50° arms, 6 mm arms, 2 mm plates, 30/22 mm standoffs | mass and others marked in the data |
+| TBS Source One V5, ImpulseRC Apex 5 | getfpv.com | body size, limits, others marked |
+| BETAFPV Air75 II frame | rcdrone.top | arms, body, limits, drag |
+| Generic 3-inch | none | everything |
+
+The Source One repository contained no licence file. The 3D model uses its dimensions only; the drawing is not included here.
+
+### Stock quads
+
+- **5-inch Freestyle 6S:** 601 g with battery. Masses and positions of camera, video transmitter and wiring are ESTIMATE.
+- **Air75 II Freestyle:** published dry weight 21.3 g, 0802 22000KV, Gemfan 1614, LAVA II 480 (12.6 g), 12 A ESC, props-out. https://betafpv.com/products/air75-ii-brushless-whoop-quadcopter and https://www.getfpv.com/betafpv-air75-ii-brushless-whoop-freestyle.html. Canopy, camera and wires are the remainder that gives 21.3 g.
+- **3-inch Toothpick 3S:** frame, ESC and extras are ESTIMATE.
+
+### Custom quads
+
+- Motor KV can be changed from 0.5 to 1.6 × the stock value. This stands for the same motor rewound with a different number of turns: turns ∝ 1/KV, so resistance × (KV0/KV)², idle and maximum current × KV/KV0. Torque per copper loss stays the same.
+- Extra weight is limited to 60 % of the largest battery the frame takes.
+- A validator checks prop size, shaft, stator size, cell count and battery weight, and says what does not fit. The server runs the same check.
+
+## 4. Rates
+
+`c` is the stick from −1 to 1, `e` expo, `s` the super rate field, results in °/s, limited to `rate_limit` (at most 1998).
+
+| Type | Formula |
+|---|---|
+| Betaflight | c' = c·\|c\|³·e + c(1−e). rc above 2: rc + 14.54(rc−2). Rate = 200·rc·c' / (1−\|c\|·s) |
+| Raceflight | c' = (1 + e(c²−1))·c. Rate = 1000·rc·c'·(1 + \|c'\|·s), rc = value/100 |
+| KISS | Rate = 2000·(rc/10)·(c³e + c(1−e)) / (1−\|c\|·s) |
+| Actual | centre = 1000·rc. Rate = c·centre + max(0, 1000·s − centre)·\|c\|·(c⁵e + c(1−e)) |
+| Quick | base = 200·rc, top = max(1000·s, base), f = 1 − base/top. Rate = c·base / (1 − (\|c\|³e + \|c\|(1−e))·f), with `quickrates_rc_expo` off |
+
+Source: Betaflight 4.5.2 code. All five types were checked against the running firmware at 15 points and agree within 2°/s.
+
+- 5-inch default: Betaflight 4.5's own default (Actual, 70 centre, 670 maximum).
+- Air75 default: Betaflight type, RC rate 1.10/1.10/1.20, super rate 0.75/0.75/0.64, expo 0.10. From search extracts of https://whooptool.com/samples/air75ii-freestyle and https://whooptool.com/samples/air65ii-freestyle. RC rate and yaw are ESTIMATE (taken from the Air65 II).
+
+## 5. Network protocol (version 3)
+
+| Channel | Used for | Protection |
+|---|---|---|
+| TCP, port 7777 | Login, settings, list of pilots, setup, web page | TLS (mbedTLS) |
+| UDP, port 7777 | Stick inputs and state | ChaCha20-Poly1305, new keys for every session, sent over TLS |
+
+- Inputs: 250 samples per second. Each packet repeats recent samples, so a lost packet usually costs nothing.
+- State: 120 to 250 per second (default 200), with sequence number, acknowledgement and timestamps.
+- The server decides. The client runs the same physics ahead of time and corrects itself when the server's state differs.
+- Client and server compare a checksum of the data files, so both simulate the same quads and maps.
+
+## 6. Security
+
+- Nothing has a default password. On first start the server creates an owner token, its certificate and key with random values. Files are readable by the owner only (mode 0600 on Linux).
+- `tokens.json` holds SHA-256 hashes only. Tokens are long random values, so a slow password hash is not needed.
+- The certificate is self-signed. The client stores its fingerprint on first contact and refuses a different one. The token is sent only after that check.
+- Connection attempts are limited per address (a burst of 12, then one every two seconds). Five failed logins ban the address for 10 minutes. UDP packets are limited per player.
+- Attempts, logins and bans are logged. Tokens are never logged.
+- No SSH, shell or separate admin port. The systemd services run without privileges and with a read-only system.
+- The relay forwards encrypted data. It holds neither tokens nor keys of the simulator. It has its own secret, so nobody else can register a home server on it.
+
+## 7. Laps, guide line and route planner
+
+- Checkpoints are the gates of the map, or your own points recorded in flight. No objects are added to the map.
+- The guide line is planned with A* on a grid of 0.6 to 2 m through the map's collision shapes, pulled straight, then rounded. Clearance is 0.9 m (5-inch) or 0.45 m (whoop).
+- It is planned again when you leave it. Planning runs in the background.
+- Tested on every section of all five maps: no line passes through an obstacle.
+
+| Map | Line length | Planning time in the container |
+|---|---|---|
+| Alpine Valley | 387 m | 6 ms |
+| Castle Ruins | 460 m | 22 ms |
+| Lighthouse Island | 933 m | 26 ms |
+| Construction Site | 340 m | 8 ms |
+| Old Town | 447 m | 15 ms |
+
+## 8. Controllers
+
+Layouts were read from firmware source, not from tests with a radio.
+
+| Device | Channel order | Source |
+|---|---|---|
+| EdgeTX over USB (RadioMaster Pocket and others) | CH1 to CH8 = axes 0 to 7 | EdgeTX 2.10 `usbd_hid_joystick.c`, `usbd_desc.c`; https://manual.edgetx.org/color-radios/model-settings/model-setup/usb-joystick |
+| ExpressLRS Bluetooth joystick | CH1 CH2 CH5 CH6 CH3 CH4 | ExpressLRS `devBLE.cpp` with ESP32-BLE-Gamepad 0.7.5; https://oscarliang.com/expresslrs-bluetooth-joystick/ |
+| Gamepad | Right stick roll and pitch, left stick throttle and yaw | raylib/SDL layout |
+
+OSD layouts follow https://betaflight.com/docs/wiki/configurator/osd-tab and https://oscarliang.com/crosshair.
+
+## 9. HOST_RENDER
+
+The server renders the picture and sends H.264 video to a browser. It is experimental:
+
+- On the Orange Pi 4 Pro (Allwinner A733, PowerVR BXM-4-64) the GPU driver needs the vendor's 5.15 kernel, and users report hangs. Sources: cnx-software, boilingsteam, Armbian forum, Phoronix.
+- The worker reports whether it has a real GPU or software rendering.
+- It is off by default. Automatic mode picks it only if the server offers it, this PC renders below 30 fps, the round trip is under 40 ms and the connection is faster than 6 Mbit/s, or if the server offers nothing else.
+
+## 10. Milestones
+
+The specification arrived incomplete: sections 10 to 12 and milestones 1 to 7 were missing. Milestones 1 to 7 are therefore my own.
+
+| # | Content | State |
+|---|---|---|
+| 1 | Physics core, components, tests | done |
+| 2 | Betaflight SITL in lockstep | done |
+| 3 | Built-in controller matched to SITL | done |
+| 4 | Maps, collisions, renderer | done |
+| 5 | Client: menus, OSD, controllers, sound | done; no real radio or sound card tested |
+| 6 | Damage, water, battery options | done |
+| 7 | Laps, rates, custom quads, guide line | done |
+| 8 | Server and client split | done, tested with artificial delay and loss |
+| 9 | Deployment on the Pi | package and scripts written; not run on a board |
+| 10 | Public access: port forwarding and relay | done, tested on one machine; not over the internet |
+| 11 | HOST_RENDER on the Pi | worker works with software rendering in the container; not run on a board |
+| 12 | Final latency report | open. Needs the measurements marked in [perf.md](perf.md) |
+
+## 11. Third-party software
+
+| Software | Licence | Use |
+|---|---|---|
+| Betaflight 4.5.2 | GPL-3.0 | Flight controller (separate program, with a small lockstep addition in `third_party/betaflight_sitl`) |
+| raylib 5.5 | zlib | Window, graphics, audio, input |
+| mbedTLS 3.6.8 | Apache-2.0 or GPL-2.0-or-later | TLS and encryption |
+| nlohmann/json | MIT | JSON files |
+| font8x8 by Daniel Hepper | public domain | OSD font |
+| FFmpeg (libavcodec), x264 | LGPL/GPL | HOST_RENDER worker only, from the system |
+
+## 12. Known gaps
+
+- Quads do not collide with each other.
+- No RPM filter, dynamic notch or turtle mode.
+- When an arm is lost, the inertia stays the same. Under Betaflight a three-armed quad spins at more than 300°/s.
+- HOST_RENDER viewers get no simulated radio delay, no guide arrows and no live lap difference.
+- Windmill blades do not turn.
+- The Windows programs were compiled but not started on Windows.
+- Not tested: a real radio, a real GPU, sound output, the Orange Pi, the open internet.
