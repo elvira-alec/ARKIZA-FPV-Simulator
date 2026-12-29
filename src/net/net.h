@@ -39,6 +39,7 @@ struct Addr {
   int port() const;
   bool operator==(const Addr& o) const;
 };
+void splitAddress(std::string& host, int& port);  // tidies what a person typed, "host:7777" sets the port as well
 bool resolve(const std::string& host, int port, bool udp, Addr& out, int family = AF_UNSPEC);
 Sock udpBind(const std::string& bindIp, int port);
 int boundPort(Sock);

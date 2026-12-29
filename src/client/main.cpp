@@ -674,6 +674,8 @@ struct App {
       return say(kWeb ? "The browser version flies offline only. Install the game to fly online."
                       : "Enter the server address and your access token first.");
     }
+    // As people paste it: with spaces, https:// or the port behind it.
+    fpv::splitAddress(st.host, st.port);
     try {
       auto e = fpv::validate(db, cfg());
       if (!e.empty()) return say(e[0]);

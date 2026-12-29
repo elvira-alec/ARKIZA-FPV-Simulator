@@ -1,4 +1,5 @@
 #include "net.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -112,6 +113,16 @@ bool Addr::operator==(const Addr& o) const {
   return len == o.len && port() == o.port() && ss.ss_family == o.ss.ss_family &&
          (ss.ss_family == AF_INET6 ? !memcmp(&((sockaddr_in6*)&ss)->sin6_addr, &((sockaddr_in6*)&o.ss)->sin6_addr, 16)
                                    : ((sockaddr_in*)&ss)->sin_addr.s_addr == ((sockaddr_in*)&o.ss)->sin_addr.s_addr);
+}
+void splitAddress(std::string& h, int& port) {
+  h.erase(std::remove_if(h.begin(), h.end(), [](unsigned char c) { return c <= ' '; }), h.end());
+  if (const size_t p = h.find("://"); p != std::string::npos) h.erase(0, p + 3);
+  while (!h.empty() && h.back() == '/') h.pop_back();
+  const size_t c = h.find(':');
+  if (c == std::string::npos || h.find(':', c + 1) != std::string::npos) return;  // none, or an IPv6 address
+  const std::string n = h.substr(c + 1);
+  if (n.empty() || n.size() > 5 || n.find_first_not_of("0123456789") != std::string::npos) return;
+  if (const int v = std::stoi(n); v > 0 && v < 65536) port = v, h.erase(c);
 }
 bool resolve(const std::string& host, int port, bool udp, Addr& out, int fam) {
   addrinfo h{}, *r = nullptr;

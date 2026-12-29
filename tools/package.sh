@@ -2,7 +2,7 @@
 # Builds release packages into dist/.   usage: tools/package.sh [linux|windows|pi|all]
 #   linux    fpvsim-linux-x86_64.tar.gz and an AppImage (glibc 2.31 or newer)
 #   windows  ARKIZA-Flight-Sim-Setup.exe and a portable ARKIZA-Flight-Sim-Portable.zip, cross-compiled with MinGW-w64
-#   pi       arkiza-server-install.run (installs itself) and fpvsim-server-aarch64.tar.gz for the Orange Pi and other 64-bit ARM boards
+#   pi       arkiza-relay-install.run for a cloud server, arkiza-server-install.run (installs itself) and fpvsim-server-aarch64.tar.gz for the Orange Pi and other 64-bit ARM boards
 # Needs: cmake g++ python3-venv zip git, X11 headers (libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev
 # libxi-dev libgl-dev), g++-mingw-w64-x86-64 and nsis (windows), gcc-aarch64-linux-gnu (pi), squashfs-tools (AppImage).
 set -euo pipefail
@@ -34,7 +34,7 @@ deps=()
 build() { # dir, then cmake arguments
   local d=$1; shift
   cmake -S "$root" -B "$d" -DCMAKE_BUILD_TYPE=Release "${deps[@]}" "$@" >"$d.log" 2>&1 || { tail -30 "$d.log"; exit 1; }
-  cmake --build "$d" -j"$jobs" >>"$d.log" 2>&1 || { grep -E "error|undefined|\*\*\*" "$d.log" | head -30; exit 1; }
+  cmake --build "$d" -j"$jobs" ${only:+--target "$only"} >>"$d.log" 2>&1 || { grep -E "error|undefined|\*\*\*" "$d.log" | head -30; exit 1; }
 }
 zig_setup() { # clang and an old glibc from PyPI, so the programs also start on older systems
   zb=$b/zig-wrap; mkdir -p "$zb/inc" "$zb/lib"
@@ -81,7 +81,7 @@ linux() {
     build "$b/pkg-worker" -DFPV_CLIENT=OFF
     if [ -x "$b/pkg-worker/fpv_render_worker" ]; then cp "$b/pkg-worker/fpv_render_worker" "$o/"; strip "$o/fpv_render_worker"; fi
   fi
-  cp deploy/linux/* deploy/relay/* deploy/server.example.json "$o/"; chmod +x "$o/fpvsim" "$o"/*.sh
+  cp deploy/linux/* deploy/relay/{install_relay.sh,fpvsim-relay.service} deploy/server.example.json "$o/"; chmod +x "$o/fpvsim" "$o"/*.sh
   echo "programs need $(needs "$o/fpv_client" "$o/fpv_server" "$o/fpv_relay") or newer; libraries: $(ldd "$o/fpv_client" | awk '{print $1}' | tr '\n' ' ')"
   tar -C "$b/stage" -czf "$dist/$n.tar.gz" "$n"
   local t=$b/appimagetool r=$b/appimage-runtime u=https://github.com/AppImage
@@ -115,19 +115,24 @@ pi() {
     qemu-aarch64-static -L /usr/aarch64-linux-gnu "$b/pkg-arm64/test_core" data | tail -1; fi
   local n=fpvsim-server-aarch64 o; o=$b/stage/$n; fresh "$n"
   cp "$b/pkg-arm64"/{fpv_server,fpv_relay,fpv_bot,fpv_flighttest} "$b/sitl-aarch64/betaflight_sitl" "$o/"
-  common "$o"; cp deploy/pi/* deploy/relay/* deploy/server.example.json tools/pi_bench.sh "$o/"; chmod +x "$o"/*.sh "$o/arkiza-update"
+  common "$o"; cp deploy/pi/* deploy/relay/{install_relay.sh,fpvsim-relay.service} deploy/server.example.json tools/pi_bench.sh "$o/"; chmod +x "$o"/*.sh "$o/arkiza-update" "$o/arkiza-online"
   # Sources for the render worker, which must be built against the board's own FFmpeg and GPU libraries.
   mkdir "$o/source"; tar -c CMakeLists.txt VERSION src third_party tests cmake | tar -x -C "$o/source"
   rm -f "$o/self_install.sh"
   echo "programs need $(needs "$o/fpv_server" "$o/fpv_relay") or newer"
   tar -C "$b/stage" -czf "$dist/$n.tar.gz" "$n"
   cat deploy/pi/self_install.sh "$dist/$n.tar.gz" >"$dist/arkiza-server-install.run" # one file that installs itself
+  only=fpv_relay zig_build "$b/pkg-relay" x86_64 -DFPV_CLIENT=OFF # the cloud server in between can be of either kind
+  fresh arkiza-relay; o=$b/stage/arkiza-relay
+  cp "$b/pkg-relay/fpv_relay" "$o/fpv_relay-x86_64"; cp "$b/pkg-arm64/fpv_relay" "$o/fpv_relay-aarch64"
+  cp deploy/relay/{install_relay.sh,fpvsim-relay.service} LICENSE VERSION "$o/"
+  (cat deploy/relay/self_install.sh; tar -C "$b/stage" -cz arkiza-relay) >"$dist/arkiza-relay-install.run"
 }
 case $what in
   linux | windows | pi) $what ;;
   all) linux; windows; pi ;;
   *) echo "usage: tools/package.sh [linux|windows|pi|all]"; exit 2 ;;
 esac
-(cd "$dist" && rm -f SHA256SUMS update.json server.json && sha256sum -- * >/tmp/sums.$$ && mv /tmp/sums.$$ SHA256SUMS)
+(cd "$dist" && rm -f SHA256SUMS update.json server.json && find . -maxdepth 1 -type f -printf "%P\0" | sort -z | xargs -0 sha256sum -- >/tmp/sums.$$ && mv /tmp/sums.$$ SHA256SUMS)
 python3 tools/update_info.py "$dist" # what the game and the board read to find a new version
 note "version $ver"; ls -lh "$dist"

@@ -255,18 +255,28 @@ This does not work if your provider shares one IPv4 address between customers (C
 
 ### Option B: relay
 
-A small cloud server forwards the traffic. Your home address stays hidden and you open no port at home. The way through the cloud adds delay, so pick a location near you.
+A small cloud server forwards the traffic. Players need nothing but the game, your home address stays hidden and you open no port at home. This also works behind a phone hotspot. The way through the cloud adds delay, so pick a location near you.
 
-1. Copy `fpv_relay`, `install_relay.sh` and `fpvsim-relay.service` to the cloud server. For an x86 server take them from the Linux package, for ARM from the board package.
-2. Install it. It prints a secret.
+1. Rent the smallest Linux server with a public IPv4 address, for example Ubuntu. Allow incoming TCP and UDP on ports 7777 and 7778 on the provider's page.
+2. Copy `arkiza-relay-install.run` (next to the board's installer) to it and run it. It prints a secret.
 
    ```bash
-   sudo ./install_relay.sh
+   sudo bash arkiza-relay-install.run
    ```
 
-3. Open TCP and UDP 7777 and 7778 in the cloud firewall.
-4. At home, save the secret as `/var/lib/fpvsim/relay.secret` (owner `fpvsim`, mode 600). Set `relay.host` in `server.json` to the cloud address and restart the service.
-5. Players connect to the cloud address, port 7777.
+3. On the board, with the address of the cloud server. It asks for the secret and tells you when it is connected.
+
+   ```bash
+   sudo arkiza-online ADDRESS
+   ```
+
+4. Make a token for every other pilot:
+
+   ```bash
+   sudo arkiza-online --invite anna
+   ```
+
+5. Everybody enters the address of the cloud server and their own token in the game under "Online".
 
 The relay cannot read the traffic. Login and flight data stay encrypted between player and home server.
 

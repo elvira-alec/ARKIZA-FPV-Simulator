@@ -10,7 +10,7 @@ install -d /opt/fpvsim /etc/fpvsim; install -d -o fpvsim -g fpvsim -m 700 /var/l
 for f in fpv_server fpv_relay fpv_bot fpv_flighttest fpv_render_worker betaflight_sitl pi_bench.sh; do
   if [ -f "$here/$f" ]; then install -m 755 "$here/$f" /opt/fpvsim/; fi; done
 rm -rf /opt/fpvsim/data /opt/fpvsim/web; cp -r "$here/data" "$here/web" /opt/fpvsim/
-install -m 644 "$here/VERSION" /opt/fpvsim/VERSION; install -m 755 "$here/arkiza-update" /usr/local/bin/
+install -m 644 "$here/VERSION" /opt/fpvsim/VERSION; install -m 755 "$here/arkiza-update" "$here/arkiza-online" /usr/local/bin/
 chmod -R a+rX /opt/fpvsim
 if [ ! -f /etc/fpvsim/server.json ]; then
   install -m 644 "$here/server.example.json" /etc/fpvsim/server.json
@@ -31,5 +31,6 @@ systemctl --no-pager --lines 5 status fpvsim-server || true
 echo; echo "Owner token (enter it in the client under \"Online\", never share it):"
 cat /var/lib/fpvsim/owner.token
 echo; echo "In the game choose \"Online\" and enter this address: $(hostname -I 2>/dev/null | awk '{print $1}')  port 7777"
+echo; echo "Reachable from anywhere, also behind a phone hotspot:  sudo arkiza-online"
 echo; echo "Update later with:  sudo arkiza-update      every night by itself:  sudo arkiza-update --auto on"
 echo; echo "Only port 7777 (TCP and UDP) has to be reachable. Never forward SSH."

@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Makes the server reachable from anywhere through a relay, also behind a phone hotspot, and invites pilots.
+#   sudo arkiza-online ADDRESS        connect to the relay at this address
+#   sudo arkiza-online                show whether it is connected
+#   sudo arkiza-online --invite NAME  a token for another pilot   (--remove NAME takes it back)
+#   sudo arkiza-online --off          stop using the relay
+set -euo pipefail
+conf=/etc/fpvsim/server.json; secret=/var/lib/fpvsim/relay.secret
+[ "$(id -u)" = 0 ] || { echo "Please run:  sudo arkiza-online $*"; exit 1; }
+command -v python3 >/dev/null || { echo "python3 is missing:  sudo apt install python3"; exit 1; }
+[ -f $conf ] || { echo "First install the server."; exit 1; }
+host() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("relay",{}).get("host",""))' $conf; }
+set_host() { python3 -I - $conf "$1" <<'P'
+import json, os, sys
+p, h = sys.argv[1:]
+j = json.load(open(p)); j["relay"] = {"port": 7778, "secret_file": "/var/lib/fpvsim/relay.secret", **j.get("relay", {}), "host": h}
+with open(p + ".new", "w") as f: json.dump(j, f, indent=2); f.write("\n")
+os.chmod(p + ".new", 0o644); os.replace(p + ".new", p)
+P
+}
+server() { (cd /var/lib/fpvsim && runuser -u fpvsim -- /opt/fpvsim/fpv_server --config $conf "$@"); }
+good_name() { [[ ${1:-} =~ ^[A-Za-z0-9_-]{1,20}$ ]] || { echo "The name needs 1 to 20 letters, digits, - or _."; exit 2; }; }
+connected() { # the newest thing the relay part of the server said
+  journalctl -u fpvsim-server --since "$1" -o cat --no-pager 2>/dev/null | grep '^relay: ' | tail -1 | grep -q '^relay: connected'; }
+case ${1:-} in
+  --off)
+    set_host ""; systemctl restart fpvsim-server; echo "The relay is no longer used." ;;
+  --invite)
+    good_name "${2:-}"; server --add-token "$2"; systemctl restart fpvsim-server
+    h=$(host); echo; echo "Send this token and the server address ${h:-"(not online yet: sudo arkiza-online ADDRESS)"} to $2, in private."
+    echo "On the first connection the game shows the server's fingerprint. It must start with $(server --fingerprint 2>/dev/null | grep -oE '[0-9a-f]{16,}' | head -1 | cut -c1-16)." ;;
+  --remove)
+    good_name "${2:-}"; server --revoke-token "$2"; systemctl restart fpvsim-server ;;
+  "")
+    h=$(host); [ -n "$h" ] || { echo "No relay is set. Connect with:  sudo arkiza-online ADDRESS"; exit 1; }
+    since=$(systemctl show -p ActiveEnterTimestamp --value fpvsim-server | cut -d' ' -f2,3)
+    if connected "$since"; then echo "Online. Players enter this server address: $h"
+    else echo "Not connected to the relay at $h."; journalctl -u fpvsim-server -n 5 -o cat --no-pager; exit 1; fi ;;
+  -*) sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *)
+    [[ $1 =~ ^[A-Za-z0-9.-]{1,200}$ ]] || { echo "That is not an address. Example: 203.0.113.7"; exit 2; }
+    if [ -s $secret ]; then read -rsp "Relay secret (stays invisible, Enter keeps the stored one): " k; else read -rsp "Relay secret (stays invisible): " k; fi; echo
+    if [ -n "$k" ] || [ ! -s $secret ]; then
+      [[ $k =~ ^[A-Za-z0-9_-]{43}$ ]] || { echo "That is not the secret the relay printed. It has 43 characters."; exit 1; }
+      (umask 077; printf '%s\n' "$k" >$secret.new); chown fpvsim:fpvsim $secret.new; mv $secret.new $secret
+    fi
+    set_host "$1"; since=$(date '+%Y-%m-%d %H:%M:%S'); systemctl restart fpvsim-server
+    echo "Connecting..."
+    for _ in $(seq 20); do sleep 1; if connected "$since"; then
+      echo "Online. Players enter this server address: $1"; echo "Invite a pilot with:  sudo arkiza-online --invite NAME"; exit 0; fi; done
+    echo "The relay does not answer, or the secret is wrong. Check that the cloud provider allows TCP and UDP on ports 7777 and 7778."
+    exit 1 ;;
+esac

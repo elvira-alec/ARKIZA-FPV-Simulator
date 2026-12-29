@@ -48,6 +48,16 @@ int main() {
   rc.mode = 2;
   for (int i = 0; i < 12; i++) ip.samples.push_back(packRc(rc, i == 1));
   CHECK(decode(encode(ip), iq) && iq.samples.size() == 12 && iq.newestBlock == 1234);
+  {
+    auto is = [](std::string h, const std::string& want, int port) {
+      int p = 7777;
+      splitAddress(h, p);
+      return h == want && p == port;
+    };
+    CHECK(is(" 203.0.113.7 ", "203.0.113.7", 7777) && is("fly.example.com:9000", "fly.example.com", 9000));
+    CHECK(is("https://fly.example.com/", "fly.example.com", 7777) && is("fe80::1", "fe80::1", 7777) &&
+          is("a:99999", "a:99999", 7777));
+  }
   CHECK(resetTrack(iq.samples[0]) == -1 && resetTrack(packRc(rc, true, 0)) == 0 && resetTrack(packRc(rc, true, 4)) == 4);
   RcInput r2 = unpackRc(iq.samples[0]);
   CHECK(std::fabs(r2.roll + 0.5f) < 1e-4 && std::fabs(r2.throttle - 0.25f) < 1e-4 && r2.arm && r2.mode == 2);

@@ -7,6 +7,8 @@ The newest part is shown in the game when it offers the update. One short line f
 - A reset while flying a track, or after crashing on it, leads back to the platform of that track. Fly away somewhere else and it leads to the start of the map again.
 - "Reset goes to" in the pause menu picks a track to start from.
 - Online: needs a server of version 1.0.11.
+- The server can be reached from any computer, also behind a phone hotspot: a relay for a small cloud server that installs itself, and `sudo arkiza-online` on the board.
+- The server address can be entered with its port, like 203.0.113.7:7777.
 - The start of the construction site moved, it was close to the line of a track.
 
 ## 1.0.10
