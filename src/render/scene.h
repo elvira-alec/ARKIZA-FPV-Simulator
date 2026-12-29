@@ -8,8 +8,9 @@ namespace fpv {
 struct Paint {
   const char* name;
   Color3 c;
+  uint8_t alpha = 255;  // less for see-through plastic
 };
-constexpr int kPaints = 15;
+constexpr int kPaints = 23;
 extern const Paint kPaint[kPaints];  // the first one stands for "as sold"
 inline Color3 painted(const QuadConfig& q, int part, Color3 sold) {
   const int i = q.paint[part];

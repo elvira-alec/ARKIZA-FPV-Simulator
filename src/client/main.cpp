@@ -70,9 +70,9 @@ struct Settings : fpv::Look {
     if (servers.size() >= 5) servers.erase(servers.begin());
     servers.push_back({host, token, port});
   }
-  std::map<std::string, fpv::QuadConfig> builds;       // custom quads by name
-  std::map<std::string, std::array<int, 4>> paintFor;  // colours of each quad
-  std::map<std::string, int> tiltFor;                  // camera tilt the pilot chose for each quad
+  std::map<std::string, fpv::QuadConfig> builds;     // custom quads by name
+  std::map<std::string, std::vector<int>> paintFor;  // colours of each quad
+  std::map<std::string, int> tiltFor;                // camera tilt the pilot chose for each quad
   int arrows = 1, versus = 0;
   std::map<std::string, fpv::Rates> profiles;
   std::map<std::string, std::string> rateFor;             // quad -> rate profile
@@ -377,7 +377,8 @@ struct App {
   fpv::QuadConfig cfg() {
     fpv::QuadConfig c = parts();
     if (auto it = st.paintFor.find(st.quad); it != st.paintFor.end())
-      for (int i = 0; i < 4; i++) c.paint[i] = fpv::clampv(it->second[i], 0, fpv::kPaints - 1);
+      for (size_t i = 0; i < c.paint.size() && i < it->second.size(); i++)
+        c.paint[i] = fpv::clampv(it->second[i], 0, fpv::kPaints - 1);
     return c;
   }
   fpv::QuadConfig parts() {  // the chosen quad: a stock one, or one of the pilot's own
@@ -1313,7 +1314,7 @@ struct App {
     for (int i = 0; i < 4; i++) d.rotorAngle[i] = rot[i] = std::fmod(rot[i] + 900 * dt, 2 * fpv::kPi), d.rotorW[i] = 900;
     // The intro meets the quad from the front and swings round behind it.
     const double in = 1 - ease(landT / kIntro), side = 0.55 + 0.4 * std::sin(landT * 0.13) + 2.3 * in,
-                 L = p.radius * (12 + 34 * in);
+                 L = (p.radius * .5 + .095) * (12 + 34 * in);
     fpv::Camera cam;
     cam.pos = pos + fpv::V3{-std::cos(yaw + side) * L, -std::sin(yaw + side) * L, L * (0.24 + 0.05 * std::sin(landT * 0.21))};
     cam.pos.z = std::max(cam.pos.z, std::max(world.ground(cam.pos.x, cam.pos.y), world.waterZ) + 0.4);
@@ -1662,8 +1663,11 @@ struct App {
     const int at = int(std::find(all.begin(), all.end(), st.quad) - all.begin()), n = (int)all.size();
     st.quad = all[(at % n + r + n) % n];
   }
+  // Distance of the outside camera. It comes closer to a small quad, but only so far that it still looks small.
+  static double chaseAway(const fpv::QuadParams& p) { return 0.40 + p.radius * 2.1; }
   double showA = 0.6;  // the model turns
-  void showQuad(const fpv::QuadParams& p) {
+  // close: fills the picture. Otherwise all quads are seen from the same distance and can be compared.
+  void showQuad(const fpv::QuadParams& p, bool close) {
     if (landMap.empty() && !flying) loadMap();  // the light comes from the map
     showA += std::min(GetFrameTime(), 0.05f) * 0.7;
     const float s = u();
@@ -1675,7 +1679,7 @@ struct App {
     d.q = Q::axis({0, 0, 1}, showA);
     for (int i = 0; i < 4; i++) d.rotorAngle[i] = 0.5 + i;
     fpv::Camera cam;
-    const double down = 0.5, dist = p.radius * 4.3 * std::max(1.0, double(h) / w);
+    const double down = 0.5, dist = (close ? p.radius * 4.3 : 0.64) * std::max(1.0, double(h) / w);
     cam.pos = {-std::cos(down) * dist, 0, std::sin(down) * dist};
     cam.q = Q::axis({0, 1, 0}, down);
     cam.fovY = 32;
@@ -1694,18 +1698,21 @@ struct App {
     if (const std::string k = fpv::buildToJson(q).dump(); k != key && fpv::validate(db, q).empty())
       key = k, p = fpv::buildQuad(db, q);
     const bool whoop = db.frames.at(q.frame).ducted;
-    const char* part[4] = {whoop ? "Frame and ducts" : "Frame", whoop ? "Canopy" : "Details", "Motors", "Propellers"};
+    const char* part[6] = {
+        whoop ? "Frame and ducts" : "Frame", whoop ? "Canopy" : "Standoffs", "Motors", "Propellers", "Camera", "Antenna"};
     int i = 0;
-    for (int k = 0; k < 4; k++, y += d) {
+    for (int k = 0; k < 6; k++, y += d) {
       const int at = q.paint[k];
       if (int r = row(i++, y, part[k], fpv::kPaint[at].name, true)) {
-        st.paintFor[st.quad][k] = (at + r + fpv::kPaints) % fpv::kPaints;
+        auto& own = st.paintFor[st.quad];
+        own.resize(q.paint.size());
+        own[k] = (at + r + fpv::kPaints) % fpv::kPaints;
         st.save();
       }
       if (at) fpv::drawRect(s * 41, y - s * 0.2f, s * 5, s * 1.4f, fpv::kPaint[at].c);
     }
     const bool reset = row(i++, y, "As sold", "", false) == 2, out = row(i++, y + d, "Back", "", false) == 2;
-    if (p.radius > 0) showQuad(p);
+    if (p.radius > 0) showQuad(p, true);
     nav(i);
     rowW = 72, rowValue = 24;
     footer("Left and right change the colour.");
@@ -1749,7 +1756,7 @@ struct App {
       if (r == 2) return go(Screen::Rates);
       st.prof() = cycle(st.profiles, st.prof(), r);
     }
-    const int coloured = 4 - (int)std::count(c.paint.begin(), c.paint.end(), 0);
+    const int coloured = (int)c.paint.size() - (int)std::count(c.paint.begin(), c.paint.end(), 0);
     if (row(i++, y += d, "Colours", coloured ? std::to_string(coloured) + " changed" : "as sold", false) == 2)
       return go(Screen::Paint);
     if (row(i++, y += d, custom ? "Rename" : "Save as my own quad", editField == 50 ? edit + "_" : "", false) == 2) {
@@ -1814,7 +1821,11 @@ struct App {
         m = k < m.size() ? m.substr(k + 1) : "";
       }
     }
-    if (errs.empty()) showQuad(p);
+    if (errs.empty()) {
+      showQuad(p, false);
+      const std::string size = TextFormat("%.0f mm   %.0f g   true scale", p.frame.wheelbase * 1000, p.mass * 1000);
+      fpv::drawText(s * 55, s * 24.4f, s * 0.7f, size, {150, 175, 190}, false);
+    }
     nav(i);
     footer("Changing a stock quad makes a copy of your own.");
   }
@@ -3297,7 +3308,7 @@ struct App {
     if (outside) {
       double r, pi, y;
       fpv::toEuler(q, r, pi, y);
-      double a = fpv::kPi / 2 - y * fpv::kPi / 180, L = p->radius * 4.2;
+      double a = fpv::kPi / 2 - y * fpv::kPi / 180, L = chaseAway(*p);
       cam.pos = pos + fpv::V3{-std::cos(a) * L, -std::sin(a) * L, L * 0.45};
       cam.pos.z = std::max(cam.pos.z, std::max(w->ground(cam.pos.x, cam.pos.y), w->waterZ) + 0.12);
       cam.q = fpv::Quat::axis({0, 0, 1}, a) * fpv::Quat::axis({0, 1, 0}, 0.33);

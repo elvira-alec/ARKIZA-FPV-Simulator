@@ -80,7 +80,15 @@ const Paint kPaint[kPaints] = {{"as sold", {}},
                                {"navy", {26, 40, 104}},
                                {"purple", {122, 60, 220}},
                                {"pink", {250, 90, 180}},
-                               {"brown", {120, 76, 44}}};
+                               {"brown", {120, 76, 44}},
+                               {"gold", {212, 160, 60}},
+                               {"clear", {226, 232, 240}, 105},
+                               {"clear black", {40, 42, 50}, 165},
+                               {"clear red", {240, 40, 50}, 140},
+                               {"clear orange", {255, 122, 30}, 140},
+                               {"clear green", {60, 220, 110}, 135},
+                               {"clear blue", {40, 120, 255}, 140},
+                               {"clear purple", {140, 70, 240}, 140}};
 static RenderOptions gOpt;
 void setRenderOptions(const RenderOptions& o) { gOpt = o; }
 Camera fpvCamera(const V3& pos, Quat q, const QuadParams& p, double tilt, double fov) {
@@ -976,7 +984,7 @@ void drawGroundShadow(const V3& p, double r) {  // small shadow below a quad, he
 }
 static struct {
   unsigned id = 0;
-  int mvp, model, sun, top, low, fog, scale;
+  int mvp, model, sun, top, low, fog, scale, fade;
 } gQ;
 static void loadQuadShader() {
   bool es = rlGetVersion() == RL_OPENGL_ES_20 || rlGetVersion() == RL_OPENGL_ES_30;
@@ -991,7 +999,7 @@ void main(){vec4 p=model*vec4(vertexPosition,1.0);d=p.xyz;n=(model*vec4(vertexNo
 t=vertexTexCoord*1000.0;gl_Position=mvp*p;})";
   // Reflections come from the sky gradient and the sun, so parts light up as the quad turns.
   f +=
-      R"(IN vec4 c;IN vec4 m;IN vec2 t;IN vec3 n;IN vec3 d;uniform vec3 sun;uniform vec3 top;uniform vec3 low;uniform vec4 fog;uniform float scale;
+      R"(IN vec4 c;IN vec4 m;IN vec2 t;IN vec3 n;IN vec3 d;uniform vec3 sun;uniform vec3 top;uniform vec3 low;uniform vec4 fog;uniform float scale;uniform float show;
 vec3 sky(vec3 r,float g){float w=mix(0.55,0.06,g);vec3 up=mix(low,top,clamp(r.z*1.6,0.0,1.0));vec3 gr=vec3(0.23,0.25,0.17)+0.12*low;
 return mix(gr*(1.0+0.4*r.z),up,smoothstep(-w,w,r.z));}
 void main(){vec3 N=normalize(n),V=normalize(-d);if(dot(N,V)<0.0)N=-N;vec3 b=c.rgb;float me=m.x,g=m.y,dist=length(d);
@@ -1001,16 +1009,16 @@ float r=w>0.5?e.y:e.x;float s=w>0.5?abs(V.x+N.x*0.3):abs(V.y+N.y*0.3);b*=mix(1.0
 else if(m.z>0.4&&m.z<0.6){float s=sin(t.x*3.0+t.y*2.0)*sin(t.y*3.0-t.x*2.0);b*=1.0+0.35*s*fade;}
 else if(m.z>0.7){b*=1.0+0.10*sin(d.z*9000.0)*fade;}
 vec3 R=reflect(-V,N);float nl=max(dot(N,sun),0.0),nv=max(dot(N,V),0.0),rl=max(dot(R,sun),0.0);
-vec3 amb=mix(vec3(0.30,0.31,0.28),low*0.45+top*0.35,0.5+0.5*N.z);
+float ao=m.w*m.w*0.35+m.w*0.65;vec3 amb=mix(vec3(0.30,0.31,0.28),low*0.45+top*0.35,0.5+0.5*N.z)*ao;nl*=smoothstep(0.02,0.55,m.w);rl*=smoothstep(0.1,0.6,m.w);
 vec3 F0=mix(vec3(0.045),b,me);vec3 F=F0+(vec3(1.0)-F0)*pow(1.0-nv,5.0)*g*0.8;
-float sh=mix(10.0,420.0,g*g*g);vec3 S=F*sky(R,g)*(0.35+0.95*g)+(F+0.05)*pow(rl,sh)*(0.4+5.0*g*g)*step(0.001,nl);
+float sh=mix(10.0,420.0,g*g*g);vec3 S=F*sky(R,g)*(0.35+0.95*g)*(0.15+0.85*ao)+(F+0.05)*pow(rl,sh)*(0.4+5.0*g*g)*step(0.001,nl);
 vec3 o=b*(1.0-0.85*me)*(amb+vec3(1.02,0.96,0.86)*nl)+S*vec3(1.05,1.02,0.98);
 float x=dist/fog.w;x=(1.0-exp(-x*x))*0.92;
-COL=vec4(mix(o,fog.rgb,x),clamp(c.a+dot(S,vec3(0.4))*step(c.a,0.99),0.0,1.0));})";
+COL=vec4(mix(o,fog.rgb,x),clamp(c.a+dot(S,vec3(0.4))*step(c.a,0.99),0.0,1.0)*show);})";
   gQ.id = rlLoadShaderCode(v.c_str(), f.c_str());
   auto L = [](const char* n) { return rlGetLocationUniform(gQ.id, n); };
   gQ.mvp = L("mvp"), gQ.model = L("model"), gQ.sun = L("sun"), gQ.top = L("top"), gQ.low = L("low"), gQ.fog = L("fog"),
-  gQ.scale = L("scale");
+  gQ.scale = L("scale"), gQ.fade = L("show");
 }
 static Matrix toMatrix(const float* d) {
   Matrix M{};
@@ -1024,24 +1032,59 @@ static void modelAt(V3 pos, Quat q) {
                  (float)z.x, (float)z.y, (float)z.z, 0, (float)p.x, (float)p.y, (float)p.z, 1};
   rlSetUniformMatrix(gQ.model, toMatrix(m));
 }
-static void drawQuadSimple(const DrawQuad& d);
-static void rotorDiscs(const DrawQuad& d, double lift);
+// While one picture is exposed a fast blade passes several times and becomes a veil.
+static double blurred(double w) { return clampv((w - 110) / 330, 0.0, 1.0); }
+// The veil has the density that the blades really cover at each distance from the hub, and is brighter where they catch the
+// light.
+static void rotorDisc(const DrawQuad& d, int i, V3 c, Quat q, int level) {
+  const QuadParams& p = *d.p;
+  const int left = p.blades - d.bladesLost[i], n = level == 0 ? 32 : level == 1 ? 18 : 10;
+  const double k = blurred(d.rotorW[i]), R = p.propD / 2;
+  if (k <= .01 || left <= 0) return;
+  static const double at[5] = {.13, .30, .55, .85, 1};
+  const Color3 tone = lit(painted(p.config, 3, propSold(p)), {0, 0, 1});
+  const V3 v = q.conj().rot(gEye - c);
+  const double glint = std::atan2(v.y, v.x) + kPi / 2;
+  rlDrawRenderBatchActive();
+  auto P = [&](int r, int s) {
+    const double a = 2 * kPi * s / n, x = at[r], cover = left * chordAt(x, p.frame.ducted) / (2 * kPi * x);
+    const double g = std::pow(std::fabs(std::cos(a - glint)), 6);
+    const Color3 b{u8(tone.r + (255 - tone.r) * g * .4), u8(tone.g + (255 - tone.g) * g * .4),
+                   u8(tone.b + (255 - tone.b) * g * .4)};
+    col(b, float(k * std::min(.42, cover * .62) * (r == 4 ? .5 : 1) * (.85 + .5 * g)));
+    vtx(c + q.rot({R * x * std::cos(a), R * x * std::sin(a), R * x * .03}));
+  };
+  for (int r = 0; r + 1 < (level == 2 ? 5 : 5); r++) {
+    rlCheckRenderBatchLimit(6 * n);
+    rlBegin(RL_TRIANGLES);
+    for (int s = 0; s < n; s++) P(r, s), P(r + 1, s), P(r + 1, s + 1), P(r, s), P(r + 1, s + 1), P(r, s + 1);
+    rlEnd();
+  }
+  rlDrawRenderBatchActive();
+}
+static QuadModel& modelOf(const QuadParams& p, int level) {
+  static std::map<std::string, QuadModel> cache;
+  std::string key = p.config.frame + "/" + p.config.motor + "/" + p.config.prop + "/" + p.config.battery + "/" +
+                    std::to_string((int)p.config.cameraTilt) + "/" + std::to_string(level);
+  for (int k : p.config.paint) key += "/" + std::to_string(k);
+  auto it = cache.find(key);
+  if (it != cache.end()) return it->second;
+  if (cache.size() > 30) {
+    for (auto& [k, m] : cache)
+      for (auto* x : {&m.body, &m.arm[0], &m.arm[1], &m.bell, &m.blade[0], &m.blade[1], &m.hub}) x->free();
+    cache.clear();
+  }
+  static const double fine[3] = {1, .5, .25};
+  buildModel(cache[key], p, fine[level]);
+  return cache[key];
+}
+static bool gClose = false;  // the preview shows every screw on every graphics level
 void drawQuadModel(const DrawQuad& d) {
   const QuadParams& p = *d.p;
-  if (len(d.pos - gEye) > p.radius * 55 || (!p.frame.ducted && p.propD < 0.1)) return drawQuadSimple(d);
-  static std::map<std::string, QuadModel> cache;
-  std::string key = p.config.frame + "/" + p.config.motor + "/" + p.config.prop + "/" + p.config.battery;
-  for (int k : p.config.paint) key += "/" + std::to_string(k);
+  const double away = len(d.pos - gEye) / p.radius;  // three models: close, across the room, a dot in the sky
+  const int level = away > 45 ? 2 : away > 11 || (!gHooked && !gClose) ? 1 : 0;
   if (!gQ.id) loadQuadShader();
-  if (!cache.count(key)) {
-    if (cache.size() > 12) {
-      for (auto& [k, m] : cache)
-        for (auto* x : {&m.body, &m.arm[0], &m.arm[1], &m.bell, &m.blade[0], &m.blade[1], &m.hub}) x->free();
-      cache.clear();
-    }
-    buildModel(cache[key], p);
-  }
-  QuadModel& M = cache[key];
+  QuadModel& M = modelOf(p, level);
   rlDrawRenderBatchActive();
   rlEnableShader(gQ.id);
   rlSetUniformMatrix(gQ.mvp, toMatrix(gMvp));
@@ -1050,159 +1093,50 @@ void drawQuadModel(const DrawQuad& d) {
     float v[3] = {c.r / 255.f, c.g / 255.f, c.b / 255.f};
     rlSetUniform(loc, v, RL_SHADER_UNIFORM_VEC3, 1);
   };
+  auto fade = [](float f) { rlSetUniform(gQ.fade, &f, RL_SHADER_UNIFORM_FLOAT, 1); };
   float sun[3] = {(float)gSun.x, (float)gSun.y, (float)gSun.z},
         fog[4] = {th.fog.r / 255.f, th.fog.g / 255.f, th.fog.b / 255.f, (float)th.fogDist}, sc = float(p.radius * 7);
   rlSetUniform(gQ.sun, sun, RL_SHADER_UNIFORM_VEC3, 1);
   rlSetUniform(gQ.fog, fog, RL_SHADER_UNIFORM_VEC4, 1);
   rlSetUniform(gQ.scale, &sc, RL_SHADER_UNIFORM_FLOAT, 1);
   rgb(gQ.top, th.skyTop), rgb(gQ.low, th.skyLow);
-  V3 o = -p.com;
-  V3 O = d.pos + d.q.rot(o);
-  modelAt(O, d.q);
-  M.body.draw();
+  const V3 o = -p.com, O = d.pos + d.q.rot(o);
   Quat aq[4];
   double D[4];
   for (int i = 0; i < 4; i++) {
-    V3 m = p.motorPos[i];
+    const V3 m = p.motorPos[i];
     D[i] = std::hypot(m.x - o.x, m.y - o.y);
     aq[i] = d.q * Quat::axis({0, 0, 1}, std::atan2(m.y - o.y, m.x - o.x)) * Quat::axis({0, 1, 0}, -d.armBend[i] * 0.18);
-    if (d.armGone >> i & 1) continue;
-    modelAt(O, aq[i]);
-    M.arm[i == 1 || i == 2 ? 0 : 1].draw();  // the drawing's arm is the front right one; its opposite is the same part
-    modelAt(O + aq[i].rot({D[i], 0, M.bellZ}), aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i]));
-    M.bell.draw();
   }
-  for (int i = 0; i < 4; i++) {
-    if (d.armGone >> i & 1) continue;
-    V3 c = O + aq[i].rot({D[i], 0, M.propZ});
-    Quat r = aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i]);
-    modelAt(c, r);
-    M.hub.draw();
-    for (int b = d.bladesLost[i]; b < p.blades; b++) {
-      modelAt(c, r * Quat::axis({0, 0, 1}, 2 * kPi * b / p.blades));
-      M.blade[p.spin[i] > 0 ? 0 : 1].draw();
+  for (int see = 0; see < 2; see++) {  // what is see-through comes after everything solid
+    fade(1);
+    if (see) rlDisableDepthMask();
+    for (int i = 0; i < 4; i++) {
+      if (d.armGone >> i & 1) continue;
+      modelAt(O, aq[i]);
+      M.arm[i == 1 || i == 2 ? 0 : 1].draw(see);  // the drawing's arm is the front right one; its opposite is the same part
+      if (see) continue;
+      const Quat r = aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i]);
+      modelAt(O + aq[i].rot({D[i], 0, M.bellZ}), r), M.bell.draw(false);
+      modelAt(O + aq[i].rot({D[i], 0, M.propZ}), r), M.hub.draw(false);
+    }
+    modelAt(O, d.q);
+    M.body.draw(see);
+    if (!see) continue;
+    for (int i = 0; i < 4; i++) {
+      const float still = 1 - (float)blurred(d.rotorW[i]);
+      if (d.armGone >> i & 1 || still < .02f) continue;
+      fade(still);
+      const V3 c = O + aq[i].rot({D[i], 0, M.propZ});
+      for (int b = d.bladesLost[i]; b < p.blades; b++) {
+        modelAt(c, aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i] + 2 * kPi * b / p.blades));
+        M.blade[p.spin[i] > 0 ? 0 : 1].draw(true);
+      }
     }
   }
   rlDisableShader();
-  rotorDiscs(d, M.propZ + o.z);
-}
-static void drawQuadSimple(const DrawQuad& d) {
-  const QuadParams& p = *d.p;
-  Frame3 f{d.pos, d.q};
-  V3 o = -p.com;
-  const Frame& fr = p.frame;
-  auto paint = [&](int part, Color3 k) { return painted(p.config, part, k); };
-  const Color3 carbon = paint(0, {38, 40, 44}), metal{120, 124, 130}, gold{190, 120, 40},
-               bell = paint(2, fr.ducted ? Color3{180, 60, 160} : Color3{200, 60, 50}),
-               tint = fr.ducted ? paint(0, {235, 235, 240}) : carbon;
-  double bz = fr.body.z, H = p.motor.statorH / 1000, R = p.motor.statorD / 2000 * 1.25, pr = p.propD / 2;
-  for (int i = 0; i < 4; i++) {
-    if (d.armGone >> i & 1) continue;
-    V3 m = p.motorPos[i];
-    double mz = o.z + fr.armThick / 2, dist = std::hypot(m.x - o.x, m.y - o.y), a = std::atan2(m.y - o.y, m.x - o.x);
-    Frame3 arm{f.at(o.x, o.y, o.z), d.q * Quat::axis({0, 0, 1}, a) * Quat::axis({0, 1, 0}, -d.armBend[i] * 0.18)};
-    box(arm, {dist / 2, 0, 0}, {dist / 2, fr.armWidth / 2, fr.armThick / 2}, tint);
-    tube(f, {m.x, m.y, mz}, R, H * 0.5, 10, metal);
-    Frame3 turn{f.at(m.x, m.y, 0), d.q * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i])};
-    tube(turn, {0, 0, mz + H * 0.5}, R * 1.04, H * 1.3, 10, bell);
-    for (int k = 0; k < 5; k++) {  // magnets and cut-outs of the bell
-      Frame3 g{turn.at(0, 0, mz + H), turn.q * Quat::axis({0, 0, 1}, (k * 2 + 1) * kPi / 5)};
-      box(g, {R * 0.985, 0, 0}, {R * 0.05, R * 0.14, H * 0.55}, {40, 42, 48});
-      box(g, {R * 0.62, 0, H * 0.8}, {R * 0.26, R * 0.11, H * 0.03}, {40, 42, 48});
-    }
-    tube(f, {m.x, m.y, mz + H * 1.8}, R * 0.3, H * 0.9, 6, gold);
-    if (fr.ducted) tube(f, {m.x, m.y, o.z - 0.004}, pr * 1.09, 0.011, 18, tint, true, pr * 1.045);
-    // Props: real blades while slow, a translucent disc plus blades when fast. Direction follows the motor.
-    double z = m.z;
-    for (int b = d.bladesLost[i]; b < p.blades; b++) {
-      double an = p.spin[i] * d.rotorAngle[i] + 2 * kPi * b / p.blades;
-      Frame3 bl{f.at(m.x, m.y, z), d.q * Quat::axis({0, 0, 1}, an)};
-      double pitch = -p.spin[i] * 0.35, c0 = pr * 0.17, c1 = pr * 0.10;
-      auto P = [&](double x, double y) { return bl.at(x, y, y * pitch * (1 - 0.6 * x / pr)); };
-      Color3 k = paint(3, i & 1 ? Color3{60, 200, 220} : Color3{240, 150, 50});
-      face(P(pr * 0.08, -c0), P(pr * 0.55, -c0), P(pr * 0.55, c0), P(pr * 0.08, c0), f.dir(0, 0, 1), k);
-      face(P(pr * 0.55, -c0), P(pr, -c1), P(pr, c1 * 0.3), P(pr * 0.55, c0), f.dir(0, 0, 1), k);
-      auto L = [&](double x, double y) { return P(x, y) + f.dir(0, 0, pr * 0.006); };
-      const Color3 k2{u8(k.r * 1.12 + 12), u8(k.g * 1.12 + 12), u8(k.b * 1.12 + 12)}, tip{245, 245, 240};
-      face(L(pr * .12, -c0 * .15), L(pr * .84, -c1 * .5), L(pr * .84, -c1 * .1), L(pr * .12, c0 * .25), f.dir(0, 0, 1), k2);
-      face(L(pr * .90, -c1), L(pr * .97, -c1), L(pr * .97, c1 * .35), L(pr * .90, c1 * .45), f.dir(0, 0, 1), tip);
-    }
-  }
-  if (fr.ducted) {  // whoop: canopy over the board, battery underneath
-    box(f, {o.x, o.y, o.z + 0.004}, {0.0145, 0.0145, 0.0025}, {30, 90, 60});
-    box(f, {o.x + 0.004, o.y, o.z + 0.014}, {0.014, 0.010, 0.007}, paint(1, {90, 60, 200}));
-    Frame3 cam{f.at(o.x + 0.020, o.y, o.z + 0.015), d.q * Quat::axis({0, 1, 0}, -p.config.cameraTilt * kPi / 180)};
-    box(cam, {}, {0.004, 0.006, 0.006}, {20, 20, 22});
-    box(cam, {0.005, 0, 0}, {0.002, 0.003, 0.003}, {70, 90, 140});
-  } else {
-    box(f, {o.x, o.y, o.z + 0.004}, {fr.body.x * 0.36, fr.body.y / 2, 0.002}, carbon);
-    box(f, {o.x, o.y, o.z + bz}, {fr.body.x / 2, fr.body.y * 0.42, 0.0015}, carbon);
-    for (int sx = -1; sx <= 1; sx += 1)
-      for (int sy = -1; sy <= 1; sy += 2)
-        tube(f, {o.x + sx * fr.body.x * 0.42, o.y + sy * fr.body.y * 0.34, o.z + 0.005}, 0.0025, bz - 0.006, 6,
-             paint(1, {210, 60, 60}), false);
-    box(f, {o.x, o.y, o.z + 0.012}, {0.018, 0.018, 0.005}, {30, 90, 60});
-    for (int sy = -1; sy <= 1; sy += 2)
-      box(f, {o.x + fr.body.x * 0.44, o.y + sy * 0.013, o.z + bz * 0.55}, {0.011, 0.001, bz * 0.42}, carbon);
-    Frame3 cam{f.at(o.x + fr.body.x * 0.44, o.y, o.z + bz * 0.58), d.q * Quat::axis({0, 1, 0}, -p.config.cameraTilt * kPi / 180)};
-    box(cam, {}, {0.009, 0.0095, 0.0095}, {25, 25, 28});
-    Frame3 lens{cam.at(0.009, 0, 0), cam.q * Quat::axis({0, 1, 0}, kPi / 2)};
-    tube(lens, {}, 0.007, 0.007, 8, {60, 80, 130});
-    Frame3 ant{f.at(o.x - fr.body.x * 0.47, o.y, o.z + bz * 0.8), d.q * Quat::axis({0, 1, 0}, -0.7)};
-    tube(ant, {}, 0.0018, 0.05, 6, {30, 30, 30});
-    tube(ant, {0, 0, 0.05}, 0.0075, 0.012, 8, paint(1, {220, 60, 60}));
-  }
-  if (!fr.ducted) {  // carbon weave on the top plate and arms
-    const Color3 w1{u8(carbon.r * 1.2 + 12), u8(carbon.g * 1.2 + 12), u8(carbon.b * 1.2 + 14)};
-    auto weave = [&](const Frame3& g, double x0, double x1, double hw, double z) {
-      double st = std::max(0.006, hw * 0.7);
-      for (double x = x0; x + st * .5 < x1; x += st)
-        face(g.at(x, -hw, z), g.at(x + st * .32, -hw, z), g.at(std::min(x + st * .9, x1), hw, z),
-             g.at(std::min(x + st * .58, x1), hw, z), f.dir(0, 0, 1), w1);
-    };
-    weave(f, o.x - fr.body.x * .49, o.x + fr.body.x * .49, fr.body.y * .41, o.z + bz + .0018);
-    for (int i = 0; i < 4; i++) {
-      if (d.armGone >> i & 1) continue;
-      V3 m = p.motorPos[i];
-      double a = std::atan2(m.y - o.y, m.x - o.x), D = std::hypot(m.x - o.x, m.y - o.y);
-      Frame3 g{f.at(o.x, o.y, o.z), d.q * Quat::axis({0, 0, 1}, a) * Quat::axis({0, 1, 0}, -d.armBend[i] * 0.18)};
-      weave(g, D * .2, D * .86, fr.armWidth * .46, fr.armThick * .5 + .0003);
-    }
-  }
-  V3 b = o + fr.batteryPos;
-  box(f, b, p.battery.dims * 0.5, {50, 60, 90});
-  box(f, b, {p.battery.dims.x * 0.12, p.battery.dims.y * 0.515, p.battery.dims.z * 0.53}, {220, 180, 40});
-  {  // battery label
-    V3 h = p.battery.dims * 0.5;
-    box(f, b + V3{h.x * .62, 0, 0}, {h.x * .16, h.y * 1.01, h.z * .55}, {235, 235, 240});
-    box(f, b + V3{h.x * .62, 0, 0}, {h.x * .10, h.y * 1.02, h.z * .12}, {200, 60, 50});
-    box(f, b + V3{-h.x * .62, 0, 0}, {h.x * .22, h.y * 1.01, h.z * .16}, {90, 150, 220});
-    box(f, b + V3{-h.x * .62, 0, h.z}, {h.x * .22, h.y * .5, h.z * .02}, {90, 150, 220});
-  }
-  rotorDiscs(d, p.motorPos[0].z);
-}
-static void rotorDiscs(const DrawQuad& d, double lift) {
-  const QuadParams& p = *d.p;
-  Frame3 f{d.pos, d.q};
-  double pr = p.propD / 2;
-  rlDrawRenderBatchActive();
-  rlDisableDepthMask();
-  for (int i = 0; i < 4; i++) {
-    double al = clampv((d.rotorW[i] - 150) / 900, 0.0, 1.0) * 0.20;
-    if (al <= 0.01 || d.armGone >> i & 1 || d.bladesLost[i] >= p.blades) continue;
-    V3 m = p.motorPos[i];
-    Color3 k = lit(painted(p.config, 3, p.frame.ducted ? Color3{70, 150, 236} : Color3{250, 120, 34}), {0, 0, 1});
-    rlCheckRenderBatchLimit(60);
-    rlBegin(RL_TRIANGLES);
-    col(k, (float)al);
-    for (int s = 0; s < 20; s++) {
-      double a = 2 * kPi * s / 20, c = 2 * kPi * (s + 1) / 20;
-      vtx(f.at(m.x, m.y, lift));
-      vtx(f.at(m.x + pr * std::cos(a), m.y + pr * std::sin(a), lift));
-      vtx(f.at(m.x + pr * std::cos(c), m.y + pr * std::sin(c), lift));
-    }
-    rlEnd();
-  }
+  for (int i = 0; i < 4; i++)
+    if (!(d.armGone >> i & 1)) rotorDisc(d, i, O + aq[i].rot({D[i], 0, M.propZ}), aq[i], level);
   rlDrawRenderBatchActive();
   rlEnableDepthMask();
 }
@@ -1229,7 +1163,9 @@ void drawQuadPreview(const DrawQuad& d, const Camera& c, const World& world, int
   rlDisableBackfaceCulling();
   rlSetTexture(rlGetTextureIdDefault());
   lookFrom(c, w, h);
+  gClose = true;
   drawQuadModel(d);
+  gClose = false;
   rlDrawRenderBatchActive();
   rlDisableScissorTest();
   gSun = sun, gEye = eye, gCur = cur;

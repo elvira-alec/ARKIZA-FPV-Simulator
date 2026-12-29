@@ -5,14 +5,16 @@
 #include <map>
 #include "source_one.h"
 namespace fpv {
+// 1 for the model right in front of the eye, less for the plainer ones seen from further away.
+inline double gFine = 1;
 struct ModelMesh {
   struct Vtx {
     float p[3], uv[2], n[3];
-    uint8_t c[4], m[4];  // m: metal, gloss, pattern, unused
+    uint8_t c[4], m[4];  // m: metal, gloss, pattern, how much of the sky it sees
   };
   std::vector<Vtx> v;
   unsigned vao = 0, vbo = 0;
-  int count = 0;
+  int count = 0, glass = 0;  // from vertex glass on it is see-through
   // Current material.
   Color3 color;
   uint8_t alpha = 255, metal = 0, gloss = 90, pattern = 0;
@@ -24,7 +26,7 @@ struct ModelMesh {
                  {(float)u, (float)w},
                  {(float)n.x, (float)n.y, (float)n.z},
                  {color.r, color.g, color.b, alpha},
-                 {metal, gloss, pattern, 0}});
+                 {metal, gloss, pattern, 255}});
   }
   void tri(V3 a, V3 b, V3 c, V3 na, V3 nb, V3 nc) { add(a, na, a.x, a.y), add(b, nb, b.x, b.y), add(c, nc, c.x, c.y); }
   void quad(V3 a, V3 b, V3 c, V3 d, V3 na, V3 nb, V3 nc, V3 nd) { tri(a, b, c, na, nb, nc), tri(a, c, d, na, nc, nd); }
@@ -34,6 +36,18 @@ struct ModelMesh {
   }
   // Box with bevelled edges, which catch the light like real parts do.
   void box(V3 c, V3 h, double bevel = 0.0004, Quat q = {}) {
+    if (gFine < .9 && std::max({h.x, h.y, h.z}) < .0012 / gFine) return;  // too small to be seen
+    if (gFine < .4) {
+      for (int a = 0; a < 3; a++)
+        for (int s = -1; s <= 1; s += 2) {
+          V3 n, u, w;
+          n[a] = s, u[(a + 1) % 3] = h[(a + 1) % 3], w[(a + 2) % 3] = h[(a + 2) % 3];
+          const V3 o = c + q.rot(n * h[a]);
+          n = q.rot(n), u = q.rot(u), w = q.rot(w);
+          quad(o - u - w, o + u - w, o + u + w, o - u + w, n, n, n, n);
+        }
+      return;
+    }
     bevel = std::min(bevel, std::min({h.x, h.y, h.z}) * 0.7);
     auto P = [&](V3 s, int ax) {  // corner s, pushed out along axis ax
       V3 p{s.x * (h.x - (ax == 0 ? 0 : bevel)), s.y * (h.y - (ax == 1 ? 0 : bevel)), s.z * (h.z - (ax == 2 ? 0 : bevel))};
@@ -67,6 +81,7 @@ struct ModelMesh {
   }
   // Solid of revolution around axis z of frame (o, q). Points are (radius, height); sharp corners stay sharp.
   void lathe(V3 o, Quat q, const std::vector<std::pair<double, double>>& p, int n, double a0 = 0, double a1 = 2 * kPi) {
+    if (gFine < .9) n = std::max(gFine < .4 ? 6 : 7, int(n * gFine));
     for (size_t i = 0; i + 1 < p.size(); i++) {
       auto nrm = [&](size_t k) {
         V3 t{p[k + 1].first - p[k].first, 0, p[k + 1].second - p[k].second};
@@ -90,7 +105,9 @@ struct ModelMesh {
   }
   // Round cable through a list of points, smoothed.
   void cable(std::vector<V3> p, double r, int n = 6) {
-    for (int k = 0; k < 2; k++) {
+    if (gFine < .4) return;
+    if (gFine < .9) n = 3;
+    for (int k = 0; k < (gFine < .9 ? 1 : 2); k++) {
       std::vector<V3> o{p[0]};
       for (size_t i = 0; i + 1 < p.size(); i++)
         o.push_back(p[i] * .75 + p[i + 1] * .25), o.push_back(p[i] * .25 + p[i + 1] * .75);
@@ -152,6 +169,10 @@ struct ModelMesh {
           x.z = z;
           return f(x);
         };
+        if (gFine < .9) {
+          quad(Q(i, 0, 0), Q(j, 0, 0), Q(j, 0, t), Q(i, 0, t), N(na), N(nb), N(nb), N(na));
+          continue;
+        }
         V3 A = N(na), B = N(nb), Au = norm(A + up), Bu = norm(B + up), Ad = norm(A + dn), Bd = norm(B + dn);
         quad(Q(i, 0, bev), Q(j, 0, bev), Q(j, 0, t - bev), Q(i, 0, t - bev), A, B, B, A);
         quad(Q(i, 0, t - bev), Q(j, 0, t - bev), Q(j, bev, t), Q(i, bev, t), Au, Bu, Bu, Au);
@@ -170,6 +191,13 @@ struct ModelMesh {
     for (int i = 0; i < 5; i++) rlEnableVertexAttribute(i);
   }
   void upload() {
+    std::vector<Vtx> see;
+    size_t o = 0;
+    for (size_t i = 0; i + 2 < v.size(); i += 3)
+      for (int k = 0; k < 3; k++) v[i].c[3] < 255 ? see.push_back(v[i + k]) : (void)(v[o++] = v[i + k]);
+    v.resize(o);
+    glass = (int)o;
+    v.insert(v.end(), see.begin(), see.end());
     count = (int)v.size();
     if (!count) return;
     vao = rlLoadVertexArray();
@@ -180,10 +208,11 @@ struct ModelMesh {
     rlDisableVertexBuffer();
     v = {};
   }
-  void draw() {
-    if (!count) return;
+  void draw(bool see) {  // the solid part or the see-through one
+    const int a = see ? glass : 0, n = see ? count - glass : glass;
+    if (!n) return;
     if (!rlEnableVertexArray(vao)) bind();
-    rlDrawVertexArray(0, count);
+    rlDrawVertexArray(a, n);
     if (!vao) rlDisableVertexAttribute(4);
     rlDisableVertexArray();
     rlDisableVertexBuffer();
@@ -202,7 +231,70 @@ const uint8_t kPatCarbon = 60, kPatWeave = 130, kPatBrushed = 200;  // values of
 const Color3 kCarbon{34, 36, 40}, kSteelC{176, 180, 188}, kBlackAl{30, 31, 35}, kGold{214, 162, 74}, kCopper{196, 104, 52},
     kPcb{18, 26, 24};
 
+// Paint chosen by the pilot. Plastic may be see-through, carbon and metal may not.
+inline void skin(ModelMesh& m, const QuadParams& p, int part, Color3 sold, int alpha, int gl, int me = 0, int pat = 0,
+                 bool plastic = true) {
+  const Paint& k = kPaint[clampv(p.config.paint[part], 0, kPaints - 1)];
+  const bool own = p.config.paint[part] > 0;
+  m.mat(own ? k.c : sold, gl, me, pat, !plastic ? 255 : own ? k.alpha : alpha);
+}
+// Baked shadows: how much of the sky each corner of the model sees, found by walking through a coarse block model of it.
+struct SkyShade {
+  V3 lo;
+  double cell;
+  int n[3];
+  std::vector<uint8_t> full;
+  SkyShade(V3 a, V3 b, double c) : lo(a), cell(c) {
+    for (int i = 0; i < 3; i++) n[i] = int((b[i] - a[i]) / c) + 2;
+    full.assign(size_t(n[0]) * n[1] * n[2], 0);
+  }
+  uint8_t* at(V3 p) {
+    const int x = (int)std::floor((p.x - lo.x) / cell), y = (int)std::floor((p.y - lo.y) / cell),
+              z = (int)std::floor((p.z - lo.z) / cell);
+    if (x < 0 || y < 0 || z < 0 || x >= n[0] || y >= n[1] || z >= n[2]) return nullptr;
+    return &full[(size_t(z) * n[1] + y) * n[0] + x];
+  }
+  void add(const ModelMesh& m, V3 o, Quat q) {
+    auto P = [&](size_t i) { return o + q.rot({m.v[i].p[0], m.v[i].p[1], m.v[i].p[2]}); };
+    for (size_t i = 0; i + 2 < m.v.size(); i += 3) {
+      if (m.v[i].c[3] < 255) continue;
+      const V3 a = P(i), u = P(i + 1) - a, w = P(i + 2) - a;
+      const int k = std::min(200, 1 + int(std::max({len(u), len(w), len(u - w)}) / (cell * .8)));
+      for (int s = 0; s <= k; s++)
+        for (int t = 0; s + t <= k; t++)
+          if (uint8_t* f = at(a + u * (double(s) / k) + w * (double(t) / k))) *f = 1;
+    }
+  }
+  void bake(ModelMesh& m) {
+    static const std::vector<V3> dirs = [] {
+      std::vector<V3> d;
+      for (int i = 0; i < 26; i++) {
+        const double z = 1 - (2 * i + 1) / 26.0, a = i * 2.39996, r = std::sqrt(1 - z * z);
+        d.push_back({r * std::cos(a), r * std::sin(a), z});
+      }
+      return d;
+    }();
+    for (auto& x : m.v) {
+      const V3 k{x.n[0], x.n[1], x.n[2]}, o = V3{x.p[0], x.p[1], x.p[2]} + k * (cell * 1.7);
+      double got = 0, all = 0;
+      for (auto& d : dirs) {
+        const double c = dot(d, k);
+        if (c < .12) continue;
+        const double w = c * (d.z > 0 ? 1.4 : .7);
+        double open = 1;
+        for (int s = 1; s <= 12; s++)
+          if (const uint8_t* f = at(o + d * (cell * 1.15 * s)); f && *f) {
+            open = s / 16.0;
+            break;
+          }
+        got += w * open, all += w;
+      }
+      x.m[3] = uint8_t(255 * clampv(all > 0 ? got / all : 1, 0.0, 1.0));
+    }
+  }
+};
 inline void screw(ModelMesh& m, V3 p, double r = 0.0026, double h = 0.0016) {  // button head with a hex socket
+  if (gFine < .9) return;
   m.mat({52, 54, 60}, 170, 200);
   m.lathe(p, {}, {{r, 0}, {r * .95, h * .5}, {r * .7, h * .9}, {r * .42, h}, {r * .42, h * .45}, {0, h * .45}}, 10);
 }
@@ -214,7 +306,8 @@ inline double motorBase(ModelMesh& m, V3 c, double sd, double sh, bool whoop) {
           whoop ? 16 : 24);
   if (!whoop)
     for (int k = 0; k < 4; k++)
-      screw(m, c + V3{.0113 * std::cos(k * kPi / 2 + .785), .0113 * std::sin(k * kPi / 2 + .785), 0}, .0022);
+      screw(m, c + V3{sd * .51 * std::cos(k * kPi / 2 + .785), sd * .51 * std::sin(k * kPi / 2 + .785), 0}, sd * .1);
+  if (gFine < .4) return base;
   int poles = whoop ? 9 : 12;  // copper coils between the stator teeth
   for (int k = 0; k < poles; k++) {
     Quat q = Quat::axis({0, 0, 1}, 2 * kPi * k / poles);
@@ -243,7 +336,7 @@ inline double motorBell(ModelMesh& m, double sd, double sh, bool whoop,
           n);
   m.mat({26, 27, 30}, 130, 120);  // magnets on the inside
   m.lathe({}, {}, {{R - w, h * .84}, {R - w, 0}}, n);
-  for (int k = 0; k < 14; k++) {
+  for (int k = 0; k < (gFine < .9 ? 0 : 14); k++) {
     Quat q = Quat::axis({0, 0, 1}, 2 * kPi * k / 14);
     m.mat({150, 152, 160}, 190, 220);
     m.box(q.rot({R - w * 1.7, 0, h * .36}), {w * .5, R * .17, h * .32}, w * .2, q);
@@ -259,19 +352,21 @@ inline double motorBell(ModelMesh& m, double sd, double sh, bool whoop,
   m.lathe({}, {}, {{R * .30, h * .8}, {R * .30, h * .99}, {R * .26, h * 1.02}, {0, h * 1.02}}, 16);
   return h;
 }
-inline void propBlade(ModelMesh& m, double R, double pitch, int spin, bool whoop, Color3 c) {
-  const int nu = 16, nc = 5;
+inline double chordAt(double x, bool whoop) {  // of a blade, in radii, at x radii from the hub
+  return whoop ? .17 + .21 * std::sin(std::min(1.0, x * 1.15) * 2.2) : .115 + .115 * std::sin(std::min(1.0, x * 1.25) * 2.45);
+}
+inline void propBlade(ModelMesh& m, double R, double pitch, int spin, bool whoop) {
+  const int nu = gFine < .4 ? 4 : gFine < .9 ? 8 : 16, nc = gFine < .4 ? 1 : gFine < .9 ? 2 : 5;
   std::vector<V3> p[17], nn[17];
-  double r0 = whoop ? .0026 : .0062;
+  double r0 = whoop ? .0026 : R < .05 ? .0036 : .0062;
   for (int i = 0; i <= nu; i++) {
     double u = double(i) / nu, r = r0 + (R - r0) * u, x = r / R;
-    double ch = R * (whoop ? .20 + .30 * std::sin(std::min(1.0, x * 1.15) * 2.2)
-                           : .125 + .115 * std::sin(std::min(1.0, x * 1.25) * 2.45));
+    double ch = R * chordAt(x, whoop);
     if (u > .86) ch *= std::sqrt(std::max(0.03, 1 - std::pow((u - .86) / .145, 2.0)));  // rounded tip
     double th = std::min(.95, std::atan(pitch / (2 * kPi * std::max(r, R * .16)))),
-           sweep = R * (.05 * std::sin(x * 3.0) - .05 * x * x);
+           sweep = R * .035 * (std::sin(x * 3.0) - x * x) * x;  // starts in the middle of the hub
     for (int k = 0; k <= nc; k++) {
-      double e = double(k) / nc - .42, y = sweep - e * ch, camber = ch * .07 * (1 - std::pow(e / .58, 2.0));
+      double e = double(k) / nc - .5 + .08 * x, y = sweep - e * ch, camber = ch * .07 * (1 - std::pow(e / .58, 2.0));
       p[i].push_back({r, spin * y * std::cos(th), y * std::sin(th) + camber});
     }
   }
@@ -283,7 +378,6 @@ inline void propBlade(ModelMesh& m, double R, double pitch, int spin, bool whoop
     }
   for (int i = 0; i < nu; i++)
     for (int k = 0; k < nc; k++) {
-      m.mat(c, 215, 0, 0, k == 0 || k == nc - 1 ? 225 : 205);
       m.quad(p[i][k], p[i + 1][k], p[i + 1][k + 1], p[i][k + 1], nn[i][k], nn[i + 1][k], nn[i + 1][k + 1], nn[i][k + 1]);
     }
 }
@@ -364,6 +458,7 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
   const int cg = 150;
   const Color3 frame = painted(p.config, 0, kCarbon);
   auto trim = [&](Color3 k) { return painted(p.config, 1, k); };
+  auto rubber = [&](Color3 k) { return painted(p.config, 5, k); };
   b.mat(frame, cg, 0, kPatCarbon);
   b.plate(kPlateFront, .002, false, flat(-.005));
   b.plate(kPlateRear, .002, false, flat(.003));
@@ -404,13 +499,13 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
   b.cable({{.050, .003, .012}, {.036, .008, .016}, {.018, .005, .018}, {.010, .010, .0175}}, .0008);
   b.mat({226, 200, 70}, 150), b.cable({{.050, .000, .012}, {.036, .005, .017}, {.018, .003, .0185}, {.010, .007, .0175}}, .0006);
   // Antennas: SMA with a pagoda-style cap in a printed mount, and the immortal T of the receiver.
-  b.mat(trim(Color3{214, 60, 44}), 70);
+  b.mat(rubber(Color3{214, 60, 44}), 70);
   b.box({-.084, 0, .020}, {.0045, .010, .0065}, .002);
   Quat up = Quat::axis({0, 1, 0}, -.62);
   V3 a{-.084, 0, .023};
   b.mat(kGold, 220, 230), b.cyl(a, .0031, .008, 8, .0004, up);
   b.mat({24, 24, 26}, 120), b.cyl(a + up.rot({0, 0, .008}), .0017, .034, 10, 0, up);
-  b.mat(trim(Color3{222, 58, 46}), 190);
+  b.mat(rubber(Color3{222, 58, 46}), 190);
   b.lathe(a + up.rot({0, 0, .040}), up, {{0, 0}, {.006, 0}, {.0076, .0015}, {.0076, .010}, {.0062, .0125}, {0, .0135}}, 20);
   b.mat({24, 24, 26}, 110);
   b.cable({{-.074, .012, .0315}, {-.083, .017, .033}, {-.090, .020, .036}}, .0009);
@@ -418,9 +513,9 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
   // Camera between the side plates.
   Quat c = Quat::axis({0, 1, 0}, -p.config.cameraTilt * kPi / 180);
   V3 cp{.066, 0, .0125};
-  b.mat({30, 31, 35}, 130, 40);
+  b.mat(painted(p.config, 4, {30, 31, 35}), 130, 40);
   b.box(cp, {.0085, .0095, .0095}, .0012, c);
-  b.mat(trim(Color3{200, 44, 38}), 190, 60);
+  b.mat(painted(p.config, 4, {52, 54, 60}), 190, 60);
   b.box(cp + c.rot({.0075, 0, 0}), {.0016, .0080, .0080}, .001, c);
   lens(b, cp + c.rot({.0085, 0, 0}), c, .0056);
   for (int s = -1; s <= 1; s += 2) {
@@ -453,14 +548,83 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
     for (int k = 0; k < 3; k++) screw(m, {D + (k - 1) * 0, 0, -.003}, .0001, .0001);
   }
 }
+// Light 3-inch: flat carbon X, everything on one board, the pack on top of a short plate.
+inline void buildToothpick3(QuadModel& q, const QuadParams& p) {
+  auto& b = q.body;
+  const Frame& f = p.frame;
+  const double D = f.wheelbase / 2, t = f.armThick / 2, L = f.body.x / 2, up = f.batteryPos.z - p.battery.dims.z / 2 - .0026;
+  auto carbon = [&](ModelMesh& m) { skin(m, p, 0, kCarbon, 255, 150, 0, kPatCarbon, false); };
+  carbon(b);
+  b.box({0, 0, 0}, {.0185, .0150, t}, .0004);
+  b.box({.024, 0, 0}, {.0120, .0100, t}, .0004), b.box({-.024, 0, 0}, {.0120, .0100, t}, .0004);
+  b.box({-.001, 0, up}, {L * .86, .0125, .0008}, .0003);
+  for (int s = -1; s <= 1; s += 2) {
+    for (double x : {-.0275, .0265}) {
+      b.mat(painted(p.config, 1, {196, 44, 38}), 225, 190, kPatBrushed);
+      b.lathe(
+          {x, s * .0092, t}, {},
+          {{.0019, 0}, {.0019, .002}, {.0016, .0026}, {.0016, up - t - .0034}, {.0019, up - t - .0028}, {.0019, up - t - .0008}},
+          10);
+      screw(b, {x, s * .0092, up + .0008}, .0018, .0011);
+    }
+    carbon(b);  // cheeks that hold the camera
+    b.box({L * .84, s * .0084, .0088}, {.0085, .0007, .0078}, .0003);
+  }
+  board(b, {0, 0, .0066}, .0165, 11, kPi / 4);
+  for (int k = 0; k < 4; k++)
+    b.mat({226, 120, 50}, 60),
+        b.cyl({k & 1 ? .0 : (k ? -.0180 : .0180), k & 1 ? (k > 1 ? -.0180 : .0180) : .0, t}, .0022, .0046, 8);
+  b.mat({44, 46, 52}, 160, 120);  // video transmitter
+  b.box({-.021, 0, .0085}, {.0095, .0080, .0016}, .0004);
+  const Quat c = Quat::axis({0, 1, 0}, -p.config.cameraTilt * kPi / 180);
+  const V3 cp{L * .86, 0, .0090};
+  b.mat(painted(p.config, 4, {30, 31, 35}), 130, 40), b.box(cp, {.0062, .0070, .0070}, .0009, c);
+  lens(b, cp + c.rot({.0060, 0, 0}), c, .0042);
+  b.mat({200, 206, 214}, 150), b.cable({{L * .72, .002, .008}, {.026, .006, .012}, {.012, .006, .0078}}, .0006);
+  const Quat a = Quat::axis({0, 1, 0}, -.75);
+  const V3 o{-L * .82, 0, up - .003};
+  b.mat({24, 24, 26}, 120), b.cyl(o, .0009, .030, 8, 0, a);
+  b.mat(painted(p.config, 5, {222, 58, 46}), 190);
+  b.lathe(o + a.rot({0, 0, .029}), a, {{0, 0}, {.0040, 0}, {.0050, .001}, {.0050, .0065}, {.0040, .008}, {0, .0085}}, 16);
+  b.mat({24, 24, 26}, 110), b.box({-L * .84, 0, up - .0040}, {.0009, .024, .0010}, .0004);
+  b.mat({38, 40, 46}, 50, 0, kPatWeave), b.box({-.001, 0, up + .0013}, {.024, .0085, .0006}, .0002);
+  battery(b, {f.batteryPos.x, 0, up + .0019 + p.battery.dims.z / 2}, p.battery.dims, false);
+  for (int i = 0; i < 2; i++) {
+    auto& m = q.arm[i];
+    const int s = i ? -1 : 1;
+    carbon(m);
+    const double w = f.armWidth / 2, x0 = .010, x1 = D - .004;  // slimmer towards the motor
+    auto P = [&](double x, double y, double z) { return V3{x, y, z}; };
+    const double w1 = w * .72;
+    m.quad(P(x0, -w, t), P(x1, -w1, t), P(x1, w1, t), P(x0, w, t));
+    m.quad(P(x0, w, -t), P(x1, w1, -t), P(x1, -w1, -t), P(x0, -w, -t));
+    const uint8_t weave = m.pattern;
+    m.pattern = 0;
+    m.quad(P(x0, -w, -t), P(x1, -w1, -t), P(x1, -w1, t), P(x0, -w, t));
+    m.quad(P(x1, w1, -t), P(x0, w, -t), P(x0, w, t), P(x1, w1, t));
+    m.pattern = weave;
+    m.cyl({D, 0, -t}, .0082, 2 * t, 24, .0003);
+    motorBase(m, {D, 0, t}, p.motor.statorD / 1000, p.motor.statorH / 1000, false);
+    m.mat({22, 22, 25}, 60, 0, kPatWeave);
+    for (int k = -1; k <= 1; k++)
+      m.cable({{D - .007, k * .0015 * s, t + .0012},
+               {D - .016, k * .0014 * s, t + .0008},
+               {.026, k * .0014 * s, t + .0008},
+               {.016, k * .0018 * s, .0070}},
+              .0006, 5);
+    m.mat({26, 27, 30}, 150), m.box({D * .62, 0, t + .0004}, {.0035, w * .92, .0012}, .0005);
+  }
+}
 inline void buildAir75(QuadModel& q, const QuadParams& p) {
   auto& b = q.body;
-  const Color3 shell = painted(p.config, 0, {236, 238, 244}), canopy = painted(p.config, 1, {116, 84, 214}), dark{28, 29, 34};
+  const Color3 dark{28, 29, 34};
+  auto shell = [&](ModelMesh& m) { skin(m, p, 0, {34, 35, 40}, 255, 165); };  // the frame is sold in black and four clear tones
+  auto canopy = [&](ModelMesh& m) { skin(m, p, 1, {226, 232, 240}, 120, 215); };  // milky polypropylene
   double D = p.frame.wheelbase / 2, R = p.propD / 2, ri = R * 1.045, h = .0098;
   // Arms: one duct each with its three struts and the motor pod.
   for (int i = 0; i < 2; i++) {
     auto& m = q.arm[i];
-    m.mat(shell, 165);
+    shell(m);
     V3 c{D, 0, -.001};
     m.lathe(c, {},
             {{ri, .0006},
@@ -481,7 +645,7 @@ inline void buildAir75(QuadModel& q, const QuadParams& p) {
     }
     m.lathe(c, {}, {{0, 0}, {.0052, 0}, {.0056, .0005}, {.0056, .0018}, {.0040, .0022}, {0, .0022}}, 20);
     motorBase(m, c + V3{0, 0, .0022}, p.motor.statorD / 1000, p.motor.statorH / 1000, true);
-    m.mat(shell, 165);  // bridge to the centre
+    shell(m);  // bridge to the centre
     m.box({D - ri - .0035, 0, .0014}, {.0045, .0050, .0014}, .0005);
     for (int k = -1; k <= 1; k++) {
       m.mat(k ? k > 0 ? Color3{40, 90, 200} : Color3{200, 40, 40} : Color3{30, 30, 32}, 140);
@@ -491,7 +655,7 @@ inline void buildAir75(QuadModel& q, const QuadParams& p) {
     }
   }
   // Centre: flight controller on three soft posts, battery tray, canopy.
-  b.mat(shell, 165);
+  shell(b);
   b.box({0, 0, .0008}, {.0125, .0125, .0008}, .0005, Quat::axis({0, 0, 1}, kPi / 4));
   for (int k = 0; k < 3; k++) {
     double a = k * 2 * kPi / 3;
@@ -500,7 +664,7 @@ inline void buildAir75(QuadModel& q, const QuadParams& p) {
   }
   board(b, {0, 0, .0046}, .0128, 5, kPi / 4);
   V3 bd = p.battery.dims, bc{-.002, 0, -.0014 - bd.z / 2};
-  b.mat(shell, 165);
+  shell(b);
   for (int s = -1; s <= 1; s += 2) {
     b.box({-.002, s * (bd.y / 2 + .0008), -.0008 - bd.z / 2}, {.0100, .0007, bd.z / 2 + .0012}, .0003);
     b.box({-.002 + s * .008, 0, -.0022 - bd.z}, {.0014, bd.y / 2 + .0014, .0006}, .0003);
@@ -521,7 +685,7 @@ inline void buildAir75(QuadModel& q, const QuadParams& p) {
       if (am < .62 && i >= 1 && i < 8) continue;                                // camera window
       bool vent = std::fabs(am - 1.75) < .5 && i >= 2 && i <= 5 && k % 3 != 1;  // side vents
       if (vent) continue;
-      am < .8 || i == 0 ? b.mat(dark, 170) : b.mat(canopy, 205);
+      am < .8 || i == 0 ? b.mat(dark, 170) : canopy(b);
       auto N = [&](double t, double a) {
         V3 u = ring(t, a + .02) - ring(t, a - .02), w = ring(std::min(1.0, t + .02), a) - ring(std::max(0.0, t - .02), a);
         V3 n = norm(cross(u, w));
@@ -529,43 +693,72 @@ inline void buildAir75(QuadModel& q, const QuadParams& p) {
       };
       b.quad(ring(t0, a0), ring(t0, a1), ring(t1, a1), ring(t1, a0), N(t0, a0), N(t0, a1), N(t1, a1), N(t1, a0));
     }
-  b.mat(canopy, 205);
+  canopy(b);
   for (int k = 0; k < na; k++) {
     V3 z{0, 0, 1};
     b.tri(ring(1, 2 * kPi * k / na), ring(1, 2 * kPi * (k + 1) / na), {.0032, 0, ring(1, 0).z + .0003}, z, z, z);
   }
   Quat c = Quat::axis({0, 1, 0}, -p.config.cameraTilt * kPi / 180);
   V3 cp{.0072, 0, .0128};
-  b.mat({30, 31, 35}, 140, 30), b.box(cp, {.0040, .0056, .0056}, .0006, c);
+  b.mat(painted(p.config, 4, {30, 31, 35}), 140, 30), b.box(cp, {.0040, .0056, .0056}, .0006, c);
   lens(b, cp + c.rot({.0040, 0, 0}), c, .0032);
   b.mat({24, 24, 26}, 120);  // video antenna and receiver whisker
   b.cable({{-.011, .002, .011}, {-.018, .003, .017}, {-.023, .004, .026}}, .0005);
-  b.mat({226, 70, 60}, 150), b.cyl({-.023, .004, .0255}, .0011, .0050, 8, .0004, Quat::axis({0, 1, 0}, -.35));
+  b.mat(painted(p.config, 5, {226, 70, 60}), 150),
+      b.cyl({-.023, .004, .0255}, .0011, .0050, 8, .0004, Quat::axis({0, 1, 0}, -.35));
   b.mat({200, 170, 90}, 160, 60), b.cable({{-.010, -.004, .010}, {-.016, -.008, .012}, {-.018, -.014, .012}}, .00035, 4);
 }
-inline void buildModel(QuadModel& q, const QuadParams& p) {
+inline Color3 propSold(const QuadParams& p) { return p.frame.ducted ? Color3{96, 170, 240} : Color3{255, 132, 40}; }
+inline void buildModel(QuadModel& q, const QuadParams& p, double fine) {
+  gFine = fine;
   const bool w = p.frame.ducted;
   double sd = p.motor.statorD / 1000, sh = p.motor.statorH / 1000;
   q.armTop = w ? .0012 : .003;
   q.bellZ = q.armTop + (w ? .0013 : .0045);
-  double bh = motorBell(q.bell, sd, sh, w, painted(p.config, 2, w ? Color3{190, 60, 190} : Color3{204, 44, 40}));
+  double bh = motorBell(q.bell, sd, sh, w, painted(p.config, 2, w ? Color3{150, 60, 190} : Color3{58, 60, 68}));
   q.propZ = q.bellZ + bh + (w ? .0006 : .0028);
-  Color3 pc = painted(p.config, 3, w ? Color3{70, 150, 236} : Color3{250, 120, 34});
   double pitch = p.prop.pitch;
-  propBlade(q.blade[0], p.propD / 2, pitch, 1, w, pc);
-  propBlade(q.blade[1], p.propD / 2, pitch, -1, w, pc);
-  q.hub.mat(pc, 215);
+  for (int k = 0; k < 2; k++) {
+    skin(q.blade[k], p, 3, propSold(p), 214, 215);
+    q.blade[k].alpha = std::min<uint8_t>(q.blade[k].alpha, 230);  // thin polycarbonate always lets some light through
+    propBlade(q.blade[k], p.propD / 2, pitch, k ? -1 : 1, w);
+  }
+  q.hub.mat(painted(p.config, 3, propSold(p)), 215);
   if (w) {
     q.hub.lathe({}, {}, {{.0027, -.0009}, {.0030, 0}, {.0028, .0014}, {.0012, .0018}, {0, .0018}}, 14);
     q.hub.mat(kSteelC, 220, 230), q.hub.cyl({0, 0, .0016}, .0005, .0012, 8);
   } else {
-    q.hub.lathe({}, {}, {{.0062, -.0030}, {.0066, -.0026}, {.0066, .0026}, {.0062, .0030}, {.0026, .0030}}, 18);
-    q.hub.mat(painted(p.config, 2, {206, 44, 38}), 225, 190);  // M5 lock nut and shaft
-    q.hub.lathe({0, 0, .0030}, {}, {{.0060, 0}, {.0060, .0008}, {.0046, .0011}, {.0046, .0044}, {.0040, .0050}, {.0026, .0050}},
-                6);
-    q.hub.mat(kSteelC, 220, 235), q.hub.cyl({0, 0, .0030}, .0025, .0066, 12, .0005);
+    const double k = p.propD < .1 ? .58 : 1;  // the small ones sit on two screws beside a thin shaft
+    q.hub.lathe({}, {},
+                {{.0062 * k, -.0030 * k},
+                 {.0066 * k, -.0026 * k},
+                 {.0066 * k, .0026 * k},
+                 {.0062 * k, .0030 * k},
+                 {k < 1 ? 0 : .0026, .0030 * k}},
+                18);
+    if (k < 1) {
+      for (int s = -1; s <= 1; s += 2) screw(q.hub, {0, s * .0023, .0030 * k}, .0011, .0009);
+      q.hub.mat(kSteelC, 220, 235), q.hub.cyl({0, 0, .0016}, .00075, .0022, 8);
+    } else {
+      q.hub.mat(painted(p.config, 2, {150, 154, 162}), 225, 200);  // M5 lock nut and shaft
+      q.hub.lathe({0, 0, .0030}, {}, {{.0060, 0}, {.0060, .0008}, {.0046, .0011}, {.0046, .0044}, {.0040, .0050}, {.0026, .0050}},
+                  6);
+      q.hub.mat(kSteelC, 220, 235), q.hub.cyl({0, 0, .0030}, .0025, .0066, 12, .0005);
+    }
   }
-  w ? buildAir75(q, p) : buildFreestyle5(q, p);
+  w ? buildAir75(q, p) : p.propD < .1 ? buildToothpick3(q, p) : buildFreestyle5(q, p);
+  if (gFine > .4) {
+    const double r = p.radius * .75, up = p.radius * .45, D = p.frame.wheelbase / 2;
+    SkyShade all({-r, -r, -up}, {r, r, up}, r / 72),
+        arm({D - p.propD * .55, -p.propD * .55, -.02}, {D + p.propD * .55, p.propD * .55, .05}, p.propD / 80);
+    all.add(q.body, {}, {});
+    for (int i = 0; i < 4; i++) {
+      const V3 m = p.motorPos[i] + p.com;
+      all.add(q.arm[i == 1 || i == 2 ? 0 : 1], {}, Quat::axis({0, 0, 1}, std::atan2(m.y, m.x)));
+    }
+    arm.add(q.arm[0], {}, {}), arm.add(q.bell, {D, 0, q.bellZ}, {});
+    all.bake(q.body), arm.bake(q.arm[0]), arm.bake(q.arm[1]);
+  }
   for (auto* m : {&q.body, &q.arm[0], &q.arm[1], &q.bell, &q.blade[0], &q.blade[1], &q.hub}) m->upload();
 }
 }  // namespace fpv
