@@ -53,6 +53,10 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
 const char* hdStart();  // null when ready, otherwise why this computer cannot run it
 void hdSet(const HdOptions&, bool on);
 bool hdOn();
+// While something long is worked out inside a picture: shows `picture` (a frame buffer of w x h) with a small bar that
+// fills up. Quick work shows nothing at all. hdLoaded is true once the long picture is finished.
+void hdLoading(unsigned picture, int w, int h);  // 0: over
+bool hdLoaded();
 bool hdPainting();      // the next picture takes some seconds, because the whole map is painted (frozen)
 const char* hdTraceProblem();  // why ray tracing had to be switched off, or null
 bool hdTraced();              // shadows of the drones come from ray tracing in this picture

@@ -1,5 +1,6 @@
 // Controller handling with simulated devices. EdgeTX and ExpressLRS reports are built the way their firmware does.
 #include <cstdio>
+#include "chase.h"
 #include "input.h"
 #include "look.h"
 #include "raylib.h"
@@ -64,18 +65,24 @@ int main() {
     CHECK(l.gfx == kOwnLook && l.enhanced() && l.hd.ao == hdPreset(kHigh).ao && !l.gfxAuto);
     LookValues own = l;
     l.next(1);
-    CHECK(l.gfx == kLow && !l.enhanced());
+    CHECK(l.gfx == kOwnLook && same(l, own));  // the last one, nothing starts again from the front
     l.next(-1);
+    CHECK(l.gfx == kFrozen);
+    l.level(kLow), l.next(-1);
+    CHECK(l.gfx == kLow && !l.enhanced());
+    l.level(kOwnLook);
     CHECK(l.gfx == kOwnLook && same(l, own));  // still there after looking at another level
     l.level(kLow), l.touch(), l.textures = false;
     CHECK(l.gfx == kOwnLook && !l.enhanced());
     l.level(kUltra), l.next(1);
     CHECK(l.gfx == kExtreme && l.lower(false) == kUltra && l.lower(true) == kLow);
     l.next(1);
-    CHECK(l.gfx == kFrozen && l.hd.frozen > 0 && !l.hd.shadows && !l.hd.ao && l.lower(false) == kMedium);
-    for (int k = kLow; k <= kExtreme; k++) CHECK(!lookPreset(k).hd.frozen);
-    l.next(1);
     CHECK(l.gfx == kExtremePlus && l.lower(false) == kExtreme && l.lower(true) == kExtreme && l.hd.traced());
+    l.next(1);
+    CHECK(l.gfx == kFrozen && l.hd.frozen > 0 && !l.hd.shadows && !l.hd.ao && l.lower(false) == kMedium);
+    l.next(-1);
+    CHECK(l.gfx == kExtremePlus);
+    for (int k = kLow; k <= kExtreme; k++) CHECK(!lookPreset(k).hd.frozen);
     for (int k : {kLow, kMedium, kHigh, kUltra, kExtreme}) {  // the others know nothing of rays, and none of them leads up
       const HdOptions h = hdPreset(k);
       CHECK(!h.traced() && !h.mist && !h.cloudShadows && h.displacement < 4 && h.grass < 6);
@@ -280,6 +287,20 @@ int main() {
     CHECK(q.read(x, p, .004).mode == 1 && !q.reset);
     CHECK(describe(x.ch[kReset], false, true, true) == "X, R" && describe(x.ch[kMenu], false, true, true) == "MENU BUTTON, P");
     CHECK(describe(x.ch[kReset], false, true) == "BUTTON 2, R");
+    {  // the outside camera stays behind the quad however far the nose goes down
+      for (double head : {0.3, 2.0, -2.8}) {
+        const auto off = [&](double yaw, double want) { return std::fabs(std::remainder(yaw - want, 2 * kPi)); };
+        const Quat turn = Quat::axis({0, 0, 1}, head);
+        ChaseYaw c, d;
+        const V3 v{std::cos(head) * 30, std::sin(head) * 30, 0};
+        for (double down = 0; down < 165; down += .5)
+          CHECK(off(c.step(turn * Quat::axis({0, 1, 0}, down * kPi / 180), v, .004), head) < .02);
+        for (double up = 0; up < 85; up += 1)  // nose up and slow
+          CHECK(off(d.step(turn * Quat::axis({0, 1, 0}, -up * kPi / 180), {}, .004), head) < .02);
+        for (int i = 0; i < 100; i++) d.step(Quat::axis({0, 0, 1}, head + 1), {}, .01);  // a turn is followed
+        CHECK(off(d.yaw, head + 1) < .02);
+      }
+    }
     {  // keys saved before static had one: the old standard keys move on, chosen ones stay
       Bindings d = defaultBindings(PadKind::Keyboard);
       CHECK(d.ch[kStatic].keyPos == KEY_C && d.ch[kMode].keyPos == KEY_G && d.ch[kMark].keyPos == KEY_M);

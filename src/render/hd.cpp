@@ -12,6 +12,7 @@
 #include "hd_plants.h"
 #include "hd_shaders.h"
 #include "real.h"
+#include "raylib.h"
 #include "rlgl.h"
 #include "textures.h"
 namespace fpv {
@@ -113,7 +114,8 @@ struct Gi {  // baked bounce light; the thread only touches this block
   }
 };
 struct State {
-  HdOptions o;
+  HdOptions o, asked;    // asked: what the pilot chose
+  bool stand = false;    // o stands in for it, because nothing is painted on this map
   bool on = false, ready = false, tried = false, active = false;
   bool traced = false;  // this picture is painted for the passes of hd_trace.h
   std::string why;
@@ -812,6 +814,43 @@ void drawBufs(const std::vector<Buf>& v, const Mat4& cull, bool persp, bool mirr
 }
 }  // namespace
 }  // namespace fpv
+namespace {
+struct Loading {
+  GLuint fbo = 0;
+  int w = 0, h = 0;
+  bool done = false;
+  double since = 0, last = 0, from = 0, to = 1;
+} L_;
+void loadStep(double x) {  // 0 to 1
+  if (!L_.fbo) return;
+  const double t = GetTime();
+  if (t - L_.since < .3 || t - L_.last < .05) return;
+  x = L_.from + (L_.to - L_.from) * std::min(x, 1.);
+  GLint draw_, read, view[4];
+  GLfloat clear[4];
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_), glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+  glGetIntegerv(GL_VIEWPORT, view), glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+  const bool cut = glIsEnabled(GL_SCISSOR_TEST);
+  GLint box[4];
+  glGetIntegerv(GL_SCISSOR_BOX, box);
+  glDisable(GL_SCISSOR_TEST);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, L_.fbo), glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  glBlitFramebuffer(0, 0, L_.w, L_.h, 0, 0, L_.w, L_.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  glEnable(GL_SCISSOR_TEST);
+  auto bar = [&](double k, float r, float g, float b) {
+    const int W = std::max(120, L_.w / 6), H = std::max(3, L_.h / 180);
+    glScissor((L_.w - W) / 2, L_.h * 9 / 100, int(W * k), H), glClearColor(r, g, b, 1), glClear(GL_COLOR_BUFFER_BIT);
+  };
+  bar(1, .17f, .22f, .26f), bar(x, .88f, .48f, .16f);
+  glScissor(box[0], box[1], box[2], box[3]);
+  if (!cut) glDisable(GL_SCISSOR_TEST);
+  SwapScreenBuffer();
+  PollInputEvents();  // or the system believes that the program hangs
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw_), glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read);
+  glViewport(view[0], view[1], view[2], view[3]), glClearColor(clear[0], clear[1], clear[2], clear[3]);
+  L_.last = GetTime();
+}
+}  // namespace
 #include "hd_real.h"
 #include "hd_trace.h"
 namespace fpv {
@@ -1013,6 +1052,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
     return false;
   }
   S.world = &world;
+  if (S.asked.frozen && (I.broken || !realMap(world)) != S.stand) hdSet(S.asked, S.on);
   S.eye = c.pos;
   const double t = now(), dt = clampv(t - S.lastT, 0.0, 0.1);
   S.lastT = t;
@@ -1079,7 +1119,9 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   const bool grow = S.o.trees > 0 && S.o.masks;
   const int key = grow * 2 + (S.o.masks && S.o.grass);
   static int builtKey = -1;
+  loadStep(.05);
   if (S.uid != world.uid) buildGround(world), S.giQ = -1;
+  loadStep(.2);
   if (S.uid != world.uid || builtKey != key) buildThings(world), S.smOk[0] = S.smOk[1] = false;
   builtKey = key;
   if (S.plantQ != S.o.trees) {
@@ -1089,12 +1131,14 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
     S.smOk[0] = S.smOk[1] = false;
   }
   S.uid = world.uid;
+  loadStep(.4);
   if (realMap(world)) {
     glGetError();
     realBuild(world), realFrame(fr);
   } else if (renderOptions().game)
     realFree();
   if (S.giQ != S.o.gi) bake(world);
+  loadStep(1);
   giUpload();
   if (S.giMix > 0) S.giMix = std::min(1.0, S.giMix + dt * .7);
   auto& t4 = world.terrain;
@@ -1116,6 +1160,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   set(fr.smr, 28, std::min(180.0, t4.half), 1.0 / std::max(1, S.o.shadowSize), S.o.shadows > 2);
   set(fr.o4, photoLook(), 1.95, 0, S.o.fine);
   if (realMap(world)) fr.o4[0] = 1, fr.o4[1] = S.o.fine ? 1.95f : 1.75f, fr.o4[2] = 1, fr.o3[3] = 0;
+  L_.done = true;
   S.dt = dt;
   S.traced = traceBegin(world, w, h);
   if (S.traced) set(fr.o5, S.o.rayShadows ? 2 : 0, S.o.mist * .01, S.o.rayMirrors ? S.o.rain * .01 : 0, S.o.rayMirrors), fr.o3[3] = S.o.cloudShadows;
@@ -1128,7 +1173,7 @@ static void draw() {
   const int w = S.w, h = S.h;
   const V3 fwd{-S.fr.vp.m[2], -S.fr.vp.m[6], 0};
   double fl = std::max(1e-6, std::hypot(fwd.x, fwd.y));
-  if (toFreeze() && ++I.wait > 3) {  // a few pictures first, so that the pilot can read what is going on
+  if (toFreeze() && (L_.fbo || ++I.wait > 3)) {  // a few pictures first, so that the pilot can read what is going on
     I.wait = 0, freezeMap(), R.iced = R.ice != 0;
     S.hasPrev = false;
   }
@@ -1421,7 +1466,10 @@ void drawAmbient(const World& w, const Camera& c, V3 quad, double radius, double
 void hdSet(const HdOptions& o, bool on) {
   if (o.shadows != S.o.shadows || o.wind != S.o.wind) S.smOk[0] = S.smOk[1] = false;
   S.o = o;
-  if (o.frozen && I.broken) S.o = hdPreset(2), S.o.range = o.range;  // this graphics card cannot keep the frozen picture
+  S.asked = o;
+  S.stand = o.frozen && (I.broken || (S.world && !realMap(*S.world)));
+  // Nothing is painted there: this graphics card cannot keep the picture, or the map or look has none.
+  if (S.stand) S.o = hdPreset(2), S.o.range = o.range;
   if (S.o.frozen)
     if (const char* e = std::getenv("FPV_FROZEN")) sscanf(e, "%d,%d", &S.o.frozen, &S.o.frozenPasses);  // for tests: millions of pixels, passes
   S.on = on;
@@ -1429,6 +1477,8 @@ void hdSet(const HdOptions& o, bool on) {
 }
 bool hdOn() { return S.on && S.ready; }
 bool hdPainting() { return S.on && S.world && toFreeze(); }
+void hdLoading(unsigned picture, int w, int h) { L_ = {picture, w, h, false, GetTime()}; }
+bool hdLoaded() { return L_.done; }
 const char* hdInfo() { return S.on && S.gi && !S.gi->done ? "calculating bounce light" : S.on && T.job ? "sorting triangles for the rays" : ""; }
 const char* hdTraceProblem() { return T.problem.empty() ? nullptr : T.problem.c_str(); }
 bool hdTraced() { return hdOn() && S.traced && S.o.rayShadows; }

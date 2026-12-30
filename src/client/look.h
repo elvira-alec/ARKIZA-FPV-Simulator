@@ -55,11 +55,14 @@ struct Look : LookValues {
     gfx = l, relief = 100;
     values() = l == kOwnLook ? mine : lookPreset(l);
   }
+  static constexpr int kOrder[8] = {kLow, kMedium, kHigh, kUltra, kExtreme, kExtremePlus, kFrozen, kOwnLook};  // in the menu
   void next(int step) {
-    static const int order[8] = {kLow, kMedium, kHigh, kUltra, kExtreme, kFrozen, kExtremePlus, kOwnLook};
+    const int* order = kOrder;
     int at = 0;
     while (order[at] != gfx) at++;
-    level(order[(at + step + 8) % 8]);
+    const int to = clampv(at + step, 0, 7);  // ends at both sides
+    if (to == at) return;
+    level(order[to]);
     gfxAuto = false;
   }
   void touch() {  // before a single setting changes

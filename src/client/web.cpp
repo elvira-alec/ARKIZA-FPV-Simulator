@@ -56,6 +56,8 @@ void hdSet(const HdOptions&, bool) {}
 bool hdOn() { return false; }
 const char* hdInfo() { return ""; }
 bool hdPainting() { return false; }
+void hdLoading(unsigned, int, int) {}
+bool hdLoaded() { return true; }
 const char* hdTraceProblem() { return nullptr; }
 bool hdTraced() { return false; }
 void hdDrones(const std::vector<HdDrone>&) {}

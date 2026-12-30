@@ -88,7 +88,8 @@ void drawGroundShadow(const V3& pos, double radius);
 void drawQuadModel(const DrawQuad&);
 void endScene();
 // One quad in a part of the window, over what is drawn there. Call beginOverlay again afterwards.
-void drawQuadPreview(const DrawQuad&, const Camera&, const World&, int x, int y, int w, int h, int windowH, Color3 back);
+void drawQuadPreview(const DrawQuad&, const Camera&, const World&, int x, int y, int w, int h, int windowH, Color3 back,
+                     bool keep = false);  // keep: in front of what is there
 void beginOverlay(int w, int h);
 void drawRect(float x, float y, float w, float h, Color3 c, float alpha = 1);
 void drawText(float x, float y, float size, const std::string&, Color3 c, bool outline = true);  // size is glyph height

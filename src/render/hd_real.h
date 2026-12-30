@@ -411,6 +411,7 @@ void realBuild(const World& w) {
         });
       for (auto& x : th) x.join();
       for (int i = 0; i < 13; i++) {
+        loadStep((t == &R.colour ? .42 : .54) + i * .008);
         if (!pics[i]) throw std::runtime_error(std::string("cannot read ") + dir + kLayer[i]);
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, GL_RGB, GL_UNSIGNED_BYTE, pics[i].px.data());
         if (t == &R.colour)
@@ -435,6 +436,7 @@ void realBuild(const World& w) {
   const int rel = iceBudget() ? iceKind() : S.o.fine > 2 ? 2 : S.o.fine ? 0 : 1;
   if (R.uid == w.uid && R.rel == rel) return;
   R.uid = w.uid, R.shape = shape, R.rel = rel, R.fresh = true;
+  loadStep(.65);
   const RealLayout L = realLayout(w);
   Relief m = buildRelief(w, L, S.o.fine ? 0 : 1, S.o.fine > 2 || S.o.frozen);
   R.cells = std::move(m.cells), R.iced = false;
@@ -476,6 +478,7 @@ void realBuild(const World& w) {
                                   loadPicture(dir + "groundway.jpg")},
                                  S.o.texSize <= 512);
   R.tn = (int)tm.v.size(), R.solid = tm.solid;
+  loadStep(.85);
   glBindVertexArray(R.tvao);
   glBindBuffer(GL_ARRAY_BUFFER, R.tvbo);
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(tm.v.size() * sizeof(ThingVtx)), tm.v.data(), GL_STATIC_DRAW);

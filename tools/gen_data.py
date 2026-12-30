@@ -84,7 +84,7 @@ props+=[
 batteries+=[
  B('rline_650_4s','Tattu R-Line 650 4S 95C',4,650,95,82,7,4.2,[61,31,25],'https://www.adorama.com/ta6504s1pt30.html'),
  B('lava2_580_4s','BETAFPV LAVA II 580 4S 95C',4,580,95,55,8,4.2,[58,30,20],'https://betafpv.com/collections/batteries/products/lava-ii-4s-battery'),
- B('lava2_680_4s','BETAFPV LAVA II 680 4S 95C',4,680,95,64.2,7,4.2,[60,30,22],'https://betafpv.com/collections/batteries/products/lava-ii-4s-battery'),
+ B('lava2_680_4s','BETAFPV LAVA II 680 4S 95C',4,680,95,64.2,10,4.2,[60,30,22],'https://betafpv.com/collections/batteries/products/lava-ii-4s-battery'),
  B('lava_850_4s','BETAFPV LAVA 850 4S 100C',4,850,100,98,5.5,4.2,[58,30,30],'https://betafpv.com/products/lava-series-4s-850mah-lipo-battery'),
  B('bt20_450_1s','BETAFPV BT2.0 450 1S 30C',1,450,30,12.7,55,4.35,[62,15.5,6.7],'https://betafpv.com/products/bt2-0-450mah-1s-30c-battery-4pcs'),
  B('bt20_300_1s','BETAFPV BT2.0 300 1S 30C',1,300,30,8.28,80,4.35,[67.3,11.8,6.1],'https://betafpv.com/collections/bfcm2026/products/bt2-0-300mah-1s-30c-battery-8pcs'),

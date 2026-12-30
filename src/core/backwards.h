@@ -11,7 +11,7 @@ struct Backwards {
 };
 inline const std::vector<Backwards>& backwards() {
   static const std::vector<Backwards> v{
-      {"race", "abbey", 0, 14}, {"race", "arches", 0, 8},  {"race", "cable", 6, 8},     {"race", "cross", 11, 8},
+      {"race", "abbey", 0, 14}, {"race", "arches", 0, 8},  {"race", "cable", 6, 8},     {"race", "cross", 10, 8},
       {"race", "farm", 0, 8},   {"race", "round", 0, 8},   {"park", "church", 0, 8},    {"park", "cross", 0, 8},
       {"park", "keep", 0, 12},  {"park", "round", 0, 8},   {"park", "ruin", 0, 8},      {"park", "village", 0, 8},
       {"open", "arches", 0, 8}, {"open", "bando", 0, 8},   {"open", "cross", 0, 8},     {"open", "harbour", 0, 8},

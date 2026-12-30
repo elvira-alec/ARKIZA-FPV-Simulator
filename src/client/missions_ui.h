@@ -547,7 +547,7 @@ void App::medalsScreen() {
   if (net)
     fpv::drawText(s * 28, y, s, mapName(mapId()), kBlue, false), y += d;
   else if ((r = row(i++, y, "Map", mapName(st.map), true)))
-    st.map = cycle(mapNames(), st.map, r), st.save();
+    st.map = other(mapNames(), st.map, r), st.save();
   if (!net) {
     y += d;
     if ((r = row(i++, y, "Quad", cfg().name, true))) nextQuad(r), st.save();
@@ -628,7 +628,7 @@ void App::contractsScreen() {
                                                                      : 0;
     if (!pick.count(c.id)) pick[c.id] = p.closed.count(c.id) ? 0 : have;
     int& k = pick[c.id];
-    if (sel == i && have) k = (k + menuKey(KEY_RIGHT) - menuKey(KEY_LEFT) + have + 1) % (have + 1);
+    if (sel == i && have) k = held(k, menuKey(KEY_RIGHT) - menuKey(KEY_LEFT), have + 1);
     k = std::min(k, have);
     const std::string v = p.closed.count(c.id) && !k ? "done"
                           : k                        ? "stage " + std::to_string(k + 1) + " of " + std::to_string(n)
@@ -729,7 +729,7 @@ void App::rewardsScreen() {
   for (int k = 0; k < (int)have.size(); k++)
     if (p.rank() == have[k]->name) at = k;
   if ((r = row(i++, y, "Title", p.rank(), have.size() > 1)) && !have.empty())
-    p.title = have[(at + r + have.size()) % have.size()]->name, st.save();
+    p.title = have[held(at, r, (int)have.size())]->name, st.save();
   y += d;
   std::vector<std::pair<int, std::string>> trail{{0, "none"}};
   for (auto& w : fpv::ways())
@@ -739,7 +739,7 @@ void App::rewardsScreen() {
   for (int k = 0; k < (int)trail.size(); k++)
     if (trail[k].first == p.trail) at = k;
   if ((r = row(i++, y, "Trail", trail[at].second, trail.size() > 1)))
-    p.trail = trail[(at + r + trail.size()) % trail.size()].first, st.save();
+    p.trail = trail[held(at, r, (int)trail.size())].first, st.save();
   y += d;
   const bool out = row(i++, y, "Back", "", false) == 2;
   static fpv::QuadParams q;

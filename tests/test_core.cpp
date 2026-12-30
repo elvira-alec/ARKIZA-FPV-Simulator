@@ -339,11 +339,11 @@ int main(int argc, char** argv) {
   // --- server and players calculate every map themselves, on different processors: all must get the same one. When a map
   // is changed on purpose, put the new number here.
   {
-    const std::pair<const char*, double> maps[] = {{"bando", 19499031.0069}, {"open", 249675972.8198}, {"park", 17328996.5093},
-                                                   {"race", 143579161.4643}, {"site", 29111725.9335},  {"town", 156196271.6131},
+    const std::pair<const char*, double> maps[] = {{"bando", 19499031.0069}, {"open", 242071891.2631}, {"park", 17328996.5093},
+                                                   {"race", 139873072.9597}, {"site", 29111725.9335},  {"town", 156431437.0862},
                                                    {"site2", 35544964.9488}, {"town2", 86833479.4813},
-                                                   {"park2", 28122985.2411}, {"race2", 137045378.9558},
-                                                   {"open2", 173966162.4261}};
+                                                   {"park2", 28122985.2411}, {"race2", 137413817.1212},
+                                                   {"open2", 180138636.0865}};
     for (auto& [id, want] : maps) {
       World w = World::load(data + "/maps/" + id + ".json");
       double sum = 0;

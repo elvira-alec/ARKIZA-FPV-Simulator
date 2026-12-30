@@ -89,6 +89,16 @@ FcIn sensorRead(QuadState& s, const V3& prevW, const SimOptions& o, uint32_t see
     in.gyroDot[i] = (s.w[i] - prevW[i]) / dt;
     in.acc[i] = s.acc[i] + (o.sensors ? o.accNoise * (0.2 + vib) * tickNoise(seed, tick, 3 + i) : 0);
   }
+  // A shaking gyro reads a little wrong, so the flight controller slowly tips the quad towards the damaged corner. Weak
+  // thrust alone would hardly show: the controller makes up for it until a motor has nothing left to give. ESTIMATE:
+  // one blade of three gone turns a hovering quad by 8 degrees per second, a cracked arm by 2 at the most.
+  if (!s.onGround && !s.fate)
+    for (int i = 0; i < 4; i++) {  // rear right, front right, rear left, front left
+      const double pr = 1 - s.prop[i], ar = 1 - s.arm[i], n = s.motorW[i] / 1500;
+      if (pr <= 0 && ar <= 0) continue;
+      const double off = (40 * pr * std::sqrt(pr) + 3 * ar * ar * ar) * std::min(n * n, 2.0) * kPi / 180 * std::sqrt(0.5);
+      in.gyro.x += i > 1 ? off : -off, in.gyro.y += i & 1 ? -off : off;
+    }
   double gd = len(in.gyroDot);
   if (gd > 2000) in.gyroDot = in.gyroDot * (2000 / gd);
   in.att = s.q;
@@ -199,7 +209,10 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
         if (s.arm[i] < 0.02 || load > 0.35 + 1.6 * s.arm[i]) s.arm[i] = 0;
       }
     }
-    double kd = 0.0186 * kRho * D * D * D * w;
+    // Measured on a 5-inch. The force follows thrust over tip speed, so blades that grip harder drag harder.
+    double kd = 0.0186 / 0.142 * p.ct0 * kRho * D * D * D * w;
+    // A duct turns the air it swallows into its own direction. ESTIMATE: half of it, the rest spills over the short rim.
+    if (p.frame.ducted) kd += 0.5 * std::sqrt(kRho * A * std::max(T, 0.0));
     f.x -= kd * vp.x;
     f.y -= kd * vp.y;  // rotor drag, linear in speed
     F += f;

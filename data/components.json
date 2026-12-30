@@ -826,7 +826,7 @@
    "mah": 680,
    "c_rating": 95,
    "mass_g": 64.2,
-   "ir_mohm_cell": 7,
+   "ir_mohm_cell": 10,
    "v_max_cell": 4.2,
    "dims_mm": [
     60,

@@ -307,7 +307,7 @@ void freezeMap() {
   const double tStart = now(), limit = 12;  // seconds; a slow graphics card gets fewer layers instead of a long wait
   double done = 0, all_ = 0;
   auto pace = [&](double part) {
-    done += part;
+    done += part, loadStep(done / all_);
     if (!hurry) return;
     glFinish();
     const double used = now() - tStart, each = used / std::max(1e-9, done), left = (limit - used) / std::max(1e-9, all_ - done);

@@ -1241,7 +1241,7 @@ void endScene() {
   gHooked = false;
 }
 void drawQuadPreview(const DrawQuad& d, const Camera& c, const World& world, int x, int y, int w, int h, int windowH,
-                     Color3 back) {
+                     Color3 back, bool keep) {
   rlDrawRenderBatchActive();
   const V3 sun = gSun, eye = gEye;
   const World* cur = gCur;
@@ -1250,7 +1250,9 @@ void drawQuadPreview(const DrawQuad& d, const Camera& c, const World& world, int
   rlScissor(x, windowH - y - h, w, h);
   rlViewport(x, windowH - y - h, w, h);
   rlClearColor(back.r, back.g, back.b, 255);
+  if (keep) rlColorMask(false, false, false, false);
   rlClearScreenBuffers();
+  if (keep) rlColorMask(true, true, true, true);
   rlEnableDepthTest();
   rlDisableBackfaceCulling();
   rlSetTexture(rlGetTextureIdDefault());

@@ -171,18 +171,20 @@ Settings are stored in `~/.config/fpvsim/client.json` (Linux) or `%APPDATA%\fpvs
 
 ## Graphics
 
-Settings > Graphics has five levels and your own choice. A level sets every graphics setting at once. Change one of them and it becomes "custom". They change only the picture, never the physics.
+Settings > Graphics has seven levels and your own choice. A new choice loads once, when you leave the menu. A level sets every graphics setting at once. Change one of them and it becomes "custom". They change only the picture, never the physics.
 
 | Preset | What it is |
 |---|---|
 | Low | The simple low-poly look. Runs almost anywhere. The server-side video mode always uses it. |
 | Medium | Default. Soft shadows, bounce light, ambient occlusion, relief, fractal trees, grass, reflections. |
 | High | Adds light shafts, turbulent water, finer textures, denser grass, more particles. |
-| Ultra | Volumetric clouds, real shadow penumbra, finest settings. For a strong graphics card. |
-| Extreme | The realistic look: natural colours, weathered walls, camera-like light, a little lens and grain. Same models, a small step more work than Ultra. |
+| Super | Volumetric clouds, real shadow penumbra, finest settings. For a strong graphics card. |
+| Ultra | The realistic look: natural colours, weathered walls, camera-like light, a little lens and grain. Same models, a small step more work than Super. |
+| Extreme | Ray traced shadows, mirrors and close light, wet ground, mist, cloud shadows. Only for the strongest graphics cards. |
+| Extreme performance | Ultra, painted once while a photographed map loads, then much lighter to fly. On all other maps like High. |
 | Custom | Chosen automatically as soon as you change a single effect. |
 
-**Look** is a separate setting and works with every level: *realistic* shows photographs and natural light, *game* shows simple painted surfaces and clear colours. It changes at once, also while flying, and is the same for physics and other pilots. The five original maps always have the game look; their realistic versions are the maps with a 2. `--look game` or `--look real` sets it at the start.
+**Look** is a separate setting and works with every level: *realistic* shows photographs and natural light, *game* shows simple painted surfaces and clear colours. It is the same for physics and other pilots. The five original maps always have the game look; their realistic versions are the maps with a 2. `--look game` or `--look real` sets it at the start.
 
 Every effect has its own switch, under Light and shadow, Surfaces and nature, or Picture:
 
@@ -193,7 +195,7 @@ Every effect has its own switch, under Light and shadow, Surfaces and nature, or
 
 Until you choose a preset yourself, the game goes one level down when it stays below 40 frames per second.
 If the graphics driver cannot run the enhanced renderer (OpenGL 3.3), the game uses Low and says so.
-`--graphics 0` to `3` starts with Low to Ultra, `5` with Extreme.
+`--graphics 0` to `3` starts with Low to Super, `5` with Ultra, `6` with Extreme, `7` with Extreme performance.
 
 **The graphics card that matters is the one in your own computer.** In the normal mode the Orange Pi only runs the physics.
 
