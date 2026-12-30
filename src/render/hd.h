@@ -40,6 +40,8 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
 const char* hdStart();  // null when ready, otherwise why this computer cannot run it
 void hdSet(const HdOptions&, bool on);
 bool hdOn();
+// Where the optional HD pack is: next to the data folder or in the pilot's own folder. Empty when there is none. The answer is remembered.
+std::string packFolder(const std::string& data, const std::string& own = "");
 const char* hdInfo();  // what the background light bake is doing
 struct Sprite {        // soft round particle, or a leaf when turn is not 0
   V3 p;

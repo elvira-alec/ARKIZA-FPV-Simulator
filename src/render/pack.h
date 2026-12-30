@@ -9,8 +9,7 @@
 #include <thread>
 #include "real.h"
 namespace fpv {
-// Where the pack is: next to the data folder or in the pilot's own folder. Empty when there is none. The answer is remembered.
-std::string packFolder(const std::string& data, const std::string& own = "");
+std::string packFolder(const std::string& data, const std::string& own);  // see hd.h
 struct GroveVtx {
   int16_t p[4];  // times unit: metres. The last one: 1 for leaves
   int8_t n[4];

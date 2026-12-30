@@ -11,36 +11,36 @@ uniform float depthPass,uUnit;uniform mat4 lm;uniform vec4 uFar;
 out vec3 wp;out vec3 vn;out vec2 uv;out vec4 vc;out vec4 ve;out vec3 vk;
 void main(){float c=cos(iP.w),s=sin(iP.w);mat2 R=mat2(c,s,-s,c);vec3 p,n;float leaf=aP.w,sway=aE.y,ao=aE.x;uv=aUv;
  if(uFar.x>.5){vec2 q=vec2(gl_VertexID%2,gl_VertexID/2);vec2 e=normalize(eye.xy-iP.xy+1e-4);float a=floor(mod(atan(e.y,e.x)-iP.w,6.28319)/.785398+.5);
-  p=vec3(vec2(-e.y,e.x)*(q.x*2.-1.)*uFar.z*iS.x,(q.y*2.-1.)*uFar.w*iS.y*.53+uFar.w*.5*iS.y);n=vec3(e,.35);uv=vec2((mod(a,8.)+mix(.01,.99,q.x))/8.,uFar.y+mix(.99,.01,q.y)/8.);leaf=1.;sway=.2*q.y;ao=mix(.45,.95,q.y);}
- else{p=aP.xyz*uUnit*vec3(iS.x,iS.x,iS.y);p.xy=R*p.xy;n=vec3(R*(aN.xy/iS.x),aN.z/iS.y);}
+  p=vec3(vec2(-e.y,e.x)*(q.x*2.-1.)*uFar.z*iS.x,(q.y*2.-1.)*uFar.w*iS.y*.53+uFar.w*.5*iS.y);n=vec3(e,.35);uv=vec2((mod(a,8.)+mix(.01,.99,q.x))/8.,uFar.y+mix(.99,.01,q.y)/8.);leaf=2.;sway=.1*q.y;ao=mix(.22,.72,q.y);}
+ else{p=aP.xyz*uUnit*vec3(iS.x,iS.x,iS.y);p.xy=R*p.xy;p.z-=(1.-leaf)*(1.-smoothstep(0.,.08,p.z))*min(iS.w*.07,.6);n=vec3(R*(aN.xy/iS.x),aN.z/iS.y);}
  float t=eye.w,ph=iS.z*6.28;vec2 w=vec2(sin(t*1.1+ph+iP.x*.05),cos(t*.9+ph+iP.y*.05))*.5+vec2(sin(t*2.7+ph),0.)*.2;
- p.xy+=w*o3.y*sway*sway*min(iS.w*.05,.4);p+=leaf*sway*o3.y*.012*sin(t*vec3(4.1,3.7,5.3)+p.yzx*3.+ph);
+ p.xy+=w*o3.y*sway*sway*min(iS.w*.05,.4);p+=min(leaf,1.)*sway*o3.y*.012*sin(t*vec3(4.1,3.7,5.3)+p.yzx*3.+ph);
  wp=iP.xyz+p;vn=normalize(n);vc=vec4(iC.rgb,leaf);ve=iE;vk=vec3(ao,iC.a,iS.z);
  if(depthPass>.5){gl_Position=lm*vec4(wp,1.);return;}
  vec3 q=wp;if(o3.z>.5)q.z=2.*sun.w-q.z;gl_Position=vp*vec4(q-eye.xyz,1.);}
 )";
 inline const char* kGroveCut = R"(
 uniform sampler2D uC,uS;
-float solid(vec2 uv,float a){vec2 fx=fwidth(uv)*float(textureSize(uC,0).x);return a*(1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*.28);} // small leaves do not melt away
+float solid(vec2 uv,float a,float k){vec2 fx=fwidth(uv)*float(textureSize(uC,0).x);return a*(1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*k);} // small leaves do not melt away
 )";
 inline const char* kGroveDepthF = R"(
-in vec2 uv;void main(){if(solid(uv,texture(uC,uv).a)<.42)discard;}
+in vec2 uv;void main(){if(solid(uv,texture(uC,uv).a,.24)<.42)discard;}
 )";
 inline const char* kGroveF = R"(
 in vec3 wp;in vec3 vn;in vec2 uv;in vec4 vc;in vec4 ve;in vec3 vk;out vec4 o;uniform vec3 uMean;
 void main(){float h=jig()/6.2832;if(vk.y>=0.?h>vk.y:h<=-vk.y)discard; // two levels of detail share the pixels while one follows the other
  if(o3.z>.5&&wp.z<sun.w-.02)discard;
- vec4 A=texture(uC,uv);if(solid(uv,A.a)<.42)discard;
+ vec4 A=texture(uC,uv);if(solid(uv,A.a,vc.w>1.5?.10:.24)<.42)discard;
  vec3 Q=eye.xyz;if(o3.z>.5)Q.z=2.*sun.w-Q.z;vec3 V=normalize(Q-wp),N=normalize(vn),n=N,alb=A.rgb;float leaf=step(.5,vc.w),ao=vk.x;
  vec3 px=dFdx(wp),py=dFdy(wp);vec2 ux=dFdx(uv),uy=dFdy(uv);vec3 T=px*uy.y-py*ux.y,B=py*ux.x-px*uy.x;float dt=ux.x*uy.y-uy.x*ux.y;
  if(abs(dt)>1e-14){T=normalize(T*sign(dt)-N*dot(T*sign(dt),N)+1e-6);B=-normalize(B*sign(dt)-N*dot(B*sign(dt),N)+1e-6);vec2 g=(texture(uS,uv).xy*2.-1.)*mix(1.1,.7,leaf);n=normalize(N+T*g.x+B*g.y);}
- vec3 E=lit3(ve.rgb);
- if(leaf<.5){alb=mix(alb,alb*vc.rgb/max(lum(vc.rgb),.02)*.25,.0);o=shine(wp,N,vec3(0,0,1),V,T,B,alb*mix(.55,1.,ao),n,.9,.03,1.,E*mix(.35,1.,ao),vec2(0),ve.a,.3*ao);return;}
+ vec3 E=lit3(ve.rgb);E=mix(E,vec3(lum(E))*vec3(1.,1.02,.90),.65);
+ if(leaf<.5){o=shine(wp,N,vec3(0,0,1),V,T,B,alb*mix(.55,1.,ao),n,.9,.03,1.,E*mix(.35,1.,ao),vec2(0),ve.a,.3*ao);return;}
  vec3 want=alb*clamp(vc.rgb/uMean,.25,4.);alb=mix(alb,want*lum(alb)/max(lum(want),1e-4)*mix(1.,clamp(lum(vc.rgb)/lum(uMean),.5,2.),.6),.65);
  float s=crisp(wp,N,6);if(s<0.)s=.85;s*=ve.a;vec3 S=sunCol.rgb*s;float nl=dot(n,sun.xyz),f=sat(nl*.8+.2),thr=sat(.35-nl*.5)*.55+pow(sat(-dot(V,sun.xyz)),4.)*1.1;
  vec3 amb=E*alb*mix(.12,1.15,ao)*mix(.75,1.1,n.z*.5+.5),H=normalize(V+sun.xyz);float nh=sat(dot(n,H)),a=.20,D=nh*nh*(a*a-1.)+1.;
  vec3 c=amb+alb*S*f+sqrt(alb)*alb*vec3(1.35,1.45,.55)*S*thr*mix(.4,1.,ao)+S*sat(nl)*min(a*a/(PI*D*D)*.03,.35);
- c+=skyAt(vec3(n.xy,abs(n.z)),6.)*.018*ao;o=vec4(c,lum(amb)/max(lum(c),1e-4));}
+ c+=skyAt(vec3(n.xy,abs(n.z)),6.)*.007*ao;o=vec4(c,lum(amb)/max(lum(c),1e-4));}
 )";
 // A pane that nobody can fly through: the sky in the glass, and behind it a dim room with curtains.
 inline const char* kPaneV = R"(
@@ -349,7 +349,7 @@ void packStep(const World& w) {  // once per picture, after realBuild
     if (k == K::kColour || k == K::kRelief) kind = GL_TEXTURE_2D_ARRAY;
     if (!*t) {
       const int size = k == K::kColour ? G.job->size : k == K::kRelief ? G.job->slopeSize : part.w;
-      *t = space(kind, size, kind == GL_TEXTURE_2D ? part.h : size, 13, as, part.packed, k != K::kLeaves && k != K::kSlopes);
+      *t = space(kind, size, kind == GL_TEXTURE_2D ? part.h : size, kind == GL_TEXTURE_2D ? 1 : 13, as, part.packed, k != K::kLeaves && k != K::kSlopes);
       if (!env) break;  // room for so much is work enough for one picture
     }
     const int strip = part.w >= 1024 ? 128 : part.h, to = std::min(part.h, row + strip);

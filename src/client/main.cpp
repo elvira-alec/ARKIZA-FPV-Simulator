@@ -2665,6 +2665,10 @@ struct App {
          level("Displacement", h.displacement, {"off", "normal", "fine", "finest"}, "Stones and joints with real depth."),
          level("Fine detail", h.fine, {"off", "grass", "crisp", "finest"},
                "Thin grass blades and rock far away, then sharp sun shadows and steady edges, then grain close up."),
+         level("HD pack", h.assets, {"off", "2K", "4K"},
+               fpv::packFolder(data).empty()
+                   ? "The HD pack is not installed. Only the finer walls, windows and roofs are shown."
+                   : "Real trees, sharper photographs and finer buildings on the realistic maps. 4K needs 4 GB of video memory."),
          sw("Texture splatting", h.splat, "Grass, earth, rock and paths blend into each other."),
          sw("Edge wear", h.wear, "Chipped and worn edges."),
          sw("Alpha masks", h.masks, "Cut-out leaves. Off also removes grass and fractal trees."),
@@ -3840,6 +3844,7 @@ int main(int argc, char** argv) {
   try {
     fpv::netInit();
     a.data = findData();
+    fpv::packFolder(a.data, fs::path(configPath()).parent_path().string());
     a.db.load(a.data);
     for (auto& [k, q] : a.db.quads) a.presets[k] = fpv::buildQuad(a.db, q);
     a.loadGoals();

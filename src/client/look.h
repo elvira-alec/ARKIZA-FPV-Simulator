@@ -20,13 +20,13 @@ struct LookValues {
         g("hd_textures", hd.textures), g("hd_splat", hd.splat), g("hd_masks", hd.masks), g("hd_sss", hd.sss),
         g("hd_edge_wear", hd.wear), g("hd_wind", hd.wind), g("hd_fxaa", hd.fxaa), g("hd_bloom", hd.bloom),
         g("hd_exposure", hd.exposure), g("hd_sharpen", hd.sharpen), g("hd_motion_blur", hd.blur), g("hd_lens", hd.lens),
-        g("hd_particles", hd.particles), g("hd_photo", hd.photo), g("hd_fine", hd.fine);
+        g("hd_particles", hd.particles), g("hd_photo", hd.photo), g("hd_fine", hd.fine), g("hd_assets", hd.assets);
   }
   void clamp() {
     auto c = [](int& v, int lo, int hi) { v = clampv(v, lo, hi); };
     c(scale, 25, 200), c(range, 30, 100);
     c(hd.shadows, 0, 4), c(hd.reflections, 0, 2), c(hd.ao, 0, 4), c(hd.gi, 0, 3), c(hd.rays, 0, 4), c(hd.displacement, 0, 3),
-        c(hd.trees, 0, 3), c(hd.grass, 0, 5), c(hd.water, 0, 2), c(hd.clouds, 0, 3), c(hd.particles, 0, 4), c(hd.fine, 0, 3), c(hd.bloom, 0, 200),
+        c(hd.trees, 0, 3), c(hd.grass, 0, 5), c(hd.water, 0, 2), c(hd.clouds, 0, 3), c(hd.particles, 0, 4), c(hd.fine, 0, 3), c(hd.assets, 0, 2), c(hd.bloom, 0, 200),
         c(hd.exposure, 50, 200), c(hd.sharpen, 0, 100), c(hd.blur, 0, 100), c(hd.lens, 0, 100);
     hd.shadowSize = hd.shadowSize < 1500 ? 1024 : hd.shadowSize < 3000 ? 2048 : 4096;
     hd.texSize = hd.texSize < 400 ? 256 : hd.texSize < 800 ? 512 : hd.texSize < 1500 ? 1024 : 2048;

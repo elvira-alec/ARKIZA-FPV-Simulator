@@ -112,7 +112,7 @@ class Sheet:
     def save(s, name, q=84):
         Image.fromarray(s.rgb).save(f'{out}/models/{name}.jpg', quality=q, optimize=True)
         Image.fromarray(s.m).save(f'{out}/models/{name}_m.jpg', quality=80, optimize=True, subsampling=0)
-def paint(q, frame, half, size, up=3):
+def paint(q, frame, half, size, up=3, thin=1.25):
     """Picture of a cloud of points {pos, normal, colour, solid} seen along the third axis of frame, half: half its size in both directions."""
     P, N, C = q
     a = P @ frame.T
@@ -127,7 +127,7 @@ def paint(q, frame, half, size, up=3):
     al = cv2.morphologyEx(al, cv2.MORPH_CLOSE, np.ones((3, 3)))
     hit = (big.sum(2) > 0).astype(np.float32)
     c, n, k = (cv2.resize(cv2.blur(v, (3, 3)), (w, h), interpolation=cv2.INTER_AREA) for v in (big, nb, hit))
-    a_ = np.clip(cv2.resize(al, (w, h), interpolation=cv2.INTER_AREA) * 1.25, 0, 1)
+    a_ = np.clip(cv2.resize(al, (w, h), interpolation=cv2.INTER_AREA) * thin, 0, 1)
     c, n = c / np.maximum(k, 1e-3)[..., None], n / np.maximum(k, 1e-3)[..., None]
     n = n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-3)
     return np.dstack([np.clip(c, 0, 255), a_ * 255]).astype(np.uint8), (np.clip(n * .5 + .5, 0, 1) * 255).astype(np.uint8)
@@ -337,6 +337,7 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
             a, b, c = (p[2][p[5][:, i]] for i in range(3))
             tri.append((np.full(len(a), q), np.arange(len(a)), warp((a + b + c) / 3), np.linalg.norm(np.cross(b - a, c - a), axis=1)))
     tq, ti, tc, ta = (np.concatenate([t[k] for t in tri]) for k in range(4))
+    thick = np.array([p[1] == pick[1] and not any(p is g for g in green) for p in parts])
     def points(which, n):
         """Position, normal and colour of so many points on these triangles."""
         w = ta[which]
@@ -385,7 +386,7 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
         fill = []
         for i in order[:14]:
             o, e, s_ = g[i]
-            t = np.flatnonzero((np.abs((tc - o) @ e.T) < s_ * 1.05).all(1))
+            t = np.flatnonzero((np.abs((tc - o) @ e.T) < s_ * 1.05).all(1) & ~thick[tq])  # the thick branches are there as shapes
             if len(t) < 50:
                 continue
             P_, N_, C_ = points(t, 600000)
@@ -420,7 +421,7 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
     for i in range(8):
         a = i * math.pi / 4
         f = np.array([[-math.sin(a), math.cos(a), 0], [0, 0, 1], [math.cos(a), math.sin(a), 0]])  # right, up, towards the eye
-        im = paint((XP - [0, 0, H * .5], XN * .4 + outward(XP) * .8, XC * .9), f, half, (256, 256), 2)
+        im = paint((XP - [0, 0, H * .5], XN * .4 + outward(XP) * .8, XC * .9), f, half, (256, 256), 3, 1.0)
         im[0][:3, :, 3] = im[0][:, :3, 3] = im[0][:, -3:, 3] = 0
         far_sheet.put(i * 256, row * 256, 256, 256, *im)
     done = [m.done() for m in lods]
@@ -471,7 +472,7 @@ def want(k):
 # As in core/scenery.cpp: radius and height of the usual one, trunk at the foot and at the fork, where the crown begins.
 if want('o'):
     tree('o', 0, 'island_tree_01', '', 2.6, 6.0, (.31, .22), .36, .36, 24000, 700)
-    tree('o', 1, 'tree_small_02', '', 2.6, 6.0, (.31, .21), .40, .38, 20000, 700)
+    tree('o', 1, 'island_tree_02', '', 2.6, 6.0, (.31, .22), .36, .36, 22000, 700)
 if want('b'):
     tree('b', 0, 'tree_small_02', '', 1.4, 7.4, (.13, .08), .52, .42, 14000, 520, bark=np.array([176, 172, 162]))
 if want('p'):

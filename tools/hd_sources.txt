@@ -1,0 +1,65 @@
+Sources of the optional HD pack (data_hd). Everything comes from Poly Haven (https://polyhaven.com) and is CC0: public domain, no
+credit needed, https://polyhaven.com/license. Page of each one: https://polyhaven.com/a/NAME
+Built by tools/photographs.py CACHE --hd data_hd and tools/hd_models.py CACHE data_hd.
+
+Surfaces, 4K: colour, normal, height, roughness
+  asphalt_02
+  box_profile_metal_sheet
+  brick_wall_006
+  brown_mud_dry
+  brushed_concrete
+  castle_brick_01
+  castle_wall_slates
+  clay_roof_tiles_02
+  clay_roof_tiles_03
+  cobblestone_floor_08
+  concrete_block_wall
+  concrete_debris
+  concrete_floor_02
+  concrete_wall_008
+  damaged_plaster
+  dirty_concrete
+  forrest_ground_01
+  gravel_floor_02
+  green_metal_rust
+  large_red_bricks
+  large_sandstone_blocks_01
+  leafy_grass
+  long_white_tiles
+  peeling_painted_wall
+  plastered_wall_04
+  plywood
+  red_bricks_04
+  rock_face_03
+  rocky_trail
+  roof_slates_03
+  rough_plasterbrick_05
+  rusty_metal_02
+  rusty_metal_04
+  stone_pavers
+  weathered_planks
+  white_plaster_02
+  yellow_plaster
+Skies, 8K
+  autumn_field_puresky
+  kloofendal_38d_partly_cloudy_puresky
+  kloofendal_48d_partly_cloudy_puresky
+  rustig_koppie_puresky
+  sunflowers_puresky
+Models, 2K
+  dandelion_01
+  dry_branches_medium_01
+  fern_02
+  fir_sapling_medium
+  grass_medium_01
+  grass_medium_02
+  island_tree_01
+  namaqualand_rocks_01
+  nettle_plant
+  rock_moss_set_01
+  searsia_burchellii
+  shrub_02
+  shrub_04
+  tree_small_02
+  tree_stump_01
+  weed_plant_02
