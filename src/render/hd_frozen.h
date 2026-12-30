@@ -43,7 +43,7 @@ vec3 skyAt(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,
 inline const char* kFrozenV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) in vec2 aA;layout(location=7) in vec4 aC;layout(location=8) in vec4 aM;
 uniform float TL[13];out vec3 uv;out vec3 at_;out vec3 tint;flat out float own;flat out float pane;out vec3 v;
-void main(){v=aP-eye.xyz;pane=aM.w;float l=floor(aM.x*255.+.5);uv=vec3(aUv/TL[int(l)],l);at_=vec3(aA,floor(aM.y*255.+.5));own=aM.z;tint=aC.rgb;tint*=tint*tint*8.;gl_Position=vp*vec4(v,1.);}
+void main(){v=aP-eyeM();pane=aM.w;float l=floor(aM.x*255.+.5);uv=vec3(aUv/TL[int(l)],l);at_=vec3(aA,floor(aM.y*255.+.5));own=aM.z;tint=aC.rgb;tint*=tint*tint*8.;gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
 )";
 inline const char* kFrozenF = R"(
 in vec3 uv;in vec3 at_;in vec3 tint;flat in float own;flat in float pane;in vec3 v;out vec4 o;uniform sampler2DArray rA;uniform vec3 rMean[13];uniform float fine_;
@@ -55,11 +55,11 @@ if(k>0.){vec3 g=textureGrad(rA,uv,dx,dy).rgb/max(textureLod(rA,uv,fine_).rgb,.00
  o=vec4(c*tint,.5);}
 )";
 inline const char* kFrozenGroundV = R"(
-layout(location=0) in vec3 aP;out vec3 wp;void main(){wp=aP;gl_Position=vp*vec4(aP-eye.xyz,1.);}
+layout(location=0) in vec3 aP;out vec3 wp;void main(){wp=aP;gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
 )";
 inline const char* kFrozenGroundF = R"(
 in vec3 wp;out vec4 o;uniform sampler2DArray rA;uniform sampler2D rCover;uniform vec4 place;uniform vec3 rMean[13];uniform float fine_,TL[13]; // half size, first page, texel, half size of all land
-void main(){vec2 p=wp.xy;float d=length(eye.xyz-wp);vec2 q=p/place.x;bool in_=max(abs(q.x),abs(q.y))<.998;vec2 dx=dFdx(p),dy=dFdy(p);vec3 c;
+void main(){vec2 p=wp.xy;float d=length(eyeM()-wp);vec2 q=p/place.x;bool in_=max(abs(q.x),abs(q.y))<.998;vec2 dx=dFdx(p),dy=dFdy(p);vec3 c;
  if(in_){vec2 s=step(0.,q),f=(q+1.-s)*(1.-2.*place.z)+place.z;float e=(1.-2.*place.z)/place.x;vec3 a=vec3(f,place.y+s.x+s.y*2.);c=thaw(textureGrad(uIce,a,dx*e,dy*e).r,textureGrad(uTone,a,dx*e,dy*e).rg);}
  else{float e=.5/place.w;vec3 a=vec3(p*e+.5,place.y+4.);c=thaw(textureGrad(uIce,a,dx*e,dy*e).r,textureGrad(uTone,a,dx*e,dy*e).rg);}
  float k=sat(1.5-d*.055);
@@ -104,7 +104,7 @@ void freezeMap() {
     std::string VC = C;
     for (size_t q; (q = VC.find("gl_FragCoord")) != std::string::npos;) VC.replace(q, 12, "vec4(0.)");
     auto still = [](std::string s) {  // seen from straight ahead, a few metres away
-      const std::string a = "vec3 V=eye.xyz-wp;float d=length(V);V/=d;";
+      const std::string a = "vec3 V=eyeM()-wp;float d=length(V);V/=d;";
       const size_t q = s.find(a);
       if (q == std::string::npos) throw std::runtime_error("frozen: shader changed");
       return s.replace(q, a.size(), "vec3 V=normalize(vn);float d=4.;");
@@ -114,7 +114,7 @@ void freezeMap() {
     I.half = link(kFull, C + kHalfF), I.squeeze = link(kFull, C + kSqueezeF), I.tint = link(kFull, C + kToneF);
     I.flat = link(VC + kFreezeV, C + "void main(){}"), I.paneFlat = link(VC + kFreezePaneV, C + "void main(){}");
     std::string pf = kPaneF;  // without what a pane mirrors
-    for (auto& [a, b] : std::vector<std::pair<std::string, std::string>>{{"V=normalize(eye.xyz-wp)", "V=normalize(vn)"}, {"float fr=.045+.955*pow(1.-clamp(dot(n,V),0.,1.),5.);", "float fr=0.;"}, {"(fr*1.15+.03)", "0."}, {"o1.x>.5&&", "false&&"}}) {
+    for (auto& [a, b] : std::vector<std::pair<std::string, std::string>>{{"V=normalize(eyeM()-wp)", "V=normalize(vn)"}, {"float fr=.045+.955*pow(1.-clamp(dot(n,V),0.,1.),5.);", "float fr=0.;"}, {"(fr*1.15+.03)", "0."}, {"o1.x>.5&&", "false&&"}}) {
       const size_t q = pf.find(a);
       if (q == std::string::npos) throw std::runtime_error("frozen: shader changed");
       pf.replace(q, a.size(), b);
@@ -547,6 +547,7 @@ void freezeMap() {
   told();
 }
 void frozenDraw() {
+  const AboveWater above;
   auto common = [&](Prog& p, double dens) {
     p.use();
     glActiveTexture(GL_TEXTURE0 + 0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.colour), glUniform1i(p.at("rA"), 0);
@@ -566,7 +567,7 @@ void frozenDraw() {
   }
   common(I.ground, I.groundDens);
   I.ground.tex("rCover", 15, R.cover.id), I.ground.f("place", (float)S.world->groundLight, float(I.pages - 5), 8.f / I.page, (float)S.world->terrain.half);
-  drawBufs(S.ground, S.full, true, false);
+  drawBufs(S.ground, S.full, true, mirrored());
   realFar(R.far_);
 }
 }  // namespace

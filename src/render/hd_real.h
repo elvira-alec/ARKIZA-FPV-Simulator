@@ -6,7 +6,7 @@ namespace fpv::glsl {
 inline const char* kRealV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) in vec2 aL;layout(location=3) in vec4 aE;layout(location=4) in vec3 aN;layout(location=6) in vec3 aT;layout(location=7) in vec4 aC;layout(location=8) in vec4 aM;
 out vec3 wp;out vec2 uv;out vec2 lm;out vec4 ed;flat out vec3 vn;flat out vec3 vt;flat out vec3 vc;flat out float vl;invariant gl_Position;
-void main(){wp=aP;uv=aUv;lm=aL;ed=aE;vn=aN;vt=aT;vc=aC.rgb;vl=floor(aM.x*255.+.5);gl_Position=vp*vec4(aP-eye.xyz,1.);}
+void main(){wp=aP;uv=aUv;lm=aL;ed=aE;vn=aN;vt=aT;vc=aC.rgb;vl=floor(aM.x*255.+.5);gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
 )";
 // Sharp sun shadows for the upper levels.
 inline const char* kRealSun = R"(
@@ -68,7 +68,7 @@ vec4 shine(vec3 wp,vec3 N,vec3 g,vec3 V,vec3 T,vec3 B,vec3 alb,vec3 n,float roug
 inline const char* kRealF = R"(
 in vec3 wp;in vec2 uv;in vec2 lm;in vec4 ed;flat in vec3 vn;flat in vec3 vt;flat in vec3 vc;flat in float vl;out vec4 o;uniform vec3 rMean[13];uniform float rAshlar;
 void main(){
- vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vt),B=cross(N,T);int li=int(vl);float L=vl;
+ vec3 V=eyeM()-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vt),B=cross(N,T);int li=int(vl);float L=vl;
  bool wall=abs(N.z)<.5;vec2 q=wall?vec2(wp.x+wp.y,wp.z):wp.xy;
  vec4 big=texture(uNoise,q*.043),mid=texture(uNoise,q*.19+.37),fine=texture(uNoise,q*.9),wide=texture(uNoise,q*.0131+.61);
  vec2 dx=dFdx(uv),dy=dFdy(uv),u=uv/TL[li];vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));
@@ -134,21 +134,21 @@ void main(){
 )";
 inline const char* kThingV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec4 aN;layout(location=2) in vec2 aUv;layout(location=3) in vec4 aE;out vec3 wp;out vec3 vn;out vec2 uv;out vec4 le;out float leaf;invariant gl_Position;
-void main(){wp=aP;vn=aN.xyz;uv=aUv;le=aE;leaf=aN.w;gl_Position=vp*vec4(aP-eye.xyz,1.);}
+void main(){wp=aP;vn=aN.xyz;uv=aUv;le=aE;leaf=aN.w;gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
 )";
 inline const char* kThingF = R"(
 in vec3 wp;in vec3 vn;in vec2 uv;in vec4 le;in float leaf;out vec4 o;uniform sampler2D uThing;
-void main(){vec4 A=texture(uThing,uv);if(A.a<.42)discard;vec3 V=normalize(eye.xyz-wp),N=normalize(vn),T=normalize(cross(N,vec3(.31,.2,.93))),B=cross(N,T);
+void main(){vec4 A=texture(uThing,uv);if(A.a<.42)discard;vec3 V=normalize(eyeM()-wp),N=normalize(vn),T=normalize(cross(N,vec3(.31,.2,.93))),B=cross(N,T);
  vec3 E=lit3(le.rgb);float ro=.72;if(o4.w>.5){float card=step(.995,N.z);ro=mix(ro,1.,card);E=mix(E,vec3(lum(E))*vec3(1.,1.02,.93),.6*max(card,leaf));A.rgb*=mix(vec3(1.),vec3(.66,.64,.62),leaf);} // leaves are no mirrors, and green in the shade as well
  o=shine(wp,N,vec3(0,0,1),V,T,B,A.rgb,N,mix(ro,1.,leaf),mix(.035,0.,leaf),1.,E,vec2(0),le.a,sat(lum(E)*1.9-.1)*(1.-leaf));}
 )";
 inline const char* kRealGroundV = R"(
-layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;out vec3 wp;out vec3 vn;void main(){wp=aP;vn=aN;gl_Position=vp*vec4(aP-eye.xyz,1.);}
+layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;out vec3 wp;out vec3 vn;void main(){wp=aP;vn=aN;gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
 )";
 inline const char* kRealGroundF = R"(
 in vec3 wp;in vec3 vn;out vec4 o;uniform sampler2D rCover;uniform vec3 rMean[13];uniform vec3 rEdge;uniform float rLush;uniform float rGl;
 void main(){
- vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vec3(1,0,0)-N*N.x),B=cross(N,T);vec2 p=wp.xy;
+ vec3 V=eyeM()-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vec3(1,0,0)-N*N.x),B=cross(N,T);vec2 p=wp.xy;
  vec4 k=textureLod(rCover,clamp(p/terr.x*.5+.5,.002,.998),0.);float far_=smoothstep(terr.x*.9,terr.x,max(abs(p.x),abs(p.y)));float bare=k.x+k.y+k.z,snow=smoothstep(.04,.96,1.-bare);k.xyz=bare>.02?k.xyz/bare:vec3(0,0,1);k=mix(k,vec4(0,0,1,0),far_*step(0.,rLush));
  vec4 big=texture(uNoise,p*.021),mid=texture(uNoise,p*.13+.2);
  const float ly[3]=float[3](11.,10.,12.);float w[3];float mx=0.;float hs[3];vec3 As[3];vec2 gs[3];vec3 alb=vec3(0);vec2 g=vec2(0);float ht=0.,rough=0.,sum=0.;
@@ -203,7 +203,7 @@ inline const char* kRealGrassF = R"(
 in vec3 wp;in vec3 vn;in vec3 uv;flat in vec3 vc;flat in vec4 ve;out vec4 o;uniform float rLush;
 void main(){vec4 A=texture(uA,vec3(uv.xy,20.));vec2 fx=fwidth(uv.xy)*float(textureSize(uA,0).x);A.a*=1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*.22;
  if(A.a<(o4.w>1.5?.16+.62*jig()/6.2832:.40))discard;
- vec3 V=eye.xyz-wp;float d=length(V);V/=d;float up=uv.y,b=sat((ve.a-.07)/.88);
+ vec3 V=eyeM()-wp;float d=length(V);V/=d;float up=uv.y,b=sat((ve.a-.07)/.88);
  if(o1.x>.5){float s=o4.w>1.5?crisp(wp,vec3(0,0,1),4):cascade(0,wp,vec3(0,0,1),jig(),3);if(s>=0.)b=s*smoothstep(0.,.14,b);}
 #ifdef TRACED
  b*=cloudShade(wp);
@@ -221,11 +221,11 @@ void main(){vec4 A=texture(uA,vec3(uv.xy,20.));vec2 fx=fwidth(uv.xy)*float(textu
 )";
 // Fields, woods and mountains around the map.
 inline const char* kRealFarV = R"(
-layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;layout(location=4) in vec4 aC;out vec3 wp;out vec3 vn;out vec4 vc;void main(){wp=aP;vn=aN;vc=aC;gl_Position=vp*vec4(aP-eye.xyz,1.);}
+layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;layout(location=4) in vec4 aC;out vec3 wp;out vec3 vn;out vec4 vc;void main(){wp=aP;vn=aN;vc=aC;gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
 )";
 inline const char* kRealFarF = R"(
 in vec3 wp;in vec3 vn;in vec4 vc;out vec4 o;uniform vec3 rMean[13];uniform vec3 rEdge;uniform float rLush;
-void main(){vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn);vec2 p=wp.xy;
+void main(){vec3 V=eyeM()-wp;float d=length(V);V/=d;vec3 N=normalize(vn);vec2 p=wp.xy;
  vec4 big=texture(uNoise,p*.021),mid=texture(uNoise,p*.13+.2),far4=texture(uNoise,p*.0043+.3);
  vec3 own=texture(rA,vec3(p/TL[12],12.)).rgb*mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid.g);
  vec3 wild=vc.rgb*vc.rgb*mix(.62,1.38,mix(big.g*.55+mid.b*.45,far4.r*.5+big.b*.5,smoothstep(150.,700.,d)));
@@ -242,7 +242,7 @@ void main(){vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn);vec2 p
 )";
 inline const char* kRealSkyF = R"(
 in vec2 t;out vec4 o;
-void main(){vec4 q=ivp*vec4(t*2.-1.,1.,1.);vec3 d=normalize(q.xyz/q.w);vec3 c=skyAt(d,0.);c=mix(fogCol.rgb,c,smoothstep(-.05,-.004,d.z));
+void main(){vec4 q=ivp*vec4(t*2.-1.,1.,1.);vec3 d=normalize(q.xyz/q.w);if(o3.z>.5)d.z=-d.z;vec3 c=skyAt(d,0.);c=mix(fogCol.rgb,c,smoothstep(-.05,-.004,d.z));
  c+=sunCol.rgb*smoothstep(.99990,.99996,dot(d,sun.xyz))*30.;o=vec4(c,0.);}
 )";
 // The camera opens up in the dark like every FPV camera: one pixel that follows the brightness of the picture.
@@ -254,11 +254,11 @@ void main(){float s=0.,w=0.;for(int i=0;i<64;i++){vec2 u=fract(vec2(float(i)+.5,
 // A pane that nobody can fly through: the sky in the glass, and behind it a dim room with curtains.
 inline const char* kPaneV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec3 aN;layout(location=2) in vec3 aT;layout(location=3) in vec4 aUv;layout(location=4) in float aS;layout(location=5) in vec4 aE;
-out vec3 wp;flat out vec3 vn;flat out vec3 vt;out vec4 uv;flat out float vs;flat out float ve;void main(){wp=aP;vn=aN;vt=aT;uv=aUv;vs=aS;ve=aE.x;gl_Position=vp*vec4(aP-eye.xyz,1.);}
+out vec3 wp;flat out vec3 vn;flat out vec3 vt;out vec4 uv;flat out float vs;flat out float ve;void main(){wp=aP;vn=aN;vt=aT;uv=aUv;vs=aS;ve=aE.x;gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
 )";
 inline const char* kPaneF = R"(
 in vec3 wp;flat in vec3 vn;flat in vec3 vt;in vec4 uv;flat in float vs;flat in float ve;out vec4 o;uniform vec3 rEdge;
-void main(){vec3 V=normalize(eye.xyz-wp),N=normalize(vn),T=normalize(vt),B=vec3(0,0,1);vec2 q=uv.xy,S=uv.zw;
+void main(){vec3 V=normalize(eyeM()-wp),N=normalize(vn),T=normalize(vt),B=vec3(0,0,1);vec2 q=uv.xy,S=uv.zw;
  vec3 d=-vec3(dot(V,T),dot(V,B),dot(V,N));d.z=min(d.z,-.02);float h=fract(vs*7.31),k=fract(vs*23.7);
  vec3 lo=vec3(-.6-1.2*h,-.8,-3.2),hi=vec3(S.x+.6+1.2*k,S.y+.45,0.),p=vec3(q,0.),t3=(mix(lo,hi,step(0.,d))-p)/(abs(d)+1e-4)*sign(abs(d));t3=abs(t3);float t=min(t3.x,min(t3.y,t3.z));vec3 r=p+d*t;
  vec3 wall=mix(vec3(.42,.36,.28),vec3(.30,.34,.36),step(.5,h)),c=t==t3.y?(d.y<0.?vec3(.17,.11,.07):vec3(.5)):wall;if(t==t3.z&&k>.35){vec2 w=abs(r.xy-vec2(S.x*(.25+.5*h),S.y*.55));if(max(w.x*1.4,w.y)<.36)c=max(w.x*1.4,w.y)<.31?vec3(.10,.13,.12):vec3(.22,.13,.07);}
@@ -557,15 +557,26 @@ void realEye(double dt) {
   glDisable(GL_BLEND), glBlendColor(0, 0, 0, 0);
   R.fresh = false;
 }
+bool mirrored() { return S.fr.o3[2] > .5f; }  // the picture in the water is being painted
+bool insideM(const Mat4& cull, V3 lo, V3 hi, bool persp) {
+  if (mirrored()) std::swap(lo.z, hi.z), lo.z = 2 * S.fr.sun[3] - lo.z, hi.z = 2 * S.fr.sun[3] - hi.z;
+  return inside(cull, lo, hi, persp);
+}
+struct AboveWater {  // while the picture in the water is painted, nothing below the water belongs into it
+  AboveWater() { if (mirrored()) glEnable(GL_CLIP_DISTANCE0); }
+  ~AboveWater() { glDisable(GL_CLIP_DISTANCE0); }
+};
 // Walls near by with everything that has broken off, farther away as plain surfaces. reach 0: the plain ones only.
-double reliefReach() { if (S.o.frozen) return 42;
+double reliefReach() {
+  if (mirrored()) return S.o.frozen ? 0 : 45;
+  if (S.o.frozen) return 42;
   return S.o.fine >= 3 ? 160 : S.o.fine ? 110 : S.o.texSize > 512 ? 75 : 45; }
 void realWalls(const Mat4& cull, bool persp, double reach) {
   glBindVertexArray(R.vao);
   static std::vector<std::pair<double, const ReliefCell*>> seen;  // the nearest first: what they hide is never painted
   seen.clear();
   for (auto& c : R.cells)
-    if (inside(cull, c.lo, c.hi, persp)) seen.push_back({away(c.lo, c.hi), &c});
+    if (insideM(cull, c.lo, c.hi, persp)) seen.push_back({away(c.lo, c.hi), &c});
   std::sort(seen.begin(), seen.end());
   for (auto& [d, c] : seen) {
     const bool near_ = d < reach * reach;
@@ -582,6 +593,7 @@ void realPaneDraw() {
 }
 void realFar(Prog& p);
 void realDraw() {
+  const AboveWater above;
   auto common = [&](Prog& p, GLuint l, GLuint way) {
     p.use();
     glActiveTexture(GL_TEXTURE0 + 0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.colour), glUniform1i(p.at("rA"), 0);
@@ -605,7 +617,7 @@ void realDraw() {
   }
   common(ground, R.gLight.id, R.gWay.id);
   ground.tex("rCover", 15, R.cover.id), ground.f("rGl", (float)S.world->groundLight), ground.f("rLush", S.world->snowZ < 1e8 ? -(float)S.world->lush : (float)S.world->lush), glUniform3fv(ground.at("rEdge"), 1, R.edge);
-  drawBufs(S.ground, S.full, true, false);
+  drawBufs(S.ground, S.full, true, mirrored());
   realFar(S.traced ? R.traced[3] : R.far_);
 }
 void realFar(Prog& p) {
@@ -617,7 +629,7 @@ void realFar(Prog& p) {
   p.f("rWear", R.wear), p.f("rDado", R.dado), p.f("rAshlar", S.world->hewn ? 1.f : 0.f);
   glUniform3fv(p.at("rEdge"), 1, R.edge);
   p.f("rLush", (float)S.world->lush);
-  drawBufs(R.land, S.full, true, false);
+  drawBufs(R.land, S.full, true, mirrored());
 }
 void realSky() {
   R.sky.use(), R.sky.tex("rSky", 14, R.pano.id), R.sky.f("rTurn", R.turn);

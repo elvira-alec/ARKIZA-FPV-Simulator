@@ -556,7 +556,6 @@ void keep(const Tex& fresh, Tex* hist, float scale, float share, bool mirrors) {
 // After the surfaces: shadows and nearby light, then everything laid together in S.col.
 void traceLight() {
   T.frame++, T.since++, T.turn ^= 1;
-  const bool real = realMap(*S.world);
   glDisable(GL_DEPTH_TEST), glDepthMask(false), glDisable(GL_CULL_FACE), glDisable(GL_BLEND);
   if (S.o.rayShadows) {
     target(S.fAny, T.sunT.id, S.w, S.h);

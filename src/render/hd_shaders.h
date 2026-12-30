@@ -74,6 +74,8 @@ vec4 light(vec3 wp,vec3 N,vec3 G,vec3 V,vec3 alb,float rough,float f0,float thin
  amb=E*alb*cav+skyBase(R)*gl*(1.-.8*o4.x*step(.9,thin))*keep;tell(N,dot(G,V)<0.?-G:G,c,rough,gl*(1.-keep),thin>.8?0.:lum(E));return vec4(amb,1.);
 #endif
  vec3 t=c+amb;return vec4(t,lum(amb)/max(lum(t),1e-4));}
+vec3 eyeM(){return o3.z>.5?vec3(eye.xy,2.*sun.w-eye.z):eye.xyz;} // the picture in the water is seen from below it
+vec3 turned(vec3 p){if(o3.z>.5)p.z=2.*sun.w-p.z;return p;}
 )";
 // ---- material painter: tileable height, tint, roughness and mask for every layer ----
 inline const char* kMaterials = R"(#version 330 core
@@ -186,7 +188,7 @@ layout(location=0) in vec3 aP;layout(location=1) in vec3 aUv;layout(location=2) 
 out vec3 wp;out vec3 vn;out vec3 vt;out vec3 uv;out vec4 vc;out vec4 vm;uniform float depthPass;uniform mat4 lm;invariant gl_Position;
 void main(){wp=aP;vn=aN;vt=aT;uv=aUv;vc=aC;vm=vec4(floor(aM.x*255.+.5),aM.yzw);
  if(depthPass>.5){gl_Position=lm*vec4(aP,1.);return;}
- vec3 p=aP;if(o3.z>.5)p.z=2.*sun.w-p.z;gl_Position=vp*vec4(p-eye.xyz,1.);}
+ gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);} // word for word as in hd_real.h, or the two passes disagree
 )";
 inline const char* kPlantV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec3 aUv;layout(location=2) in vec3 aN;layout(location=3) in vec3 aT;layout(location=4) in vec4 aC;layout(location=5) in vec4 aM;
