@@ -361,6 +361,12 @@ float touch(vec3 p,float d){ // short march towards the sun through the depth bu
  for(float i=0.;i<14.;i++){vec4 q=vp*vec4(p+sun.xyz*(b*2.+L*(i+j)/14.),1.);vec2 u=q.xy/q.w*.5+.5;if(q.w<=0.||any(lessThan(u,vec2(0)))||any(greaterThan(u,vec2(1))))break;
   float e=q.w-lin(texture(uDep,u).r);if(e>b&&e<L*.9)return mix(1.,.35,1.-i/14.*.7);}
  return 1.;}
+vec3 grade(vec3 x){ // richer than life, like good drone footage: depth, warm sun against cool shade, colours that are lively and never neon
+ float l=lum(x);x=mix(x,x*x*(3.-2.*x),.42);x*=mix(vec3(.93,.99,1.09),vec3(1.045,1.008,.945),smoothstep(.12,.62,l));
+ float hi=max(x.r,max(x.g,x.b)),s=(hi-min(x.r,min(x.g,x.b)))/max(hi,.02);l=lum(x);
+ x=mix(vec3(l),x,1.+.50*(1.-s)*(1.-s*.6)*smoothstep(.02,.12,s)); // pale colours gain most
+ float leaf=sat((x.g-x.b)*3.)*sat(1.3-abs(x.r-x.g)*5.);x.r-=.055*leaf*x.r/max(hi,.05);x.b+=.012*leaf; // meadows from olive to green
+ float top=max(x.r,max(x.g,x.b));if(top>.86)x*=(.86+.14*(1.-exp(-(top-.86)/.14)))/top;return clamp(x,0.,1.);}
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){vec4 c=texture(uCol,t);float z=texture(uDep,t).r;vec4 q=ivp*vec4(vec3(t,z)*2.-1.,1.);vec3 p=q.xyz/q.w;float d=length(p);
  float ao=mix(1.,texture(uAo,t).r,k.x);c.rgb*=mix(1.,ao,mix(.25,1.,c.a));
@@ -372,7 +378,7 @@ void main(){vec4 c=texture(uCol,t);float z=texture(uDep,t).r;vec4 q=ivp*vec4(vec
   vec3 x=mat3(.842479,.0423282,.0423757,.0784336,.8784686,.0784336,.0792237,.0791661,.879143)*max(c.rgb*k.w*o4.y*(o4.z>.5?texelFetch(uEye,ivec2(0),0).r:1.),1e-6);
   x=clamp((log2(x)+12.47393)/16.5,0.,1.);vec3 a=x*x,b=a*a;x=15.5*b*a-40.14*b*x+31.96*b-6.868*a*x+.4298*a+.1191*x-.00232;
   x=pow(max(x,0.),vec3(o4.z*o4.w>.5?1.62:1.46));x=mix(vec3(lum(x)),x,1.26);
-  x=mat3(1.196879,-.0528969,-.0529716,-.0980209,1.1519031,-.0980435,-.0990297,-.0989612,1.1510737)*x;o=vec4(clamp(x,0.,1.),1.);return;}
+  x=mat3(1.196879,-.0528969,-.0529716,-.0980209,1.1519031,-.0980435,-.0990297,-.0989612,1.1510737)*x;x=clamp(x,0.,1.);if(o4.z*o4.w>.5)x=grade(x);o=vec4(x,1.);return;}
  vec3 x=aces(c.rgb*k.w);float l=lum(x),s=max(x.r,max(x.g,x.b))-min(x.r,min(x.g,x.b));
  x=mix(vec3(l),x,1.20-.16*s);x*=mix(vec3(.955,.995,1.075),vec3(1.025,1.,.965),smoothstep(0.,.65,l));x=mix(x,x*x*(3.-2.*x),.10); // cool shadows, warm light, some more punch
  o=vec4(pow(x,vec3(1./2.2)),1.);}

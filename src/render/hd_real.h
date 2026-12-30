@@ -77,7 +77,7 @@ void main(){
  if((li==9||li==0)&&N.z>.6){float mo=smoothstep(.62,.95,N.z)*smoothstep(.56,.76,big.b*.6+mid.r*.45)*texture(rW,lm).b*rWear;alb=mix(alb,vec3(.060,.078,.022)*(.6+ht),mo*.7);}
  alb*=mix(1.,.55,wet);rough=mix(rough,.07,smoothstep(.4,1.,wet));g*=1.-smoothstep(.5,1.,wet);f0=mix(f0,.03,wet);
  g=clamp(g,vec2(-.95),vec2(.95));vec3 gn=normalize(vec3(g,1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
- if(o4.w>.5&&li!=5&&li!=6&&li<9)alb*=mix(vec3(1.),textureLod(rA,vec3(u.yx*.31+.4,L),4.5).rgb/rMean[li],.45*sat(d/16.-.25)); // hides the repeat
+ if(o4.w>1.5&&li!=5&&li!=6&&li<9)alb*=mix(vec3(1.),textureLod(rA,vec3(u.yx*.31+.4,L),4.5).rgb/rMean[li],.45*sat(d/16.-.25)); // hides the repeat
  if(o4.w>2.5&&d<5.){float cl=sat(1.6-d*.4)*(1.-wet);vec2 uf=u*5.3+.17;alb*=mix(vec3(1.),clamp(texture(rA,vec3(uf,L)).rgb/rMean[li],.4,1.9),.38*cl);g+=(texture(rN,vec3(uf,L)).xy*2.-1.)*.55*cl;} // grain where the photograph runs out of pixels
  g=clamp(g,vec2(-.95),vec2(.95));gn=normalize(vec3(g,1.));n=normalize(T*gn.x+B*gn.y+N*gn.z);
  vec3 E=lit3(texture(rL,lm).rgb);vec3 W=texture(rW,lm).rgb;float cav=mix(1.,.62+.38*smoothstep(.0,.55,ht),1.-wet);
