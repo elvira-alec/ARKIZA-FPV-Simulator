@@ -117,9 +117,19 @@ void lowShader() {
   rlSetUniform(rlGetLocationUniform(gR.shader, "uLight"), &one, RL_SHADER_UNIFORM_INT, 1);
   rlDisableShader();
 }
+void lowFree() {
+  for (unsigned* t : {&gR.thingTex, &gR.detail, &gR.light, &gR.ground, &gR.sky})
+    if (*t) rlUnloadTexture(*t), *t = 0;
+  for (unsigned& t : gR.tex)
+    if (t) rlUnloadTexture(t), t = 0;
+  for (auto* b : {&gR.walls, &gR.floor, &gR.dome, &gR.things}) {
+    if (b->vbo) rlUnloadVertexBuffer(b->vbo), rlUnloadVertexArray(b->vao);
+    *b = {};
+  }
+}
 void lowBuild(const World& w) {
   gR.uid = w.uid, gR.ok = false;
-  if (w.light.empty()) return;
+  if (w.light.empty()) return gOpt.game ? lowFree() : void();
   const std::string dir = w.light + "/";
   Picture lp = loadPicture(dir + "light.jpg"), wp = loadPicture(dir + "way.jpg"), gl = loadPicture(dir + "ground.jpg"),
           gw = loadPicture(dir + "groundway.jpg"), sky = loadPicture(dir + "sky.jpg", 2);
@@ -203,10 +213,10 @@ void lowBuild(const World& w) {
     for (int q = 0; q < 3; q++) mean[i][q] = std::max(s[q], .004);
     return p;
   };
-  for (unsigned t : gR.tex)
-    if (t) rlUnloadTexture(t);
-  for (unsigned t : {gR.light, gR.ground, gR.sky, gR.detail})
-    if (t) rlUnloadTexture(t);
+  for (unsigned& t : gR.tex)
+    if (t) rlUnloadTexture(t), t = 0;
+  for (unsigned* t : {&gR.light, &gR.ground, &gR.sky, &gR.detail})
+    if (*t) rlUnloadTexture(*t), *t = 0;
   for (int i = 0; i < kReals; i++) {
     const Picture p = load(kRealNames[i], i, 512);
     if (!p) return;

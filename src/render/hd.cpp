@@ -1024,7 +1024,8 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   if (realMap(world)) {
     glGetError();
     realBuild(world), realFrame(fr);
-  }
+  } else if (renderOptions().game)
+    realFree();
   if (S.giQ != S.o.gi) bake(world);
   giUpload();
   if (S.giMix > 0) S.giMix = std::min(1.0, S.giMix + dt * .7);
@@ -1259,7 +1260,7 @@ void drawAmbient(const World& w, const Camera& c, V3 quad, double radius, double
     out.push_back({p,
                    .011 + .012 * hash01(i, 6, 4),
                    {255, 250, 226},
-                   (w.light.empty() ? 1. : .16) * (.30 + .6 * sun) * clampv((l - .5) / 1.5, 0.0, 1.0) * clampv((B / 2 - l) / 3, 0.0, 1.0)});
+                   (realMap(*S.world) ? .16 : 1.) * (.30 + .6 * sun) * clampv((l - .5) / 1.5, 0.0, 1.0) * clampv((B / 2 - l) / 3, 0.0, 1.0)});
   }
   // Leaves let go of the trees around.
   owedLeaf += dt * 5 * lvl;

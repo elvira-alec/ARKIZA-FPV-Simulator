@@ -42,6 +42,7 @@ struct Look : LookValues {
   int gfx = kMedium;
   bool gfxAuto = true;   // go down by itself while the pilot has not chosen
   bool classic = false;  // the pilot's own choice started from the low level, without the enhanced renderer
+  bool game = false;     // photographic maps with painted surfaces; belongs to no level and stays when the level changes
   int relief = 100;      // percent of the resolution that a slow computer keeps on the low level
   LookValues mine;       // the pilot's own choice, kept while a level is chosen
   bool enhanced() const { return gfx != kLow && !(gfx == kOwnLook && classic); }
@@ -68,7 +69,7 @@ struct Look : LookValues {
   }
   template <class F>
   void prefs(F f) {
-    f("graphics", gfx), f("graphics_auto", gfxAuto), f("graphics_classic", classic), f("graphics_relief", relief);
+    f("graphics", gfx), f("graphics_auto", gfxAuto), f("graphics_classic", classic), f("graphics_relief", relief), f("graphics_game_look", game);
     each("", f), mine.each("own_", f);
   }
   // After reading a file. Up to 1.0.7 resolution, view distance and smoothing did not belong to the levels.

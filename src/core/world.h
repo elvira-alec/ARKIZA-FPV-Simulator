@@ -88,6 +88,7 @@ struct ThingAt {
   Quat q;
   double scale;
   V3 size;  // unscaled, before it was turned
+  uint32_t s0 = 0;  // its first solid
 };
 struct Decal {
   uint8_t kind;
@@ -120,6 +121,11 @@ struct World {
   bool photoTrees = false;  // its trees are photographs too, and woods stand around it
   bool dado = true;   // its office walls are painted green up to the elbow
   float tile[13] = {3, 3, 3, 3, 2, 1.5f, 2, 1.5f, 1.6f, 3, 1.5f, 4, 2.6f};  // metres per repeat of each of its pictures
+  struct Own {
+    Color3 c;
+    uint8_t mat;
+  };
+  std::vector<Own> own;  // what the faces were painted with before they got photographs, see photograph.cpp
   uint32_t uid = 0;  // changes with every load, so renderers know when to rebuild
   Terrain terrain;
   std::vector<V3> verts;

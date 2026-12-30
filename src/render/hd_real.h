@@ -322,6 +322,16 @@ void realBuild(const World& w) {
   std::copy(w.tile, w.tile + 13, R.tile), R.wear = (float)w.wear, R.dado = w.dado;
   R.turn = float(w.theme.skySun / 360 + std::atan2(sun.y, sun.x) / (2 * kPi));
 }
+void realFree() {  // the game look needs none of it, and it is most of the video memory
+  if (!R.colour) return;
+  glDeleteTextures(1, &R.colour), glDeleteTextures(1, &R.relief);
+  for (Tex* t : {&R.light, &R.way, &R.gLight, &R.gWay, &R.cover, &R.pano, &R.things}) drop(*t);
+  for (auto& b : R.land) b.free();
+  R.land.clear();
+  for (GLuint* v : {&R.vao, &R.tvao}) glDeleteVertexArrays(1, v), *v = 0;
+  for (GLuint* b : {&R.vbo, &R.tvbo}) glDeleteBuffers(1, b), *b = 0;
+  R.colour = R.relief = 0, R.size = 0, R.uid = 0, R.n = R.tn = R.solid = 0;
+}
 void realFrame(FrameData& fr) {
   for (int i = 0; i < 3; i++) fr.skyTop[i] = R.skyTop[i], fr.skyLow[i] = R.skyLow[i], fr.fogCol[i] = R.fog[i];
   fr.sunCol[0] = 3.23f, fr.sunCol[1] = 2.87f, fr.sunCol[2] = 2.05f;

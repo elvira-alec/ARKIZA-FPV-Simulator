@@ -46,8 +46,10 @@ struct Bit {  // debris, fire, smoke, spray
 struct RenderOptions {
   double range = 1;  // view distance multiplier
   bool shadows = true, detail = true, textures = true;
+  bool game = false;  // photographic maps with painted surfaces, on every level
 };
 void setRenderOptions(const RenderOptions&);
+const RenderOptions& renderOptions();
 void drawBits(const std::vector<Bit>&);
 Camera fpvCamera(const V3& pos, Quat q, const QuadParams&, double tiltDeg = -1, double fovY = 95);  // tilt < 0: the quad's own
 struct WorldStats {

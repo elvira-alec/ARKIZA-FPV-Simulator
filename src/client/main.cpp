@@ -504,6 +504,7 @@ struct App {
     o.shadows = st.shadows;
     o.detail = st.detail;
     o.textures = st.textures;
+    o.game = st.game;
     fpv::setRenderOptions(o);
     if (st.enhanced())
       if (const char* why = fpv::hdStart()) {
@@ -2529,6 +2530,9 @@ struct App {
     std::vector<Opt> o{
         {"Quality", kGfx[st.gfx], [&](int r) { st.next(r); },
          "Sets everything below as well. Extreme looks like a photograph and needs a little more than Ultra."},
+        {"Look", st.game ? "game" : "realistic", [&](int) { st.game = !st.game; },
+         "Realistic: photographs and natural light. Game: simple painted surfaces and clear colours. Works with every quality. "
+         "The five original maps always have the game look."},
         {"Display", st.fullscreen ? "borderless, whole screen" : "window", [&](int) { st.fullscreen = !st.fullscreen; },
          "F11 or Alt+Enter also switches."},
         {"Render resolution", pct(st.scale),
@@ -3647,7 +3651,7 @@ int main(int argc, char** argv) {
   App a;
   int ww = 1280, wh = 720, frames = 0;
   bool local = false, online = false, uncapped = false;
-  int gfx = -1;
+  int gfx = -1, look = -1;
   std::string scrName;
   Settings over;
   for (int i = 1; i < argc; i++) {
@@ -3693,7 +3697,11 @@ int main(int argc, char** argv) {
       a.trustNew = true;
     else if (k == "--graphics")
       gfx = std::stoi(v());
-    else if (k == "--uncapped")
+    else if (k == "--look") {
+      const std::string s = v();
+      if (s != "game" && s != "real") return fprintf(stderr, "--look is game or real\n"), 2;
+      look = s == "game";
+    } else if (k == "--uncapped")
       uncapped = true;
     else if (k == "--version")
       return puts(fpv::kVersion), 0;
@@ -3702,13 +3710,14 @@ int main(int argc, char** argv) {
     else {
       printf(
           "usage: fpv_client [--local | --connect HOST[:PORT]] [--token-file FILE] [--mode auto|client|host] [--quad ID] [--map "
-          "ID] [--size WxH] [--uncapped]\n");
+          "ID] [--size WxH] [--graphics 0-5] [--look game|real] [--uncapped]\n");
       return k == "--help" ? 0 : 2;
     }
   }
   SetTraceLogLevel(LOG_WARNING);
   a.st.load(configPath());
   if (gfx >= 0) a.st.level(std::min(gfx, 5)), a.st.gfxAuto = false;
+  if (look >= 0) a.st.game = look;
   if (uncapped) a.st.vsync = false, a.st.fpsLimit = 0;
   SetConfigFlags(FLAG_WINDOW_RESIZABLE | (a.st.msaa && a.st.relief == 100 ? FLAG_MSAA_4X_HINT : 0) |
                  (a.st.vsync ? FLAG_VSYNC_HINT : 0));

@@ -483,6 +483,7 @@ World World::load(const std::string& path) {
         w.addSolid(f, std::vector<Color3>(6, Color3{88, 80, 70}));
       };
       const V3 z = t.size;
+      t.s0 = (uint32_t)w.solids.size();
       if (t.kind == tCar)
         box({0, 0, .47}, {1.70, 4.30, .86}), box({0, .1, 1.12}, {1.35, 2.3, .52});
       else if (t.kind == tChair)
@@ -590,6 +591,7 @@ World World::load(const std::string& path) {
       };
       pick("masonry", k.masonry), pick("tiles", k.tiles), pick("path", k.path);
       k.corrugated = q.value("corrugated", true), k.colour = q.value("colour", k.colour), k.bright = q.value("bright", k.bright);
+      for (auto& f : w.faces) w.own.push_back({f.c, f.mat});
       photograph(w, k);
     }
   } catch (json::exception& e) { throw std::runtime_error(path + ": " + e.what()); }
