@@ -329,6 +329,16 @@ int main(int argc, char** argv) {
       CHECK(realLayout(w).key == key, "the baked light of %s fits its walls, otherwise run tools/bake.sh", id);
     }
   }
+  // --- every map without photographs is drawn whole: 1.0.20 left out all bodies whose material follows from their colour
+  {
+    CHECK(!photographed(255) && !photographed(0) && photographed(rConcrete) && photographed(rRubble) && !photographed(rEnd), "materials");
+    for (const char* id : {"race", "park", "open", "site", "town"}) {
+      World w = World::load(data + "/maps/" + id + ".json");
+      size_t gone = 0;
+      for (auto& f : w.faces) gone += photographed(f.mat);
+      CHECK(!gone, "%s has %zu faces that only photographic maps can draw", id, gone);
+    }
+  }
   // --- rates: classic Betaflight values
   {
     Rates r;

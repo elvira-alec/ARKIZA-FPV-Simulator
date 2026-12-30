@@ -458,7 +458,7 @@ void buildThings(const World& w) {
   const int C = clampv(int(2 * E / 45), 4, 20);
   std::vector<std::vector<Vtx>> v(size_t(C) * C);
   for (size_t si = 0; si < w.solids.size(); si++) {
-    if (skip[si] || w.faces[w.solids[si].f0].mat >= rConcrete) continue;
+    if (skip[si] || photographed(w.faces[w.solids[si].f0].mat)) continue;
     auto& s = w.solids[si];
     const bool open = !closed(w, s);
     V3 mid = (s.lo + s.hi) * .5;
