@@ -122,6 +122,7 @@ Trim buildTrim(const World& w, const RealLayout& L) {
   for (size_t i = 0; i < L.charts.size(); i++) chartOf[L.charts[i].face] = (int)i;
   const V3 Z{0, 0, 1};
   const bool ruin = w.wear > .8, old = w.id.find("town") == 0;
+  const bool works = w.id.find("site") == 0;  // a building site: glass in cabs and huts, heaps of soil, no finished houses
   const Skin iron{rSheet, {38, 40, 44}}, rust{rRust, {92, 60, 43}}, zinc{rSheet, {118, 124, 128}}, cable{rSheet, {30, 30, 32}},
       sealing{rSheet, {150, 152, 150}};
   std::set<std::array<int, 3>> done;  // ridges and pipes that two faces share
@@ -156,17 +157,18 @@ Trim buildTrim(const World& w, const RealLayout& L) {
         GlassVtx x{};
         const V3 g = at(a0 + W * q[0], b0 + H * q[1]) + F.n * .004;
         for (int i = 0; i < 3; i++) x.p[i] = (float)g[i], x.n[i] = int8_t(std::lround(F.n[i] * 127)), x.t[i] = int8_t(std::lround(c.U[i] * 127));
-        x.uv[0] = float(W * q[0]), x.uv[1] = float(H * q[1]), x.uv[2] = float(W), x.uv[3] = float(H), x.seed = s, x.e[0] = outside ? 255 : 60;
+        x.uv[0] = float(W * q[0]), x.uv[1] = float(H * q[1]), x.uv[2] = float(W), x.uv[3] = float(H), x.seed = works ? s * .25f : s,
+        x.e[0] = outside ? 255 : 60;
         out.glass.push_back(x);
       }
       static const Color3 paint[5] = {{214, 210, 196}, {206, 200, 184}, {96, 62, 42}, {70, 92, 78}, {188, 186, 180}};
-      const Skin frame{rWood, old || !ruin ? paint[int(hash01(M.seed, 7, 67) * 4.99)] : Color3{120, 108, 92}};
+      const Skin frame = works ? iron : Skin{rWood, old || !ruin ? paint[int(hash01(M.seed, 7, 67) * 4.99)] : Color3{120, 108, 92}};
       const V3 e[4] = {at(a0, b0), at(a1, b0), at(a1, b1), at(a0, b1)};
       for (int k = 0; k < 4; k++) {
         const V3 in = norm(mid - (e[k] + e[(k + 1) % 4]) * .5);
         if (M.air((e[k] + e[(k + 1) % 4]) * .5 + in * .03 + F.n * .012)) M.board(e[k], e[(k + 1) % 4], in, F.n, 0, .05, .024, frame);
       }
-      const int nx = std::max(1, (int)std::lround(W / .62)), nz = H < .9 ? 1 : std::max(2, (int)std::lround(H / .62));
+      const int nx = works ? 1 : std::max(1, (int)std::lround(W / .62)), nz = works || H < .9 ? 1 : std::max(2, (int)std::lround(H / .62));
       auto bar = [&](V3 A2, V3 B2, V3 a, double half) {  // not where a bar of the building itself is
         for (double t : {.2, .5, .8})
           if (!M.air(A2 + (B2 - A2) * t + F.n * .015)) return;
@@ -178,7 +180,7 @@ Trim buildTrim(const World& w, const RealLayout& L) {
     }
     if (F.nv > 4 || W < .25 || H < .12) continue;
     const bool stone = F.mat == rConcrete || F.mat == rPlaster || F.mat == rOffice || F.mat == rBrick || F.mat == rRubble;
-    const bool roof = F.n.z > .25 && F.n.z < .965 && (F.mat == rRoof || F.mat == rRubble || F.mat == rSheet) && W * H > 1.2;
+    const bool roof = F.n.z > .25 && F.n.z < .965 && (F.mat == rRoof || (F.mat == rRubble && !works) || F.mat == rSheet) && W * H > 1.2;
     if (upright && !stone && !(F.mat == rWood && W * H > 6)) continue;
     if (!upright && !roof) continue;
     const Skin own{F.mat, F.c};
@@ -229,7 +231,7 @@ Trim buildTrim(const World& w, const RealLayout& L) {
                      {F.mat, times(F.c, .84 + .28 * hash01(M.seed, uint32_t(i), 70))});
             }
           }
-          if (outside && l > 1.5) {  // half-round gutter close under the edge
+          if (outside && !works && l > 1.5) {  // half-round gutter close under the edge
             const V3 h = norm(V3{o.x, o.y, 0}), g = m + h * .05 - Z * .11;
             if (M.air(g, .03) && M.air(m + e * .4 + h * .05 - Z * .11, .03) && M.air(m - e * .4 + h * .05 - Z * .11, .03)) {
               std::vector<std::pair<double, double>> arc;
@@ -274,7 +276,7 @@ Trim buildTrim(const World& w, const RealLayout& L) {
         M.board(A - t * left, B + t * right, -o, F.n, 0, std::min(.13, room), .026, edge, true);  // lintel
       else if ((side && gap) || (!side && !low))
         M.board(A, B, -o, F.n, 0, std::min(side ? .09 : .14, room), .022, edge, true);
-      else if (std::fabs(t.z) > .9995 && F.mat != rWood && !gap && outside && H > .5 &&
+      else if (std::fabs(t.z) > .9995 && F.mat != rWood && (F.mat != rConcrete || old) && !gap && outside && H > .5 &&
                hash01(uint32_t(std::lround(m.x)) * 31u + uint32_t(std::lround(m.y)), 2, 72) < .55) {  // quoins on the corner
         const double z0 = std::min(A.z, B.z), z1 = std::max(A.z, B.z);
         const int turn = std::fabs(F.n.x) > .7;
