@@ -1,4 +1,4 @@
-// Works out the light of a photographic map: fpv_bake data/maps/bando.json OUT [rays] [panorama.pfm turn_deg gain]
+// Works out the light of a photographic map: fpv_bake data/maps/bando.json OUT [rays] [panorama.pfm]
 // Writes OUT_light.ppm (indirect light, square root of a third), OUT_way.ppm (where it comes from: x, y; sun), and the
 // same two for the ground. Not part of the game; tools/bake.sh turns the results into the pictures that are.
 #include <atomic>
@@ -117,18 +117,18 @@ static int trace(V3 o, V3 d, double far_, double& dist, bool any) {
 }
 static std::vector<F3> E, gE;        // indirect light so far
 static std::vector<float> sunA, gSun;  // share of the sun
-static F3 sunCol{3.6f, 3.05f, 2.45f};
+static F3 sunCol{3.23f, 2.87f, 2.05f};
 static Picture none;
 static std::vector<float> pano;
 static int pw, ph;
-static double turn = 0, gain = 1;
+static double turn = 0;
 static F3 sky(V3 d) {
   if (pw) {
-    double u = std::atan2(d.y, d.x) / (2 * kPi) + turn, v = std::acos(clampv(d.z, -1., 1.)) / kPi;
+    double u = turn - std::atan2(d.y, d.x) / (2 * kPi), v = std::acos(clampv(d.z, -1., 1.)) / kPi;
     u -= std::floor(u);
     const int x = std::min(pw - 1, int(u * pw)), y = std::min(ph - 1, int(v * ph));
     const float* p = &pano[(size_t(y) * pw + x) * 3];
-    return F3{p[0], p[1], p[2]} * float(gain);
+    return F3{p[0], p[1], p[2]};
   }
   if (d.z < 0) return {.16f, .15f, .12f};
   const float k = (float)std::pow(d.z, .55);
@@ -223,7 +223,7 @@ static bool place(const Chart& c, double x, double y, V3& p) {
   const Face& F = W.faces[c.face];
   V3 mid, n;
   for (int k = 0; k < F.nv; k++) mid += W.verts[F.v0 + k] * (1. / F.nv);
-  const V3 q = c.at(W, x, y);
+  const V3 q = c.at(W, c.x + x, c.y + y);  // x and y count from the corner of the chart
   double deep;
   for (double k : {0., .5, 1., 2., 3.5, 6.}) {
     const V3 to = mid - q;
@@ -231,8 +231,17 @@ static bool place(const Chart& c, double x, double y, V3& p) {
     p = q + to * (l > 1e-6 ? std::min(1., step / l) : 0) + F.n * .012;
     if (!W.contact(p, 2e-3, n, deep)) return true;
   }
-  p = mid + F.n * .012;
-  return !W.contact(p, 2e-3, n, deep);
+  // Something stands on the way to the middle: look around in growing circles, but stay on the face.
+  const double u1 = c.u0 + c.du * (c.w - 3), w1 = c.w0 + c.dw * (c.h - 3);
+  for (double r = .08; r < 1.3; r *= 1.6)
+    for (int k = 0; k < 8; k++) {
+      const V3 t = q + c.U * (r * std::cos(k * kPi / 4)) + c.W * (r * std::sin(k * kPi / 4));
+      const double a = dot(t, c.U), b = dot(t, c.W);
+      if (a < c.u0 || a > u1 || b < c.w0 || b > w1) continue;
+      p = t + F.n * .012;
+      if (!W.contact(p, 2e-3, n, deep)) return true;
+    }
+  return false;
 }
 static void save(const std::string& f, int w, int h, const std::function<void(size_t, uint8_t*)>& px) {
   std::vector<uint8_t> d(size_t(w) * h * 3);
@@ -243,7 +252,7 @@ static void save(const std::string& f, int w, int h, const std::function<void(si
 }
 static uint8_t by(double v) { return (uint8_t)clampv(std::lround(v * 255), 0L, 255L); }
 int main(int argc, char** argv) {
-  if (argc < 3) return fprintf(stderr, "usage: fpv_bake map.json out [rays] [panorama.pfm turn gain]\n"), 1;
+  if (argc < 3) return fprintf(stderr, "usage: fpv_bake map.json out [rays] [panorama.pfm]\n"), 1;
   W = World::load(argv[1]);
   L = realLayout(W);
   const std::string out = argv[2];
@@ -258,7 +267,7 @@ int main(int argc, char** argv) {
     f.read((char*)d.data(), std::streamsize(d.size() * 4));
     pano.resize(d.size());
     for (int y = 0; y < ph; y++) memcpy(&pano[size_t(y) * pw * 3], &d[size_t(ph - 1 - y) * pw * 3], size_t(pw) * 12);
-    turn = argc > 5 ? atof(argv[5]) / 360 : 0, gain = argc > 6 ? atof(argv[6]) : 1;
+    turn = W.theme.skySun / 360 + std::atan2(W.theme.sun.y, W.theme.sun.x) / (2 * kPi);
   }
   for (size_t i = 0; i < L.charts.size(); i++) {
     const Face& F = W.faces[L.charts[i].face];

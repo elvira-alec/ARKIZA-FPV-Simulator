@@ -1,6 +1,13 @@
-{"id":"bando","name":"Abandoned Factory","photographs":"bando","size":80,"spawn":[-50,-3],"spawn_yaw_deg":0,
-"theme":{"sky_top":[96,128,166],"sky_low":[196,206,212],"fog":[186,192,192],"water":[80,96,90],"peak":[120,130,130],"sun":[-0.42,-0.62,0.55],"fog_dist":520,"peaks":0},
-"terrain":{"seed":77,"cell":2,"extent":130,"amplitude":0.5,"scale":30,"base":0,"edge_height":3,
-"palette":{"grass":[112,112,72],"grass2":[128,120,82],"rock":[118,112,102],"dirt":[112,106,98],"sand":[130,120,100]},
-"features":[{"type":"flat","x":-18,"y":0,"r":34,"z":0,"blend":16},{"type":"flat","x":28,"y":0,"r":36,"z":0,"blend":16},{"type":"flat","x":0,"y":-24,"r":18,"z":0,"blend":12},{"type":"flat","x":-46,"y":-10,"r":18,"z":0,"blend":10}]},
-"lines":[],"props":[{"type":"factory","at":[0,0],"z":0,"seed":7}]}
+{
+"id":"bando",
+"name":"Abandoned Factory",
+"photographs":"bando",
+"size":80,
+"spawn":[-50,-3],
+"spawn_yaw_deg":0,
+"theme":{"sky_top":[96,128,166],"sky_low":[196,206,212],"fog":[186,192,192],"water":[80,96,90],"peak":[120,130,130],"sun":[-0.4721,-0.7,0.5358],"sky_sun_deg":216.1,"fog_dist":520,"peaks":0},
+"terrain":{"seed":77,"cell":2,"extent":130,"amplitude":0.5,"scale":30,"base":0,"edge_height":3,"palette":{"grass":[112,112,72],"grass2":[128,120,82],"rock":[118,112,102],"dirt":[112,106,98],"sand":[130,120,100]},"features":[{"type":"flat","x":-18,"y":0,"r":34,"z":0,"blend":16},{"type":"flat","x":28,"y":0,"r":36,"z":0,"blend":16},{"type":"flat","x":0,"y":-24,"r":18,"z":0,"blend":12},{"type":"flat","x":-46,"y":-10,"r":18,"z":0,"blend":10}]},
+"lines":[],
+"props":[{"type":"factory","at":[0,0],"z":0,"seed":7}],
+"tracks":[{"id":"hall","name":"Crane Hall","start":[-44,-3,0],"gates":[{"at":[-30,-0.5],"up":2.7,"yaw_deg":0,"width":5,"height":4.6},{"at":[30.1,0],"up":1.6,"yaw_deg":0,"width":3.2,"height":2.7}]}]
+}

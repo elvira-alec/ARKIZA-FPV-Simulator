@@ -1,0 +1,306 @@
+// The photographic maps in the enhanced renderer: relief, peeling paint and stains on top of the baked light of real.h, with
+// the sun and its shadows worked out live. Included by hd.cpp only.
+#include "real.h"
+namespace fpv::glsl {
+inline const char* kRealV = R"(
+layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) in vec2 aL;layout(location=3) in vec4 aE;layout(location=4) in vec3 aN;layout(location=6) in vec3 aT;layout(location=7) in vec4 aC;layout(location=8) in vec4 aM;
+out vec3 wp;out vec2 uv;out vec2 lm;out vec4 ed;flat out vec3 vn;flat out vec3 vt;flat out vec3 vc;flat out float vl;invariant gl_Position;
+void main(){wp=aP;uv=aUv;lm=aL;ed=aE;vn=aN;vt=aT;vc=aC.rgb;vl=floor(aM.x*255.+.5);gl_Position=vp*vec4(aP-eye.xyz,1.);}
+)";
+// Shared by walls and ground.
+inline const char* kRealLight = R"(
+uniform sampler2DArray rA,rN;uniform sampler2D rL,rW,rSky;uniform float rTurn,rFar;
+const float TL[13]=float[13](3.,3.,3.,3.,2.,1.5,2.,1.5,1.6,3.,1.5,4.,2.6);
+const float DEP[13]=float[13](.012,.022,.022,.007,.016,.003,.045,.010,.004,.012,.05,.016,.05);
+const float RG[13]=float[13](.86,.80,.88,.62,.90,.72,.60,.85,.28,.92,.92,.84,.95);
+vec3 skyAt(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,-1.,1.))/PI*16./9.;vec3 c=textureLod(rSky,vec2(u,min(v,.93)),l).rgb;return c*c*4.;}
+float sunReal(vec3 wp,vec3 n,float baked){if(o1.x<.5)return baked;
+ float rot=ign(gl_FragCoord.xy)*6.2832;int taps=o1.x<1.5?4:o1.x<2.5?8:16;
+ float s=cascade(0,wp,n,rot,taps);if(s<0.)s=cascade(1,wp,n,rot,taps);return s<0.?baked:s;}
+vec2 dig(vec2 u,float L,vec3 v,float dep,float d,vec2 dx,vec2 dy){ // relief: march the view ray through the heights
+ float f=sat((22.-d)/9.)*o1.y;if(f<4.||v.z<.08)return u;float n=floor(mix(f,f*.5,v.z));vec2 st=-v.xy/v.z*dep/n;st*=min(1.,.6/max(length(v.xy/v.z)*.2,.01));float h=1.,dh=1./n,k=1.,pk=1.,ph=1.;vec2 q=u;
+ for(float i=0.;i<n;i++){k=textureGrad(rN,vec3(q,L),dx,dy).b;if(k>=h)break;ph=h;pk=k;q+=st;h-=dh;}
+ float a=k-h,b=ph-pk;return a<0.?q:q-st*clamp(a/max(a+b,1e-3),0.,1.);}
+vec4 shine(vec3 wp,vec3 N,vec3 g,vec3 V,vec3 T,vec3 B,vec3 alb,vec3 n,float rough,float f0,float cav,vec3 E,vec2 way,float baked,float open){
+ float lit=clamp(g.z+dot(g.xy,way)*1.5,.22,2.);vec3 ind=E*lit*cav;
+ float nl=max(dot(n,sun.xyz),0.),vis=dot(N,sun.xyz)>.01?sunReal(wp,N,baked):0.;vec3 S=sunCol.rgb*vis;
+ vec3 H=normalize(V+sun.xyz);float nh=max(dot(n,H),0.),nv=clamp(dot(n,V),.02,1.),a=max(rough*rough,.02),D=nh*nh*(a*a-1.)+1.;
+ vec3 c=alb*S*nl+S*nl*min(a*a/(PI*D*D)*(f0+(1.-f0)*pow(sat(1.-dot(H,V)),5.))/(4.*mix(nv,1.,a)*mix(max(nl,.02),1.,a)+.02),12.);
+ vec3 R=reflect(-V,n);float fr=(f0+(1.-f0)*pow(1.-nv,5.))*(1.-rough*.9);
+ vec3 rc=mix(E*.8,skyAt(vec3(R.xy,abs(R.z)),1.+rough*7.),open);
+ vec3 amb=ind*alb+rc*fr*cav;c+=amb;return vec4(c,lum(amb)/max(lum(c),1e-4));}
+)";
+inline const char* kRealF = R"(
+in vec3 wp;in vec2 uv;in vec2 lm;in vec4 ed;flat in vec3 vn;flat in vec3 vt;flat in vec3 vc;flat in float vl;out vec4 o;uniform vec3 rMean[13];
+void main(){
+ vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vt),B=cross(N,T);int li=int(vl);float L=vl;
+ bool wall=abs(N.z)<.5;vec2 q=wall?vec2(wp.x+wp.y,wp.z):wp.xy;
+ vec4 big=texture(uNoise,q*.043),mid=texture(uNoise,q*.19+.37),fine=texture(uNoise,q*.9);
+ vec2 dx=dFdx(uv),dy=dFdy(uv),u=uv/TL[li];vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));
+ u=dig(u,L,v3,DEP[li]/TL[li],d,dx/TL[li],dy/TL[li]);
+ vec3 A=textureGrad(rA,vec3(u,L),dx/TL[li],dy/TL[li]).rgb,C=textureGrad(rN,vec3(u,L),dx/TL[li],dy/TL[li]).rgb;
+ vec3 want=pow(vc,vec3(2.2));vec3 alb=A*min(want/rMean[li],vec3(3.));float rough=RG[li],ht=C.b,f0=.04,wet=0.;vec2 g=(C.xy*2.-1.)*1.25;
+ if(li==3||li==2){ // paint that comes off, first in large sheets and then down to the brick
+  float st=mod(wp.z-.15,3.3),da=li==3&&wall?smoothstep(1.345,1.335,st):0.;alb*=mix(vec3(1.),vec3(.38,.56,.50),da);
+  alb*=mix(1.,.45,(li==3&&wall)?smoothstep(.022,.014,abs(st-1.35)):0.);
+  float m=big.r*.62+mid.g*.40+fine.b*.10+(ht-.5)*.10+(li==3?.02:-.12)+.07*smoothstep(.5,0.,st)*float(wall),k=smoothstep(.635,.650,m);
+  if(k>0.){vec2 u2=uv/TL[2];vec3 A2=textureGrad(rA,vec3(u2,li==3?2.:4.),dx/TL[2],dy/TL[2]).rgb,C2=textureGrad(rN,vec3(u2,li==3?2.:4.),dx/TL[2],dy/TL[2]).rgb;
+   alb=mix(alb,A2*(li==3?.85:1.)*mix(.45,1.,smoothstep(.65,.68,m)),k);g=mix(g,(C2.xy*2.-1.)*1.2,k);rough=mix(rough,.92,k);}
+  else alb*=mix(1.18,1.,smoothstep(.60,.632,m)*.0+step(m,.622)); // the lifted rim catches the light
+ }
+ if(li<=4||li==9){ // water runs down from every ledge; dirt gathers where nobody walks
+  if(wall){float run=texture(uNoise,vec2(q.x*.42,wp.z*.022)).b*.65+texture(uNoise,vec2(q.x*1.7,wp.z*.06+.5)).a*.35;
+   alb*=mix(vec3(.50,.47,.42),vec3(1.06),smoothstep(.30,.60,run+.10*(mid.a-.5)));}
+  else alb*=mix(vec3(.62,.60,.57),vec3(1.12),smoothstep(.25,.72,big.g*.6+mid.b*.4));
+ }
+ float e=min(min(ed.x,ed.y),min(ed.z,ed.w));
+ if(e<.12&&li!=6&&li!=7){ // chipped edges, lighter where fresh and never quite sharp
+  float w=smoothstep(.012+.050*fine.r*fine.r+.03*max(mid.r-.6,0.),0.,e)*smoothstep(55.,18.,d);
+  alb=mix(alb,li==5?vec3(.10,.045,.025):alb*1.25+.02,w*.75);
+  float r=smoothstep(.03,0.,e)*sat(1.3-d*.06);vec3 out_=normalize(V-N*dot(V,N)+1e-4);g+=vec2(dot(out_,T),dot(out_,B))*r*.5;}
+ if(o4.x>.5&&li==1&&!wall&&N.z>0.){ // puddles, where the roof lets the rain in
+  float p=texture(uNoise,wp.xy*.052+.21).r*.7+mid.r*.25-ht*.10;wet=smoothstep(.475,.53,p);}
+ if((li==9||li==0)&&N.z>.6){float mo=smoothstep(.50,.72,big.b*.6+mid.r*.45)*texture(rW,lm).b;alb=mix(alb,vec3(.060,.078,.022)*(.6+ht),mo*.7);}
+ alb*=mix(1.,.55,wet);rough=mix(rough,.07,smoothstep(.4,1.,wet));g*=1.-smoothstep(.5,1.,wet);f0=mix(f0,.03,wet);
+ g=clamp(g,vec2(-.95),vec2(.95));vec3 gn=normalize(vec3(g,1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
+ vec3 E=texture(rL,lm).rgb;E*=E*3.;vec3 W=texture(rW,lm).rgb;float cav=mix(1.,.62+.38*smoothstep(.0,.55,ht),1.-wet);
+ float open=sat(lum(E)*1.6-.2)*step(.0,1.);
+ o=shine(wp,N,gn,V,T,B,alb,n,rough,f0,cav,E,W.xy*2.-1.,W.b,li==1?sat(open+.25*wet):open);}
+)";
+inline const char* kRealGroundV = R"(
+layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;out vec3 wp;out vec3 vn;void main(){wp=aP;vn=aN;gl_Position=vp*vec4(aP-eye.xyz,1.);}
+)";
+inline const char* kRealGroundF = R"(
+in vec3 wp;in vec3 vn;out vec4 o;uniform sampler2D rCover;uniform vec3 rMean[13];uniform vec3 rEdge;
+void main(){
+ vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vec3(1,0,0)-N*N.x),B=cross(N,T);vec2 p=wp.xy;
+ vec4 k=textureLod(rCover,clamp(p/terr.x*.5+.5,.002,.998),0.);float far_=smoothstep(terr.x*.9,terr.x,max(abs(p.x),abs(p.y)));k=mix(k,vec4(0,0,1,0),far_);
+ vec4 big=texture(uNoise,p*.021),mid=texture(uNoise,p*.13+.2);
+ const float ly[3]=float[3](11.,10.,12.);float w[3];float mx=0.;float hs[3];vec3 As[3];vec2 gs[3];vec3 alb=vec3(0);vec2 g=vec2(0);float ht=0.,rough=0.,sum=0.;
+ vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));vec2 dx=dFdx(p),dy=dFdy(p);
+ for(int i=0;i<3;i++){w[i]=k[i];hs[i]=-9.;if(w[i]<.02)continue;float t=TL[int(ly[i])];vec2 u=p/t;u=dig(u,ly[i],v3,DEP[int(ly[i])]/t,d*1.4,dx/t,dy/t);
+  As[i]=textureGrad(rA,vec3(u,ly[i]),dx/t,dy/t).rgb;vec3 C=textureGrad(rN,vec3(u,ly[i]),dx/t,dy/t).rgb;
+  vec2 u2=p.yx/t*.23+.4;As[i]*=mix(vec3(1.),textureGrad(rA,vec3(u2,ly[i]),dy/t*.23,dx/t*.23).rgb/rMean[int(ly[i])],.6*sat(d/25.+.15)); // hides the repeat
+  gs[i]=C.xy*2.-1.;hs[i]=w[i]*1.6+C.b*.55+(i==2?.10*(mid.r-.5):0.);mx=max(mx,hs[i]);gs[i]*=i==2?1.:1.2;w[i]=C.b;}
+ for(int i=0;i<3;i++){float m=max(hs[i]-mx+.16,0.);if(m<=0.)continue;alb+=As[i]*m;g+=gs[i]*m;ht+=w[i]*m;rough+=RG[int(ly[i])]*m;sum+=m;}
+ alb/=sum;g/=sum;ht/=sum;rough/=sum;
+ vec3 green=mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r))*mix(.55,.95,mid.g);alb*=mix(mix(vec3(.72),vec3(1.10),smoothstep(.3,.7,big.g*.5+mid.b*.5)),green,k.b);
+ float wet=smoothstep(.45,.62,k.a+.25*(mid.r-.5)-ht*.12*(1.-k.a))*sat(1.-k.b*2.);float damp=smoothstep(.05,.5,k.a);
+ alb*=mix(1.,.55,damp);rough=mix(rough,.05,wet);g*=1.-wet;
+ vec3 gn=normalize(vec3(clamp(g,-.9,.9),1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
+ vec2 l=p/100.*.5+.5;float out_=smoothstep(92.,99.,max(abs(p.x),abs(p.y)));vec3 E=texture(rL,clamp(l,.004,.996)).rgb;E*=E*3.;vec3 W=texture(rW,clamp(l,.004,.996)).rgb;
+ E=mix(E,rEdge,out_);W=mix(W,vec3(.5,.5,1.),out_);
+ o=shine(wp,N,gn,V,T,B,alb,n,rough,mix(.035,.022,wet),mix(1.,.55+.45*smoothstep(0.,.5,ht),1.-wet),E,W.xy*2.-1.,W.b,1.);}
+)";
+inline const char* kRealSkyF = R"(
+in vec2 t;out vec4 o;
+void main(){vec4 q=ivp*vec4(t*2.-1.,1.,1.);vec3 d=normalize(q.xyz/q.w);vec3 c=skyAt(d,0.);c=mix(fogCol.rgb,c,smoothstep(-.05,-.004,d.z));
+ c+=sunCol.rgb*smoothstep(.99990,.99996,dot(d,sun.xyz))*30.;o=vec4(c,0.);}
+)";
+}  // namespace fpv::glsl
+namespace fpv {
+namespace {
+struct RealGL {
+  uint32_t uid = 0;
+  int size = 0;
+  Prog wall, ground, sky;
+  GLuint vao = 0, vbo = 0, colour = 0, relief = 0;
+  int n = 0;
+  Tex light, way, gLight, gWay, cover, pano;
+  float mean[13][3] = {}, edge[3] = {};
+  float skyTop[3], skyLow[3], fog[3];
+  float turn = 0;
+  double rimZ = 0;
+  std::vector<Buf> apron;
+  double open = 1;  // how much of the sky the camera sees, for its exposure
+  double nextLook = 0, want = 1;
+} R;
+const char* const kLayer[13] = {"concrete", "floor", "plaster", "office", "brick", "rust",   "sheet",
+                                "wood",     "tiles", "roof",    "rubble", "asphalt", "grass"};
+bool realMap(const World& w) { return !w.light.empty(); }
+Tex picture(const std::string& f, bool repeatX, int internal = GL_RGB8) {
+  Picture p = loadPicture(f);
+  if (!p) throw std::runtime_error("cannot read " + f);
+  Tex t = tex(p.w, p.h, internal, GL_RGB, GL_UNSIGNED_BYTE, p.px.data(), true, false);
+  glGenerateMipmap(GL_TEXTURE_2D);
+  if (repeatX) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  }
+  return t;
+}
+void realBuild(const World& w) {
+  using namespace glsl;
+  if (!R.wall.id) {
+    const std::string C = kCommon;
+    std::string VC = C;
+    for (size_t q; (q = VC.find("gl_FragCoord")) != std::string::npos;) VC.replace(q, 12, "vec4(0.)");
+    R.wall = link(VC + kRealV, C + kRealLight + kRealF), R.ground = link(VC + kRealGroundV, C + kRealLight + kRealGroundF);
+    R.sky = link(kFull, C + kRealLight + kRealSkyF);
+  }
+  const int size = S.o.texSize <= 512 ? 512 : 1024;
+  const std::string dir = w.light + "/";
+  if (R.size != size) {
+    R.size = size;
+    for (GLuint* t : {&R.colour, &R.relief}) {
+      if (*t) glDeleteTextures(1, t);
+      glGenTextures(1, t);
+      glActiveTexture(GL_TEXTURE0);
+      glBindTexture(GL_TEXTURE_2D_ARRAY, *t);
+      glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, t == &R.colour ? GL_SRGB8 : GL_RGB8, size, size, 13, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+      glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+      std::vector<Picture> pics(13);
+      std::vector<std::thread> th;
+      std::atomic<int> next{0};
+      for (int k = 0; k < clampv((int)std::thread::hardware_concurrency(), 1, 6); k++)
+        th.emplace_back([&, relief = t == &R.relief] {
+          for (int i; (i = next++) < 13;) {
+            Picture p = loadPicture(dir + kLayer[i] + (relief ? "_n.jpg" : ".jpg"));
+            if (!p) continue;
+            if (p.w > size) p = loadPicture(dir + kLayer[i] + (relief ? "_n.jpg" : ".jpg"), p.w / size);
+            if (p.w < size) {  // smaller pictures are enlarged softly
+              Picture b;
+              b.w = b.h = size, b.px.resize(size_t(size) * size * 3);
+              for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++) {
+                  const double X = (x + .5) * p.w / size - .5 + p.w, Y = (y + .5) * p.h / size - .5 + p.h;
+                  const int a = (int)X, c = (int)Y;
+                  const double u = X - a, v = Y - c;
+                  for (int q = 0; q < 3; q++) {
+                    auto at = [&](int i2, int j2) { return p.px[(size_t(j2 % p.h) * p.w + i2 % p.w) * 3 + q]; };
+                    b.px[(size_t(y) * size + x) * 3 + q] =
+                        uint8_t((at(a, c) * (1 - u) + at(a + 1, c) * u) * (1 - v) + (at(a, c + 1) * (1 - u) + at(a + 1, c + 1) * u) * v + .5);
+                  }
+                }
+              p = std::move(b);
+            }
+            pics[i] = std::move(p);
+          }
+        });
+      for (auto& x : th) x.join();
+      for (int i = 0; i < 13; i++) {
+        if (!pics[i]) throw std::runtime_error(std::string("cannot read ") + dir + kLayer[i]);
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, GL_RGB, GL_UNSIGNED_BYTE, pics[i].px.data());
+        if (t == &R.colour)
+          for (int q = 0; q < 3; q++) {
+            double s = 0;
+            int c = 0;
+            for (size_t k = size_t(q); k < pics[i].px.size(); k += 3 * 97) s += lin(pics[i].px[k]), c++;
+            R.mean[i][q] = float(std::max(s / c, .004));
+          }
+      }
+      glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      GLfloat most = 1;
+      const char* gpu = (const char*)glGetString(GL_RENDERER);
+      const bool software = gpu && (strstr(gpu, "llvmpipe") || strstr(gpu, "softpipe"));
+      glGetFloatv(0x84FF, &most);
+      if (glGetError() == GL_NO_ERROR && most > 1 && !software)
+        glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(size > 512 ? 8.f : 4.f, most));
+    }
+  }
+  if (R.uid == w.uid) return;
+  R.uid = w.uid;
+  const RealLayout L = realLayout(w);
+  const RealMesh m = realMesh(w, L);
+  R.n = (int)m.v.size();
+  if (!R.vao) glGenVertexArrays(1, &R.vao), glGenBuffers(1, &R.vbo);
+  glBindVertexArray(R.vao);
+  glBindBuffer(GL_ARRAY_BUFFER, R.vbo);
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(m.v.size() * sizeof(RealVtx)), m.v.data(), GL_STATIC_DRAW);
+  const int s = sizeof(RealVtx);
+  auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
+    glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, s, (void*)o);
+  };
+  at(0, 3, GL_FLOAT, false, offsetof(RealVtx, p)), at(1, 2, GL_FLOAT, false, offsetof(RealVtx, uv)), at(2, 2, GL_FLOAT, false, offsetof(RealVtx, lm));
+  at(3, 4, GL_FLOAT, false, offsetof(RealVtx, edge)), at(4, 3, GL_BYTE, true, offsetof(RealVtx, n)), at(6, 3, GL_BYTE, true, offsetof(RealVtx, t));
+  at(7, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, c)), at(8, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, m));
+  glDisableVertexAttribArray(5), glVertexAttrib4f(5, 0, 0, 0, 0);  // tells the shadow pass that nothing here has holes
+  glBindVertexArray(0);
+  for (Tex* t : {&R.light, &R.way, &R.gLight, &R.gWay, &R.cover, &R.pano}) drop(*t);
+  R.light = picture(dir + "light.jpg", false), R.way = picture(dir + "way.jpg", false);
+  {
+    const double e = w.terrain.half, f = 1500;
+    std::vector<Vtx> v;
+    auto quad = [&](double x0, double y0, double x1, double y1) {
+      const V3 p[4] = {{x0, y0, 0}, {x1, y0, 0}, {x1, y1, 0}, {x0, y1, 0}};
+      for (int k : {0, 1, 2, 0, 2, 3}) {
+        const bool rim = std::max(std::fabs(p[k].x), std::fabs(p[k].y)) < e + 1;
+        v.push_back(vertex({p[k].x, p[k].y, rim ? w.ground(p[k].x, p[k].y) - .05 : R.rimZ}, {0, 0, 1}, {1, 0, 0}, 0, 0, 0, {}, 0));
+      }
+    };
+    R.rimZ = 0;
+    for (int i = 0; i < 16; i++) R.rimZ += w.ground((i & 1 ? 1 : -1) * e * .99, (i / 8. - 1) * e * .98) / 16;
+    const int n = 26;
+    for (int i = 0; i < n; i++) {
+      const double a = -e + 2 * e * i / n, b = -e + 2 * e * (i + 1) / n;
+      quad(a, e, b, e + 60), quad(a, -e - 60, b, -e), quad(e, a, e + 60, b), quad(-e - 60, a, -e, b);
+    }
+    quad(-f, e + 60, f, f), quad(-f, -f, f, -e - 60), quad(e + 60, -e - 60, f, e + 60), quad(-f, -e - 60, -e - 60, e + 60);
+    quad(e, e, e + 60, e + 60), quad(-e - 60, e, -e, e + 60), quad(e, -e - 60, e + 60, -e), quad(-e - 60, -e - 60, -e, -e);
+    for (auto& b : R.apron) b.free();
+    R.apron = {upload(v)};
+  }
+  R.gLight = picture(dir + "ground.jpg", false), R.gWay = picture(dir + "groundway.jpg", false);
+  R.cover = tex(1024, 1024, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, groundCover(w, 1024).data(), true, false);
+  R.pano = picture(dir + "sky.jpg", true);
+  const Picture sky = loadPicture(dir + "sky.jpg"), gl = loadPicture(dir + "ground.jpg");
+  auto mean = [](const Picture& p, double y0, double y1, double scale, float* o) {
+    double c[3] = {}, k = 0;
+    for (int y = int(y0 * p.h); y < int(y1 * p.h); y++)
+      for (int x = 0; x < p.w; x += 3, k++)
+        for (int q = 0; q < 3; q++) {
+          const double v = p.px[(size_t(y) * p.w + x) * 3 + q] / 255.;
+          c[q] += std::min(v * v * scale, 1.5);
+        }
+    for (int q = 0; q < 3; q++) o[q] = float(c[q] / k);
+  };
+  mean(sky, 0, .4, 4, R.skyTop), mean(sky, .60, .82, 4, R.skyLow), mean(sky, .84, .88, 4, R.fog), mean(gl, 0, .03, 3, R.edge);
+  const V3 sun = w.theme.sun;
+  R.turn = float(w.theme.skySun / 360 + std::atan2(sun.y, sun.x) / (2 * kPi));
+}
+void realFrame(const World& w, double dt, FrameData& fr) {
+  for (int i = 0; i < 3; i++) fr.skyTop[i] = R.skyTop[i], fr.skyLow[i] = R.skyLow[i], fr.fogCol[i] = R.fog[i];
+  fr.sunCol[0] = 3.23f, fr.sunCol[1] = 2.87f, fr.sunCol[2] = 2.05f;
+  // The camera opens up inside, like every FPV camera does.
+  if ((R.nextLook -= dt) <= 0) {
+    R.nextLook = .1;
+    int free_ = 0;
+    const int n = 32;
+    for (int i = 0; i < n; i++) {
+      const double z = 1 - (i + .5) / n * 1.15, a = i * 2.39996, s = std::sqrt(std::max(0., 1 - z * z));
+      double t;
+      V3 k;
+      Color3 c;
+      free_ += !w.raycast(S.eye, {s * std::cos(a), s * std::sin(a), z}, 60, t, k, c);
+    }
+    R.want = clampv(double(free_) / n / .55, 0., 1.);
+  }
+  R.open += (R.want - R.open) * std::min(1., dt * 2.2);
+}
+void realDraw() {
+  auto common = [&](Prog& p, GLuint l, GLuint way) {
+    p.use();
+    glActiveTexture(GL_TEXTURE0 + 0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.colour), glUniform1i(p.at("rA"), 0);
+    glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, R.relief), glUniform1i(p.at("rN"), 1);
+    p.tex("rL", 2, l), p.tex("rW", 3, way), p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
+    glUniform3fv(p.at("rMean"), 13, R.mean[0]);
+  };
+  common(R.wall, R.light.id, R.way.id);
+  glBindVertexArray(R.vao);
+  glDrawArrays(GL_TRIANGLES, 0, R.n);
+  common(R.ground, R.gLight.id, R.gWay.id);
+  R.ground.tex("rCover", 15, R.cover.id), glUniform3fv(R.ground.at("rEdge"), 1, R.edge);
+  drawBufs(S.ground, S.full, true, false), drawBufs(R.apron, S.full, true, false);
+}
+void realSky() {
+  R.sky.use(), R.sky.tex("rSky", 14, R.pano.id), R.sky.f("rTurn", R.turn);
+  full();
+}
+void realDepth() {
+  glBindVertexArray(R.vao);
+  glDrawArrays(GL_TRIANGLES, 0, R.n);
+}
+}  // namespace
+}  // namespace fpv

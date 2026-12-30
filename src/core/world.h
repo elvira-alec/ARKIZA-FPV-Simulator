@@ -77,6 +77,7 @@ struct Theme {
   Color3 skyTop{70, 130, 200}, skyLow{190, 215, 230}, fog{190, 210, 222}, water{50, 120, 150}, peak{120, 140, 165};
   V3 sun{0.5, 0.35, 0.6};
   double fogDist = 700, peaks = 1;
+  double skySun = 0;  // photographic maps: where the sun stands in the picture of the sky, degrees
 };
 struct World {
   std::string id, name;

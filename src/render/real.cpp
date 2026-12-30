@@ -49,13 +49,13 @@ RealLayout realLayout(const World& w) {
       }
       // A face is seen when some spot just in front of it is neither inside another body nor below the ground.
       bool seen = !s.hard;
-      const int nu = clampv(int((a1 - a0) / .3), 1, 24), nw = clampv(int((b1 - b0) / .3), 1, 24);
+      const int nu = clampv(int((a1 - a0) / .3), 2, 90), nw = clampv(int((b1 - b0) / .3), 2, 40);
       for (int i = 0; i <= nu && !seen; i++)
         for (int j = 0; j <= nw && !seen; j++) {
           V3 p = F.n * F.d + c.U * (a0 + (a1 - a0) * i / nu) + c.W * (b0 + (b1 - b0) * j / nw), n;
-          p = p + (mid - p) * .02 + F.n * .006;
+          p = p + (mid - p) * .02 + F.n * .012;
           double deep;
-          seen = !w.contact(p, 1e-4, n, deep);
+          seen = !w.contact(p, 2e-3, n, deep);
         }
       if (!seen) continue;
       const double dens = 6.5;

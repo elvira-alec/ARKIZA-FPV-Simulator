@@ -3735,7 +3735,7 @@ int main(int argc, char** argv) {
       a.findPad();
       if (a.scr != Screen::Fly && frames > 5)
         a.menuFps = a.menuFps ? a.menuFps * 0.95 + 0.05 / std::max(dt, 1e-4) : 1 / std::max(dt, 1e-4);
-      if (!begun && frames > 20) {
+      if (!begun && frames > (a.demo ? 3 : 20)) {
         begun = true;
         if (local) a.startLocal();
         if (online) a.startOnline(true);
@@ -3746,6 +3746,7 @@ int main(int argc, char** argv) {
           return false;
         }
         last = GetTime();
+        if (a.demo) start = last;  // loading does not count
       }
       if (IsKeyPressed(KEY_F11) || (IsKeyPressed(KEY_ENTER) && (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT))))
         a.st.fullscreen = !a.st.fullscreen, a.applyVideo();
@@ -3840,7 +3841,7 @@ int main(int argc, char** argv) {
         a.drawBanner(dt);
         fpv::endOverlay();
       }
-      bool last1 = a.demo && GetTime() - start > a.demo;
+      bool last1 = a.demo && GetTime() - start > a.demo && (!(local || online) || ft.size() > 5);
       if (last1 && !a.shot.empty()) {
         rlDrawRenderBatchActive();
         Image im = LoadImageFromScreen();

@@ -9,6 +9,7 @@
 #include "external/glad.h"
 #include "hd_plants.h"
 #include "hd_shaders.h"
+#include "real.h"
 #include "rlgl.h"
 #include "textures.h"
 namespace fpv {
@@ -319,6 +320,7 @@ void buildGround(const World& w) {
   const int N = t.half > 160 ? 2048 : 1024;
   std::vector<uint8_t> px(size_t(N) * N * 4), tmp;
   int snow = 0, sand = 0;
+  const std::vector<uint8_t> cover = w.light.empty() ? std::vector<uint8_t>{} : groundCover(w, N);
   for (int y = 0; y < N; y++)
     for (int x = 0; x < N; x++) {
       double X = (x + .5) / N * 2 * t.half - t.half, Y = (y + .5) / N * 2 * t.half - t.half, a = t.cell * .55;
@@ -330,7 +332,7 @@ void buildGround(const World& w) {
       int k = groundKind(c, nr[I(i, j)]);
       snow += k == 3, sand += k == 4;
       uint8_t* o = &px[(size_t(y) * N + x) * 4];
-      o[1] = k == 0 ? 255 : 0, o[2] = k == 2 ? 255 : 0, o[3] = k >= 3 ? 255 : 0;
+      o[1] = !cover.empty() ? cover[(size_t(y) * N + x) * 4 + 2] : k == 0 ? 255 : 0, o[2] = k == 2 ? 255 : 0, o[3] = k >= 3 ? 255 : 0;
     }
   S.fr.sunCol[3] = snow > sand;
   auto fill = [&](const std::vector<V3>& p, int ch, uint8_t val, double grow) {  // convex polygon
@@ -454,7 +456,7 @@ void buildThings(const World& w) {
   const int C = clampv(int(2 * E / 45), 4, 20);
   std::vector<std::vector<Vtx>> v(size_t(C) * C);
   for (size_t si = 0; si < w.solids.size(); si++) {
-    if (skip[si]) continue;
+    if (skip[si] || w.faces[w.solids[si].f0].mat >= rConcrete) continue;
     auto& s = w.solids[si];
     const bool open = !closed(w, s);
     V3 mid = (s.lo + s.hi) * .5;
@@ -777,6 +779,11 @@ void drawBufs(const std::vector<Buf>& v, const Mat4& cull, bool persp, bool mirr
     glDrawArrays(GL_TRIANGLES, 0, b->n);
   }
 }
+}  // namespace
+}  // namespace fpv
+#include "hd_real.h"
+namespace fpv {
+namespace {
 void shadows(V3 fwd) {
   if (!S.o.shadows) return;
   shadowMap();
@@ -806,6 +813,7 @@ void shadows(V3 fwd) {
     glPolygonOffset(1.5f, 3);
     S.sDepth.use(), S.sDepth.f("depthPass", 1), S.sDepth.m("lm", m);
     drawBufs(S.chunks, m, false, false);
+    if (realMap(*S.world)) realDepth();
     drawBufs(S.peaks, m, false, false);
     drawBufs(S.ground, m, false, false);
     S.pDepth.use(), S.pDepth.f("depthPass", 1), S.pDepth.m("lm", m);
@@ -831,6 +839,7 @@ void opaque(bool mirror) {
     glColorMask(false, false, false, false);
     S.sOnly.use(), S.sOnly.f("depthPass", 0);
     drawBufs(S.chunks, S.full, true, false);
+    if (realMap(*S.world)) realDepth();
     glColorMask(true, true, true, true);
   }
   S.stat.use(), S.stat.f("depthPass", 0);
@@ -839,8 +848,12 @@ void opaque(bool mirror) {
   drawBufs(S.peaks, S.full, true, mirror);
   S.plant.use(), S.plant.f("depthPass", 0);
   drawPlants(S.plant, S.full, true, mirror, mirror ? 1 : 0, mirror ? 180 : 1e9);
-  S.terr.use(), S.terr.f("depthPass", 0);
-  drawBufs(S.ground, S.full, true, mirror);
+  if (realMap(*S.world))
+    realDraw();
+  else {
+    S.terr.use(), S.terr.f("depthPass", 0);
+    drawBufs(S.ground, S.full, true, mirror);
+  }
   if (!mirror && S.o.grass && S.o.masks) {
     if (S.grassQ != S.o.grass) {
       S.grassQ = S.o.grass;
@@ -880,6 +893,7 @@ void opaque(bool mirror) {
         glDrawArraysInstanced(GL_TRIANGLES, 0, S.grassB.n, S.grassN);
       }
   }
+  if (realMap(*S.world)) return realSky();
   S.sky.use();
   full();
 }
@@ -1001,6 +1015,10 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
     S.smOk[0] = S.smOk[1] = false;
   }
   S.uid = world.uid;
+  if (realMap(world)) {
+    glGetError();
+    realBuild(world), realFrame(world, dt, fr);
+  }
   if (S.giQ != S.o.gi) bake(world);
   giUpload();
   if (S.giMix > 0) S.giMix = std::min(1.0, S.giMix + dt * .7);
@@ -1022,6 +1040,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   set(fr.o3, S.o.textures, S.o.wind ? 1 : 0, 0, S.o.clouds ? 1 : 0);
   set(fr.smr, 28, std::min(180.0, t4.half), 1.0 / std::max(1, S.o.shadowSize), S.o.shadows > 2);
   set(fr.o4, S.o.photo, 1.95, 0, 0);
+  if (realMap(world)) fr.o4[0] = 1, fr.o4[1] = float(1.75 + 2.6 * std::pow(1 - R.open, 1.5)), fr.o3[3] = 0;
   S.active = true;
   return true;
 }
