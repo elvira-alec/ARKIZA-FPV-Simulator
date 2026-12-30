@@ -2,6 +2,7 @@
 // the pilot's own choice from there.
 #pragma once
 #include <string>
+#include <vector>
 #include "hd.h"
 namespace fpv {
 enum { kLow, kMedium, kHigh, kUltra, kOwnLook, kExtreme, kExtremePlus, kFrozen };  // as stored in the settings file, not in order of quality
@@ -48,6 +49,17 @@ struct Look : LookValues {
   int relief = 100;      // percent of the resolution that a slow computer keeps on the low level
   LookValues mine;       // the pilot's own choice, kept while a level is chosen
   bool enhanced() const { return gfx != kLow && !(gfx == kOwnLook && classic); }
+  bool ownKept() const {  // a choice of single effects is stored, and it is none of the levels
+    auto all = [](LookValues v) {
+      std::vector<int> o;
+      v.each("", [&](const char*, auto& x) { o.push_back(int(x)); });
+      return o;
+    };
+    const auto m = all(mine);
+    for (int k = 0; k < 7; k++)
+      if (m == all(lookPreset(kOrder[k]))) return false;
+    return m != all(LookValues());
+  }
   int resolution() const { return std::max(25, scale * relief / 100); }
   LookValues& values() { return *this; }
   void level(int l) {  // sets everything
@@ -60,7 +72,7 @@ struct Look : LookValues {
     const int* order = kOrder;
     int at = 0;
     while (order[at] != gfx) at++;
-    const int to = clampv(at + step, 0, 7);  // ends at both sides
+    const int to = clampv(at + step, 0, std::max(at, 6));  // ends at both sides; the pilot's own one is no step of quality
     if (to == at) return;
     level(order[to]);
     gfxAuto = false;

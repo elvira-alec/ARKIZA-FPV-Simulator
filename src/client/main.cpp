@@ -2749,7 +2749,7 @@ struct App {
     float x = s * 4;
     const Vector2 m = GetMousePosition();
     for (int l : st.kOrder) {
-      if (l == fpv::kOwnLook && st.gfx != l) continue;
+      if (l == fpv::kOwnLook && st.gfx != l && !st.ownKept()) continue;
       const bool on = st.gfx == l, ice = l == fpv::kFrozen;
       const std::string t = kGfx[l];
       const float w = fpv::textWidth(t, k) + s * 1.2f, y = s * 7.2f, h = s * 2.2f;
@@ -2766,7 +2766,7 @@ struct App {
     std::vector<Opt> o{
         {"Quality", kGfx[st.gfx], [&](int r) { st.next(r); },
          st.gfx == fpv::kExtremePlus ? "Traces rays of light. For strong graphics cards only, far slower than Ultra."
-         : st.gfx == fpv::kFrozen    ? "Ultra, painted once while a map with a 2 or the factory loads. Other maps: like High."
+         : st.gfx == fpv::kFrozen    ? "Ultra, painted while loading, light to fly. For maps with a 2 and the factory."
                                      : "Sets everything below as well. Loads when you leave this menu."},
         {"Look", st.game ? "game" : "realistic", [&](int) { st.game = !st.game; },
          "Photographs or painted. The five original maps always have the game look."},

@@ -67,6 +67,8 @@ int main() {
     l.next(1);
     CHECK(l.gfx == kOwnLook && same(l, own));  // the last one, nothing starts again from the front
     l.next(-1);
+    CHECK(l.gfx == kFrozen && l.ownKept() && !Look().ownKept());
+    l.next(1);
     CHECK(l.gfx == kFrozen);
     l.level(kLow), l.next(-1);
     CHECK(l.gfx == kLow && !l.enhanced());
