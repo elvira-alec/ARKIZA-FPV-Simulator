@@ -945,6 +945,21 @@ const char* hdStart() {
   }
   return S.ready ? nullptr : S.why.c_str();
 }
+// The game look keeps its bright colours on Extreme too: no film response, no weathering, no lens.
+static bool photoLook() { return S.o.photo && !renderOptions().game; }
+// Under a roof the picture gets lighter in the game look. One ray a frame feels whether there is one.
+static float gameEye(const World& w, double dt) {
+  static double roof = 0;
+  static int n = 0;
+  if (!renderOptions().game) return 1;
+  const double a = ++n * 2.39996, z = .5 + .5 * std::fmod(n * .618034, 1.0), r = std::sqrt(1 - z * z);
+  double d;
+  V3 nn;
+  Color3 c;
+  const bool hit = w.raycast(S.eye, {r * std::cos(a), r * std::sin(a), z}, 25, d, nn, c);
+  roof += (hit - roof) * std::min(1.0, clampv(dt, 0.0, .1) * 1.6);
+  return float(1 + .75 * clampv((roof - .2) / .5, 0.0, 1.0));
+}
 static bool begin(const Camera& c, int w, int h, const World& world) {
   S.active = false;
   if (!S.on || hdStart()) return false;
@@ -971,7 +986,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   const float sc[3] = {3.1f, float(2.45 + .4 * low), float(1.75 + .75 * low)};
   for (int i = 0; i < 3; i++) fr.sunCol[i] = sc[i];
   put(fr.skyTop, T.skyTop, 1.0), put(fr.skyLow, T.skyLow, .95), put(fr.fogCol, T.fog, .95), put(fr.waterCol, T.water, .8);
-  if (S.o.photo) {  // a stronger sun against a paler sky, as the eye sees it at noon
+  if (photoLook()) {  // a stronger sun against a paler sky, as the eye sees it at noon
     for (int i = 0; i < 3; i++) fr.sunCol[i] *= i == 2 ? 1.12f : i ? 1.2f : 1.22f;
     auto pale = [](float* c, float k, float s) {
       const float l = c[0] * .2126f + c[1] * .7152f + c[2] * .0722f;
@@ -1046,7 +1061,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   set(fr.o2, S.o.sss, S.o.gi ? S.giMix : 0, S.o.water, S.o.clouds);
   set(fr.o3, S.o.textures, S.o.wind ? 1 : 0, 0, S.o.clouds ? 1 : 0);
   set(fr.smr, 28, std::min(180.0, t4.half), 1.0 / std::max(1, S.o.shadowSize), S.o.shadows > 2);
-  set(fr.o4, S.o.photo, 1.95, 0, 0);
+  set(fr.o4, photoLook(), 1.95, 0, 0);
   if (realMap(world)) fr.o4[0] = 1, fr.o4[1] = 1.75f, fr.o4[2] = 1, fr.o3[3] = 0;
   S.dt = dt;
   S.active = true;
@@ -1161,7 +1176,7 @@ static void draw() {
   glUniform1i(S.resolve.at("uBloom"), 14);
   if (realMap(*S.world)) S.resolve.tex("uEye", 13, R.open.id);
   S.resolve.f("veil", S.o.bloom * .02f), S.resolve.f("contact", S.o.shadows > 3);
-  S.resolve.f("k", S.o.ao ? 1.f : 0.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f, S.o.exposure * .0056f);
+  S.resolve.f("k", S.o.ao ? 1.f : 0.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f, S.o.exposure * .0056f * gameEye(*S.world, S.dt));
   full();
   target(S.fLdr, 0, w, h);
   // hand back to rlgl as it expects things
@@ -1182,7 +1197,7 @@ static void end() {
   sendFrame();
   S.final_.use();
   S.final_.tex("uTex", 0, S.ldr.id), S.final_.tex("uDep", 1, S.dep.id);
-  S.final_.f("k", S.o.fxaa, S.o.blur * .01f, S.o.lens * .01f, S.o.sharpen * .01f);
+  S.final_.f("k", S.o.fxaa, S.o.blur * .01f, renderOptions().game ? 0.f : S.o.lens * .01f, S.o.sharpen * .01f);
   full();
   for (int i = 1; i >= 0; i--) glActiveTexture(GL_TEXTURE0 + i), glBindTexture(GL_TEXTURE_2D, 0);
   glBindVertexArray(0), glUseProgram(0);
