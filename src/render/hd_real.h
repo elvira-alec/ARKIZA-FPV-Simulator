@@ -430,13 +430,18 @@ void realEye(double dt) {
   R.fresh = false;
 }
 // Walls near by with everything that has broken off, farther away as plain surfaces. reach 0: the plain ones only.
-double reliefReach() { return S.o.fine >= 3 ? 160 : S.o.fine ? 110 : S.o.texSize > 512 ? 75 : 45; }
+double reliefReach() { if (S.o.frozen) return 42;
+  return S.o.fine >= 3 ? 160 : S.o.fine ? 110 : S.o.texSize > 512 ? 75 : 45; }
 void realWalls(const Mat4& cull, bool persp, double reach) {
   glBindVertexArray(R.vao);
-  for (auto& c : R.cells) {
-if (!inside(cull, c.lo, c.hi, persp)) continue;
-    const bool near_ = away(c.lo, c.hi) < reach * reach;
-    glDrawArrays(GL_TRIANGLES, near_ ? c.first : c.plain, near_ ? c.n : c.plainN);
+  static std::vector<std::pair<double, const ReliefCell*>> seen;  // the nearest first: what they hide is never painted
+  seen.clear();
+  for (auto& c : R.cells)
+    if (inside(cull, c.lo, c.hi, persp)) seen.push_back({away(c.lo, c.hi), &c});
+  std::sort(seen.begin(), seen.end());
+  for (auto& [d, c] : seen) {
+    const bool near_ = d < reach * reach;
+    glDrawArrays(GL_TRIANGLES, near_ ? c->first : c->plain, near_ ? c->n : c->plainN);
   }
 }
 void realFar();

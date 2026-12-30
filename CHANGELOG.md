@@ -10,6 +10,8 @@ The newest part is shown in the game when it offers the update. One short line f
 - The ruined castle in Castle Ruins (both) is a real castle now instead of a maze: gatehouse, ward, great hall, cloister, chapel and keep, with wide openings. Lost Halls runs through it on a new, easier line.
 - New: the cross post, a plain "+" with four corners. Through the lower two, up and over, back through the upper two. Tight circuits of about 20 seconds with it in Castle Ruins 2, Alpine Valley 2, Lighthouse Island 2, Old Town 2 and the Abandoned Factory.
 - Realistic look on High, Ultra and Extreme: thin meadow grass, rocky mountains, clear air and rich colours like good drone footage.
+- Photographed maps have real damage now, as shapes and not as a picture: chipped corners, plaster falling off in sheets over brick and stone, rubble and dirt where walls meet the ground, ragged tops on ruins, plants in clumps.
+- New graphics level Extreme performance: paints the Extreme light, shadows and stains of the whole map once while loading, then only looks them up. Needs no larger download.
 - Ultra and Extreme: sharp sun shadows and steady thin edges, Extreme adds grain close up. New graphics setting Fine detail.
 - Missions: always three to choose from, easy, medium and hard, with levels and titles.
 - Six contracts, small stories in stages: follow a signal to a hidden place, switch things in the right order, scan, deliver parcels, get out in time, chase a light.

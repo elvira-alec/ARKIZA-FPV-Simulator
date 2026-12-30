@@ -56,6 +56,7 @@ const char* hdStart() { return "install the game for the better levels."; }
 void hdSet(const HdOptions&, bool) {}
 bool hdOn() { return false; }
 const char* hdInfo() { return ""; }
+bool hdPainting() { return false; }
 void drawSprites(const std::vector<Sprite>&, const Camera&) {}
 void drawAmbient(const World&, const Camera&, V3, double, double, double) {}
 }  // namespace fpv

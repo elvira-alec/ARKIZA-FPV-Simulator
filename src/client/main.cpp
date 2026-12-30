@@ -4005,6 +4005,7 @@ int main(int argc, char** argv) {
           default:
             break;
         }
+        if (fpv::hdPainting()) a.say("Painting the light of this map. This takes a few seconds, then it flies fast.", true);
         a.drawBanner(dt);
         fpv::endOverlay();
       }

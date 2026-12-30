@@ -40,7 +40,7 @@ inline const char* kFrozenF = R"(
 in vec3 uv;in vec3 at_;in vec3 tint;flat in float own;in float d;out vec4 o;uniform sampler2DArray rA,uIce;uniform vec3 rMean[13];uniform float fine_;
 void main(){vec3 c;vec2 dx=dFdx(uv.xy),dy=dFdy(uv.xy);
  if(own>.5)c=textureGrad(rA,uv,dx,dy).rgb/rMean[int(uv.z)];
- else{c=texture(uIce,at_).rgb;c*=c*c*4.;float k=sat(1.6-d*.13);if(k>0.){vec3 g=textureGrad(rA,uv,dx,dy).rgb/max(textureLod(rA,uv,fine_).rgb,.004);c*=mix(1.,clamp(lum(g),.55,1.7),k);}} // close by the photograph adds what the frozen picture is too coarse for
+ else{c=texture(uIce,at_,-.6).rgb;c*=c*c*4.;float k=sat(1.6-d*.13);if(k>0.){vec3 g=textureGrad(rA,uv,dx,dy).rgb/max(textureLod(rA,uv,fine_).rgb,.004);c*=mix(1.,clamp(lum(g),.55,1.7),k);}} // close by the photograph adds what the frozen picture is too coarse for
  o=vec4(c*tint,.5);}
 )";
 inline const char* kFrozenGroundV = R"(
@@ -67,7 +67,7 @@ namespace {
 constexpr int kStrip = 512, kMips = 4;
 struct Ice {
   uint32_t uid = 0;
-  int budget = 0, pages = 0, page = 4096;  // pixels per side of a page
+  int wait = 0, budget = 0, pages = 0, page = 4096;  // pixels per side of a page
   double dens = 0, groundDens = 0, took = 0;
   GLuint tex = 0;
   bool broken = false;
@@ -80,7 +80,8 @@ void iceFree() {
   if (I.tex) glDeleteTextures(1, &I.tex);
   I.tex = 0, I.uid = 0;
 }
-bool frozen() { return S.o.frozen && !I.broken && S.world && realMap(*S.world); }
+bool toFreeze() { return S.o.frozen && !I.broken && !R.iced && R.keep.v.size() && realMap(*S.world); }
+bool frozen() { return S.o.frozen && R.iced && S.world && realMap(*S.world); }
 void glCheck(const char* what) {
   if (GLenum e = glGetError()) fprintf(stderr, "frozen: %s: error %x\n", what, e);
 }
@@ -114,7 +115,7 @@ void freezeMap() {
   GLint most = 256;
   glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &most);
   constexpr int pad = 4;
-  double dens = std::min({72., std::sqrt(S.o.frozen * 1e6 / area), (kPage - 2 * pad - 2) / longest});
+  double dens = std::min({50., std::sqrt(S.o.frozen * 1e6 / area), (kPage - 2 * pad - 2) / longest});
   std::vector<Spot> spot(L.charts.size());
   // Neighbours in the map lie together on the pages, because each neighbourhood gets its own shadow map.
   constexpr double kCell = 36;
@@ -222,7 +223,17 @@ void freezeMap() {
   const V3 eye = S.eye;
   S.o.shadows = 4, S.o.shadowSize = 4096, S.o.fine = 3, S.o.displacement = 3;
   S.fr.o1[0] = 4, S.fr.o1[1] = 56, S.fr.o4[0] = 1, S.fr.o4[2] = 1, S.fr.o4[3] = 3, S.fr.smr[2] = 1 / 4096.f, S.fr.smr[3] = 1;
-  const int passes = clampv(S.o.frozenPasses, 1, 32);
+  int passes = clampv(S.o.frozenPasses, 1, 32);
+  const bool hurry = !std::getenv("FPV_FROZEN");
+  const double tStart = now(), limit = 12;  // seconds; a slow graphics card gets fewer layers instead of a long wait
+  double done = 0, all_ = 0;
+  auto pace = [&](double part) {
+    done += part;
+    if (!hurry) return;
+    glFinish();
+    const double used = now() - tStart, each = used / std::max(1e-9, done), left = (limit - used) / std::max(1e-9, all_ - done);
+    if (left < each * .9) passes = std::max(1, passes * 3 / 4);
+  };
   auto common = [&](Prog& p, GLuint l, GLuint way) {
     p.use();
     glActiveTexture(GL_TEXTURE0 + 0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.colour), glUniform1i(p.at("rA"), 0);
@@ -293,6 +304,8 @@ void freezeMap() {
     return ok;
   };
   if (!file(false)) {
+  for (auto& s : shelves) all_ += s.h;
+  all_ += 5 * kPage;
   int firstV = 0;
   static const double only = std::getenv("FPV_FROZEN_NEAR") ? atof(std::getenv("FPV_FROZEN_NEAR")) : 1e9;  // for tests without a graphics card
   auto skip = [&](double x, double y) { return std::hypot(x - eye.x, y - eye.y) > only; };
@@ -321,6 +334,7 @@ void freezeMap() {
       keep(s.y + y, s.page, h);
     }
     firstV += (int)s.charts.size() * 6;
+    pace(s.h);
   }
   glCheck("walls");
   // --- the ground: four pages around the middle and one for all the land
@@ -349,6 +363,7 @@ void freezeMap() {
         glDisable(GL_SCISSOR_TEST);
       }
       keep(y, wallPages + page, kStrip);
+      pace(kStrip);
     }
   }
   glCheck("ground");

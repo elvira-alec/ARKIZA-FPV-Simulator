@@ -94,6 +94,22 @@ the place of the original only when measured frame time on Low is no worse in th
 - Repeats: photographs.py takes large spots out of every photograph, realMesh moves each plane to another part of it. Look at one large wall and at the ground from 15 m up.
 - Finish the shape and pass test_tracks before the long bake: every change of a wall makes the light useless.
 
+## Why a map still looks like a game
+
+Clean straight edges and large flat areas give it away long before the resolution of the textures does. The Zone shows that plain buildings are enough when the light is hard and nothing is perfectly straight.
+
+- `src/render/relief.cpp` adds the damage as shapes while loading: chipped edges, plaster in sheets with a thick rim, loose bricks, dirt and rubble along the foot of walls, ragged tops on ruins (`rocky` maps). It only cuts into walls or stands out a few centimetres, so nothing a drone can hit moves and the baked light stays valid.
+- Damage belongs where it would really happen: corners, window sills, foot and top of walls. Big pieces first, small ones in clumps next to them. Evenly spread damage looks like noise.
+- Never glue a flat patch with its own outline on a wall. It reads as a sticker.
+- Plants grow in clumps and along walls, rarely in the middle of paving.
+- Compare with photographs, not with the last version.
+
+## The frozen level
+
+`src/render/hd_frozen.h` paints every wall and the ground once with the shader of Extreme into one compressed texture (level 7). In flight a pixel is little more than one look-up. When the shader of the walls or the ground changes, the frozen level changes with it, except for things that depend on where the camera is. Those are lost.
+
+On a machine without a graphics card painting takes minutes. `FPV_FROZEN=200,2` sets millions of pixels and layers, `FPV_FROZEN_NEAR=48` paints only the surroundings of the camera, `FPV_FROZEN_DIR=dir` keeps the result for the next picture. Delete the kept file after changing a shader.
+
 ## Budget
 
 Everything for one map stays below about 7 MB. Relief at 512 px is enough for grass and asphalt. Low draws walls, ground,

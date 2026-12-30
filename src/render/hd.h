@@ -37,13 +37,14 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
     o.photo = true, o.shadows = 4, o.rays = 3, o.particles = 4, o.fine = 3, o.sharpen = 40,
     o.lens = 15;  // looks real for a step more than ultra
   if (l == 7)  // looks like extreme and costs next to nothing: nearly everything is worked out before take-off
-    o.frozen = 100, o.shadows = o.ao = o.gi = o.rays = o.displacement = 0, o.reflections = 1, o.trees = 1, o.grass = 3, o.water = o.clouds = 1, o.particles = 2,
-    o.fine = 1, o.bloom = 40, o.sharpen = 40;
+    o.frozen = 200, o.shadowSize = 1024, o.shadows = o.ao = o.gi = o.rays = o.displacement = 0, o.reflections = 1, o.trees = 1, o.grass = 3, o.water = o.clouds = 1, o.particles = 2,
+    o.fine = 1, o.bloom = 40, o.sharpen = 45, o.lens = 8;
   return o;
 }
 const char* hdStart();  // null when ready, otherwise why this computer cannot run it
 void hdSet(const HdOptions&, bool on);
 bool hdOn();
+bool hdPainting();      // the next picture takes some seconds, because the whole map is painted (frozen)
 const char* hdInfo();  // what the background light bake is doing
 struct Sprite {        // soft round particle, or a leaf when turn is not 0
   V3 p;

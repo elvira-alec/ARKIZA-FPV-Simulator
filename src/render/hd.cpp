@@ -669,7 +669,7 @@ void giUpload() {
   }
   S.giMix = 1e-3;
 }
-bool steady() { return S.o.fxaa && S.o.fine > 1; }
+bool steady() { return S.o.fxaa && (S.o.fine > 1 || S.o.frozen); }
 void sizes(int w, int h) {
   if (S.w == w && S.h == h && S.rq == S.o.reflections * 2 + (S.o.ao > 3) + steady() * 8) return;
   S.w = w, S.h = h, S.rq = S.o.reflections * 2 + (S.o.ao > 3) + steady() * 8;
@@ -1101,7 +1101,10 @@ static void draw() {
   const int w = S.w, h = S.h;
   const V3 fwd{-S.fr.vp.m[2], -S.fr.vp.m[6], 0};
   double fl = std::max(1e-6, std::hypot(fwd.x, fwd.y));
-  if (frozen() && !R.iced) R.iced = true, freezeMap();
+  if (toFreeze() && ++I.wait > 3) {  // a few pictures first, so that the pilot can read what is going on
+    I.wait = 0, freezeMap(), R.iced = I.tex != 0;
+    S.hasPrev = false;
+  }
   sendFrame();
   bindShared();
   shadows(V3{fwd.x / fl, fwd.y / fl, 0});
@@ -1379,5 +1382,6 @@ void hdSet(const HdOptions& o, bool on) {
   gHooks = {begin, draw, end};
 }
 bool hdOn() { return S.on && S.ready; }
+bool hdPainting() { return S.on && S.world && toFreeze(); }
 const char* hdInfo() { return S.on && S.gi && !S.gi->done ? "calculating bounce light" : ""; }
 }  // namespace fpv

@@ -49,10 +49,10 @@ int main() {
       std::vector<double> x, y;
       a.each("", [&](const char*, auto& v) { x.push_back(v); });
       b.each("", [&](const char*, auto& v) { y.push_back(v); });
-      return x == y && x.size() == 33;
+      return x == y && x.size() == 35;
     };
     Look l;
-    for (int k : {kLow, kUltra, kExtreme, kMedium, kHigh}) {
+    for (int k : {kLow, kUltra, kExtreme, kFrozen, kMedium, kHigh}) {
       l.hd.clouds = 2, l.scale = 60, l.msaa = false, l.shadows = false;
       l.level(k);
       CHECK(l.gfx == k && same(l, lookPreset(k)) && l.enhanced() == (k != kLow));
@@ -71,6 +71,9 @@ int main() {
     CHECK(l.gfx == kOwnLook && !l.enhanced());
     l.level(kUltra), l.next(1);
     CHECK(l.gfx == kExtreme && l.lower(false) == kUltra && l.lower(true) == kLow);
+    l.next(1);
+    CHECK(l.gfx == kFrozen && l.hd.frozen > 0 && !l.hd.shadows && !l.hd.ao && l.lower(false) == kMedium);
+    for (int k = kLow; k <= kExtreme; k++) CHECK(!lookPreset(k).hd.frozen);
     CHECK(!l.game);  // the look belongs to no level and stays
     l.game = true;
     for (int k : {kLow, kExtreme, kMedium}) {
