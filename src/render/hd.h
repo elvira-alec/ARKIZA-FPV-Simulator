@@ -38,16 +38,16 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
     o.fine = 1;
   if (l >= 3)
     o.shadows = 3, o.shadowSize = 4096, o.reflections = 2, o.ao = 3, o.gi = 2, o.rays = 2, o.displacement = 2, o.texSize = 1024,
-    o.trees = 2, o.grass = 4, o.water = 2, o.clouds = 2, o.particles = 3, o.fine = 2, o.sharpen = 30;
+    o.trees = 2, o.grass = 4, o.water = 2, o.clouds = 2, o.particles = 3, o.fine = 2, o.sharpen = 30, o.lens = 20;
   if (l >= 5)
     o.photo = true, o.shadows = 4, o.rays = 3, o.particles = 4, o.fine = 3, o.sharpen = 40,
-    o.lens = 15;  // looks real for a step more than ultra
+    o.lens = 35;  // looks real for a step more than ultra
   if (l == 6)
     o.rayShadows = o.rayLight = o.cloudShadows = true, o.rayMirrors = 2, o.mist = 25, o.rain = 50, o.displacement = 4, o.grass = 6, o.rays = 4,
-    o.trees = 3, o.clouds = 3, o.blur = 15;
+    o.trees = 3, o.clouds = 3, o.blur = 45, o.lens = 45;
   if (l == 7)  // looks like extreme and costs next to nothing: nearly everything is worked out before take-off
     o.frozen = 200, o.shadowSize = 1024, o.shadows = o.ao = o.gi = o.rays = o.displacement = 0, o.reflections = 1, o.trees = 1, o.grass = 3, o.water = o.clouds = 1, o.particles = 2,
-    o.fine = 1, o.bloom = 40, o.sharpen = 32, o.lens = 8;
+    o.fine = 1, o.bloom = 40, o.sharpen = 32, o.lens = 35;
   return o;
 }
 const char* hdStart();  // null when ready, otherwise why this computer cannot run it
@@ -63,6 +63,7 @@ struct HdDrone {              // a simple shape stands for a drone in shadows an
   double wash = 0;              // blade tip speed / 100 m/s
 };
 void hdDrones(const std::vector<HdDrone>&);
+void hdLens(float& x, float& y, int w, int h);  // from a straight picture to where the lens shows it
 const char* hdInfo();  // what the background light bake is doing
 struct Sprite {        // soft round particle, or a leaf when turn is not 0
   V3 p;

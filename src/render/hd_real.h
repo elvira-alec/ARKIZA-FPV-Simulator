@@ -164,7 +164,7 @@ void main(){
   gs[i]=C.xy*2.-1.;hs[i]=w[i]*1.6+C.b*.55+(i==2?.10*(mid.r-.5):0.);mx=max(mx,hs[i]);gs[i]*=i==2?1.:1.2;w[i]=C.b;}
  for(int i=0;i<3;i++){float m=max(hs[i]-mx+.16,0.);if(m<=0.)continue;alb+=As[i]*m;g+=gs[i]*m;ht+=w[i]*m;rough+=RG[int(ly[i])]*m;sum+=m;}
  alb/=sum;g/=sum;ht/=sum;rough/=sum;
- vec3 green=mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid.g);alb*=mix(mix(vec3(.72),vec3(1.10),smoothstep(.3,.7,big.g*.5+mid.b*.5)),green,k.b);
+ vec3 green=mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.55)*mix(.55,.95,mid.g);alb*=mix(mix(vec3(.72),vec3(1.10),smoothstep(.3,.7,big.g*.5+mid.b*.5)),green,k.b);
  snow=smoothstep(.3,.7,snow+.35*(mid.g-.5)+.3*(big.b-.5)-ht*.15*(1.-snow));alb=mix(alb,vec3(.70,.74,.80)*mix(.9,1.05,mid.r),snow);g*=1.-.75*snow;rough=mix(rough,.6,snow);
  float wet=smoothstep(.45,.62,k.a+.25*(mid.r-.5)-ht*.12*(1.-k.a))*sat(1.-k.b*2.);float damp=smoothstep(.05,.5,k.a);
 #ifdef TRACED
@@ -227,7 +227,7 @@ inline const char* kRealFarF = R"(
 in vec3 wp;in vec3 vn;in vec4 vc;out vec4 o;uniform vec3 rMean[13];uniform vec3 rEdge;uniform float rLush;
 void main(){vec3 V=eyeM()-wp;float d=length(V);V/=d;vec3 N=normalize(vn);vec2 p=wp.xy;
  vec4 big=texture(uNoise,p*.021),mid=texture(uNoise,p*.13+.2),far4=texture(uNoise,p*.0043+.3);
- vec3 own=texture(rA,vec3(p/TL[12],12.)).rgb*mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid.g);
+ vec3 own=texture(rA,vec3(p/TL[12],12.)).rgb*mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.55)*mix(.55,.95,mid.g);
  vec3 wild=vc.rgb*vc.rgb*mix(.62,1.38,mix(big.g*.55+mid.b*.45,far4.r*.5+big.b*.5,smoothstep(150.,700.,d)));
  N=normalize(N+vec3((far4.xy-.5)*.5*smoothstep(150.,500.,d),0.));
  if(o4.w>.5&&vc.a>.3){ // rock with ledges and gullies, snow lies where it can

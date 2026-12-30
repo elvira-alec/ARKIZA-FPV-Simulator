@@ -1282,6 +1282,14 @@ static void end() {
   glBindVertexArray(0), glUseProgram(0);
   glEnable(GL_BLEND), glDepthMask(true);
 }
+void hdLens(float& x, float& y, int w, int h) {
+  if (!S.on || renderOptions().game || S.o.lens <= 0 || h <= 0) return;
+  const float as = float(w) / h, k = .16f * S.o.lens * .01f, full_ = 1 + k * .25f * (as * as + 1);
+  const float X = x / w - .5f, Y = y / h - .5f;
+  float s = 1;
+  for (int i = 0; i < 6; i++) s = full_ / (1 + k * s * s * (X * X * as * as + Y * Y));
+  x = (.5f + X * s) * w, y = (.5f + Y * s) * h;
+}
 void drawSprites(const std::vector<Sprite>& v, const Camera& eye) {
   static unsigned int soft = 0;
   if (v.empty()) return;

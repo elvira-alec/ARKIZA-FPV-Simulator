@@ -100,7 +100,9 @@ void lowShader() {
   // Colours are squared instead of raised to 2.2, the curve at the end answers with film-like contrast and undoes it.
   f += "IN vec2 t;IN vec2 l;IN vec4 c;uniform vec4 fog;uniform sampler2D texture0;uniform sampler2D uLight;"
        "void main(){vec3 a=texture(texture0,t).rgb,e=texture(uLight,l).rgb;vec3 x=mix(a*a*c.rgb*e*e*e,fog.rgb,c.a)*fog.a;"
-       "x=max(x-0.004,0.0);x=x*(6.2*x+0.5)/(x*(6.2*x+1.7)+0.06);COL=vec4(x,1.0);}";
+       "x=max(x-0.004,0.0);x=x*(6.2*x+0.5)/(x*(6.2*x+1.7)+0.06);"
+       "float h=max(x.r,max(x.g,x.b)),s=(h-min(x.r,min(x.g,x.b)))/(h+0.02),l=dot(x,vec3(0.21,0.72,0.07));"  // as pale as life, like grade() of the other levels
+       "float b=clamp((x.b-x.r)*3.0,0.0,1.0);x=mix(vec3(l),x,max(0.55+0.36*s,0.86*b))*(1.0+0.14*l+0.10*b);COL=vec4(x,1.0);}";
   gR.shader = rlLoadShaderCode(v.c_str(), f.c_str());
   gR.mvp = rlGetLocationUniform(gR.shader, "mvp"), gR.eye = rlGetLocationUniform(gR.shader, "eye");
   gR.fog = rlGetLocationUniform(gR.shader, "fog"), gR.params = rlGetLocationUniform(gR.shader, "params");

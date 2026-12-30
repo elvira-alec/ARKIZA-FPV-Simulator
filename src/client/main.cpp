@@ -1082,6 +1082,7 @@ struct App {
       float x, y;
       const double away = fpv::len(r.pos - cam.pos);
       if (away > 250 || !fpv::toScreen(cam, r.pos + fpv::V3{0, 0, 0.25}, W, H, x, y)) continue;
+      fpv::hdLens(x, y, W, H);
       const float z = u() * (away < 25 ? 0.8f : 0.65f);
       fpv::drawText(x - fpv::textWidth(r.name, z) / 2, y - z * 2.2f, z, r.name, pilotColour(r.colour));
     }
@@ -1094,6 +1095,7 @@ struct App {
     for (auto& k : tracks) {
       float x, y;
       if (!fpv::toScreen(cam, k.gates[0].c, W, H, x, y)) continue;
+      fpv::hdLens(x, y, W, H);
       if (const double d = std::hypot(x - W / 2.0, y - H / 2.0); d < best) best = d, t = &k, bx = x, by = y;
     }
     if (!t) return;

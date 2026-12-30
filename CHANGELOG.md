@@ -18,6 +18,8 @@ The newest part is shown in the game when it offers the update. One short line f
 - extreme+: puddles, glass and water mirror the finished walls, with all stains, wear and windows.
 - Low: the camera adjusts to the light like on the other levels. Sunny places are no longer washed out.
 - Extreme performance: puddles shine, trees shade themselves, sunlit haze in the air, calmer edges.
+- Pictures like real drone footage on every quality of the photographed maps: colours, brightness and highlights measured on photographs, not guessed. Stone, grass and brick are as pale as in life, the sun burns out white, meadows have dry patches.
+- Ultra and above: a real wide lens that bends the edges, softer corners and grain in the dark. extreme+ also blurs fast movement like a camera shutter. Lens effects and motion blur can be changed in the graphics settings.
 - Browser version: build errors fixed.
 - Ultra and Extreme: sharp sun shadows and steady thin edges, Extreme adds grain close up. New graphics setting Fine detail.
 - Missions: always three to choose from, easy, medium and hard, with levels and titles.

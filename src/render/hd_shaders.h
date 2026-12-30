@@ -17,7 +17,7 @@ vec3 real(vec3 a){if(o4.x<.5)return a;float l=lum(a),g=sat((a.g-max(a.r,a.b*1.1)
  return mix(mix(vec3(l),a,.74)*.88,mix(vec3(.86,1.,.40)*l*.60,a*.55,.22),g);}
 vec3 meadow(vec3 c,vec2 p){if(o4.x<.5)return c; // dry, lush and trodden patches
  float a=textureLod(uNoise,p*.0071,0.).r,b=textureLod(uNoise,p*.031,0.).g,k=sat((a*.65+b*.35-.40)*2.6);
- return c*mix(vec3(.74,.84,.78),vec3(1.42,1.16,1.02),k);}
+ return c*mix(vec3(.62,.76,.74),vec3(1.62,1.20,1.10),k);}
 float ground(vec2 p){ // the same two triangles per cell as the collision
  vec2 g=(p+terr.x)/terr.y;ivec2 i=clamp(ivec2(floor(g)),ivec2(0),ivec2(terr.z-2.));vec2 f=clamp(g-vec2(i),0.,1.);
  float a=texelFetch(uHeight,i,0).r,b=texelFetch(uHeight,i+ivec2(1,0),0).r,c=texelFetch(uHeight,i+ivec2(0,1),0).r,d=texelFetch(uHeight,i+ivec2(1),0).r;
@@ -399,12 +399,12 @@ float touch(vec3 p,float d){ // short march towards the sun through the depth bu
  for(float i=0.;i<14.;i++){vec4 q=vp*vec4(p+sun.xyz*(b*2.+L*(i+j)/14.),1.);vec2 u=q.xy/q.w*.5+.5;if(q.w<=0.||any(lessThan(u,vec2(0)))||any(greaterThan(u,vec2(1))))break;
   float e=q.w-lin(texture(uDep,u).r);if(e>b&&e<L*.9)return mix(1.,.35,1.-i/14.*.7);}
  return 1.;}
-vec3 grade(vec3 x){ // richer than life, like good drone footage: depth, warm sun against cool shade, colours that are lively and never neon
- x*=1.09;x=mix(x,x*x*(3.-2.*min(x,1.)),.42);float l=lum(x);x*=mix(vec3(.94,.99,1.08),vec3(1.022,1.002,.968),smoothstep(.12,.62,l));
+vec3 grade(vec3 x){ // measured on photographs and on footage of real drones: pale colours, neutral light, highlights that burn out
+ x*=1.05;x=mix(x,x*x*(3.-2.*min(x,1.)),.40);float l=lum(x);x*=mix(vec3(.975,1.,1.045),vec3(1.004,1.,.992),smoothstep(.10,.60,l))*mix(1.,1.20,smoothstep(.42,.80,l));
  float hi=max(x.r,max(x.g,x.b)),s=(hi-min(x.r,min(x.g,x.b)))/max(hi,.02);l=lum(x);
- x=mix(vec3(l),x,1.+.30*(1.-s)*(1.-s*.6)*smoothstep(.02,.12,s)); // pale colours gain most
- float leaf=sat((x.g-x.b)*3.)*sat(1.3-abs(x.r-x.g)*5.);x.r-=.055*leaf*x.r/max(hi,.05);x.b+=.014*leaf;x*=1.-.10*leaf; // meadows from olive to green
- float top=max(x.r,max(x.g,x.b));if(top>.86)x*=(.86+.14*(1.-exp(-(top-.86)/.14)))/top;return clamp(x,0.,1.);}
+ float air=sat((x.b-x.r)*3.5)*smoothstep(.12,.40,l);x=mix(vec3(l),x,mix(mix(.60,.92,smoothstep(.35,.85,s)),.86,air))*(1.+.16*air); // paint on a gate stays paint, stone and grass turn as pale as they are
+ float leaf=sat((x.g-x.b)*4.)*sat(1.3-abs(x.r-x.g)*5.);x.r+=.012*leaf;x*=1.-.08*leaf;
+ float top=max(x.r,max(x.g,x.b));if(top>.93)x=mix(x*(.93+.07*(1.-exp(-(top-.93)/.07)))/top,vec3(1.),.8*smoothstep(.96,1.20,top));return clamp(x,0.,1.);}
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){vec4 c=texture(uCol,t);float z=texture(uDep,t).r;vec4 q=ivp*vec4(vec3(t,z)*2.-1.,1.);vec3 p=q.xyz/q.w;float d=length(p);
 
@@ -413,7 +413,8 @@ void main(){vec4 c=texture(uCol,t);float z=texture(uDep,t).r;vec4 q=ivp*vec4(vec
 #else
  float ao=mix(1.,texture(uAo,t).r,k.x);
 #endif
-c.rgb*=mix(1.,ao,mix(.25,1.,c.a));
+{float x=mix(1.,ao,mix(.25,1.,c.a));vec3 a=min(c.rgb/max(max(c.r,max(c.g,c.b)),1e-4),1.)*.55; // light that bounces in a corner takes the colour of its walls
+ c.rgb*=max(vec3(x),((x*(2.0404*a-.3324)-4.7951*a+.6417)*x+2.7552*a+.6903)*x);}
  if(contact>.5&&z<.99999&&d<70.&&c.a<.85)c.rgb*=mix(1.,mix(touch(p,d),1.,smoothstep(45.,70.,d)),1.-c.a);
  if(z<.99999){vec3 v=p/d;float l=d/clip.y;float f=(1.-exp(-l*l))*mix(.90,.74,o4.z*step(.5,o4.w));vec3 h=normalize(vec3(v.xy,max(v.z,.04)));c.rgb=mix(c.rgb,skyBase(h),f);}
  
@@ -433,7 +434,7 @@ c.rgb*=mix(1.,ao,mix(.25,1.,c.a));
   vec3 x=mat3(.842479,.0423282,.0423757,.0784336,.8784686,.0784336,.0792237,.0791661,.879143)*max(c.rgb*k.w*o4.y*(o4.z>.5?texelFetch(uEye,ivec2(0),0).r:1.),1e-6);
   x=clamp((log2(x)+12.47393)/16.5,0.,1.);vec3 a=x*x,b=a*a;x=15.5*b*a-40.14*b*x+31.96*b-6.868*a*x+.4298*a+.1191*x-.00232;
   x=pow(max(x,0.),vec3(o4.z*o4.w>.5?1.62:1.46));x=mix(vec3(lum(x)),x,1.26);
-  x=mat3(1.196879,-.0528969,-.0529716,-.0980209,1.1519031,-.0980435,-.0990297,-.0989612,1.1510737)*x;x=clamp(x,0.,1.);if(o4.z*o4.w>.5)x=grade(x);o=vec4(x,1.);return;}
+  x=mat3(1.196879,-.0528969,-.0529716,-.0980209,1.1519031,-.0980435,-.0990297,-.0989612,1.1510737)*x;x=clamp(x,0.,1.);if(o4.z>.5)x=grade(x);o=vec4(x,1.);return;}
  vec3 x=aces(c.rgb*k.w);float l=lum(x),s=max(x.r,max(x.g,x.b))-min(x.r,min(x.g,x.b));
  x=mix(vec3(l),x,1.20-.16*s);x*=mix(vec3(.955,.995,1.075),vec3(1.025,1.,.965),smoothstep(0.,.65,l));x=mix(x,x*x*(3.-2.*x),.10); // cool shadows, warm light, some more punch
  o=vec4(pow(x,vec3(1./2.2)),1.);}
@@ -464,15 +465,17 @@ vec3 aa(vec2 u){vec2 e=res.zw;vec3 m=S(u);if(k.x<.5)return m;float a=lum(S(u+vec
 #ifdef MOVERS
 uniform vec4 mP[8],mO[8];uniform int mN; // drones, and where they were
 #endif
-void main(){vec3 c=aa(t);vec2 q=t-.5;
- if(k.w>0.){vec2 e=res.zw;vec3 b=(S(t+vec2(e.x,0))+S(t-vec2(e.x,0))+S(t+vec2(0,e.y))+S(t-vec2(0,e.y)))*.25;c=max(c+clamp((c-b)*k.w,-.12,.12),0.);}
- if(k.y>0.){vec4 w=ivp*vec4(vec3(t,texture(uDep,t).r)*2.-1.,1.);vec3 p=w.xyz/w.w;
+void main(){vec2 q=t-.5,as_=vec2(res.x*res.w,1.);float bend=.16*k.z,rr=dot(q*as_,q*as_);
+ vec2 u=.5+q*(1.+bend*rr)/(1.+bend*.25*dot(as_,as_));vec3 c=aa(u); // a wide lens bends what is straight, hdLens() does the same for signs on the glass
+ if(k.w>0.){vec2 e=res.zw;vec3 b=(S(u+vec2(e.x,0))+S(u-vec2(e.x,0))+S(u+vec2(0,e.y))+S(u-vec2(0,e.y)))*.25;c=max(c+clamp((c-b)*k.w,-.12,.12),0.);}
+ if(k.y>0.){vec4 w=ivp*vec4(vec3(u,texture(uDep,u).r)*2.-1.,1.);vec3 p=w.xyz/w.w;
 #ifdef MOVERS
   for(int i=0;i<mN;i++)if(distance(p+eye.xyz,mP[i].xyz)<mP[i].w)p+=mO[i].xyz-mP[i].xyz;
 #endif
-  vec4 r=pvp*vec4(p+eye.xyz-peye.xyz,1.);vec2 v=clamp((t-(r.xy/r.w*.5+.5))*k.y,-.05,.05);
-  if(r.w>0.&&length(v*res.xy)>1.){vec3 s=c;float j=ign(gl_FragCoord.xy)-.5;for(int i=1;i<8;i++)s+=S(t+v*((float(i)+j)/8.-.5));c=s/8.;}}
- if(k.z>0.){float r=dot(q,q);c.r=mix(c.r,S(t+q*r*.018*k.z).r,.9);c.b=mix(c.b,S(t-q*r*.018*k.z).b,.9);c*=1.-r*.75*k.z;c+=(ign(gl_FragCoord.xy+mod(eye.w*61.,97.))-.5)*.022*k.z;}
+  vec4 r=pvp*vec4(p+eye.xyz-peye.xyz,1.);vec2 v=clamp((u-(r.xy/r.w*.5+.5))*k.y,-.05,.05);
+  if(r.w>0.&&length(v*res.xy)>1.){vec3 s=c;float j=ign(gl_FragCoord.xy)-.5;for(int i=1;i<8;i++)s+=S(u+v*((float(i)+j)/8.-.5));c=s/8.;}}
+ if(k.z>0.){float r=dot(q,q);vec3 A=S(u+q*r*.016*k.z),B=S(u-q*r*.016*k.z);vec3 s=(A+B+c)/3.;c=mix(c,vec3(mix(s.r,A.r,.8),s.g,mix(s.b,B.b,.8)),sat(r*2.4)); // sharp in the middle, softer and fringed towards the corners
+  c*=1.-r*1.05*k.z;c+=(ign(gl_FragCoord.xy+mod(eye.w*61.,97.))-.5)*.040*k.z*(1.25-lum(c));}
  o=vec4(c+(ign(gl_FragCoord.xy)-.5)/255.,1.);}
 )";
 }  // namespace fpv::glsl
