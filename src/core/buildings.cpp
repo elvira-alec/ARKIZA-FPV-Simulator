@@ -758,6 +758,23 @@ void yardWall(Build& b) {
            {{x0, -t * .8, z0 + h}, {x1, -t * .8, z1 + h}, {x1, t * .8, z1 + h}, {x0, t * .8, z0 + h}}, k, k);
   }
 }
+// Lean-to for wood and tools, 5.2 along x and open to -y. It stands beside houses. variant: colour of its boards.
+void shed(Build& b) {
+  const double L = 5.2, W = 3.2, H = 2.3, R = 2.9, z = b.low(L, W);
+  static const C boards[] = {{146, 106, 68}, {150, 120, 86}, {128, 112, 92}, {116, 84, 58}};
+  const C c = boards[(b.d.variant + 3) & 3];
+  b.box({0, 0, (z + .06) / 2}, {L + .3, W + .3, .06 - z}, kStone2);
+  for (int i = -1; i <= 1; i++) b.box({i * (L / 2 - .1), -W / 2 + .1, R / 2}, {.18, .18, R}, kDarkWood);
+  b.mat = 5;
+  b.box({0, W / 2 - .05, H / 2}, {L, .1, H}, c);
+  for (int s = -1; s <= 1; s += 2) b.box({s * (L / 2 - .05), .35, H / 2}, {.1, W - .8, H}, b.vary(c));
+  b.box({0, 0, (H + R) / 2 + .1}, {L + .7, W + .8, .12}, {112, 84, 66}, Quat::axis({1, 0, 0}, -std::atan2(R - H, W)));
+  for (int row = 0; row < 4; row++)  // split logs, stacked at the back
+    for (int i = 0; i < 2; i++) {
+      const double r = b.rnd(-.08, .08);
+      b.box({-L / 4 + i * L / 2 + r, W / 2 - .45, .26 + row * .38}, {L / 2 - .5, .7, .36}, b.vary({164, 122, 80}, .12));
+    }
+}
 // A plain cross, one post and one bar. It makes four corners of w x h: through the lower two, over the top and back through the
 // upper two. Striped, so that it is seen in time.
 void crossGate(Build& b) {
@@ -873,6 +890,7 @@ void addBuildings(std::map<std::string, PropFn>& m) {
                                   {"castle_ruin", castleRuin},
                                   {"cross_gate", crossGate},
                                   {"yard_wall", yardWall},
+                                  {"shed", shed},
                                   {"post", post},
                                   {"race_flag", raceFlag},
                                   {"dive_house", diveHouse}};
