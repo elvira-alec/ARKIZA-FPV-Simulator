@@ -89,7 +89,7 @@ In the logs the accelerometer shows no upward force 50 to 100 ms after a cut fro
 
 ## What is still open
 
-- Top speed of the Vapor X5: 128 km/h in `fpv_flighttest`. 165 km/h is reported for the heavier Vapor D5 with the same motors. The drag area and the zero-thrust airspeed of the Gemfan 5136 are estimates. A log with GPS would settle both.
+- Top speed, checked again in level flight: Vapor X5 128 km/h, Seeker3 145, Air75 II 67. GPS logs of freestyle 5-inch quads with low pitch propellers lie at [110 to 130 km/h](https://www.unmannedtechshop.co.uk/blogs/knowledge-base/fpv-drone-top-speed-how-fast-real-world-by-build-class) and a review of the Seeker3 names [about 150](https://oscarliang.com/deepspace-seeker3/). Less drag or a higher zero-thrust airspeed fits the race logs worse, so nothing was changed. One reviewer names [165 km/h](https://oscarliang.com/geprc-vapor-d5-o4/) for the heavier Vapor D5.
 - The Air75 II: thrust from the maker, everything about its drag, spool-up and battery sag is an estimate.
 - Prop wash: the mean thrust loss fits the TII flights. The strength of the shaking has not been compared with a gyro.
 

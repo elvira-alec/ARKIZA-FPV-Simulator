@@ -88,7 +88,8 @@ void Database::load(const std::string& dir) {
                      e["cda_m2"][0],
                      e["cda_m2"][1],
                      e["cda_m2"][2],
-                     e.value("inertia_factor", 1.0)};
+                     e.value("inertia_factor", 1.0),
+                     e.value("max_esc_mm", 1000.0) / 1000};
     }
     j = readJson(dir + "/quads.json");
     for (auto& e : j["quads"]) {
@@ -162,6 +163,9 @@ std::vector<std::string> validate(const Database& db, const QuadConfig& q) {
   if (p.diameter < f.minProp - 1e-6)
     e.push_back(fmt("Props too small for the frame: %s is %.0f mm across, but %s needs at least %.0f mm.", p.name.c_str(),
                     p.diameter * 1e3, f.name.c_str(), f.minProp * 1e3));
+  if (std::max(s.dims.x, s.dims.y) > f.maxEsc + 1e-6)
+    e.push_back(fmt("ESC too large for the frame: %s is %.0f mm long, but %s has room for %.0f mm.", s.name.c_str(),
+                    std::max(s.dims.x, s.dims.y) * 1e3, f.name.c_str(), f.maxEsc * 1e3));
   if (b.cells > s.cellsMax || b.cells < s.cellsMin)
     e.push_back(fmt("Battery voltage outside the ESC rating: %s is %dS, but %s accepts %dS to %dS.", b.name.c_str(), b.cells,
                     s.name.c_str(), s.cellsMin, s.cellsMax));
@@ -175,6 +179,31 @@ std::vector<std::string> validate(const Database& db, const QuadConfig& q) {
     e.push_back(fmt("Prop does not fit the motor shaft: %s has a %.1f mm bore, but %s has a %.1f mm shaft.", p.name.c_str(),
                     p.shaft, m.name.c_str(), m.shaft));
   return e;
+}
+bool fitPart(const Database& db, QuadConfig& q, Part part, const std::string& id) {
+  QuadConfig c = q;
+  c.kv = 0;
+  (part == Part::Frame   ? c.frame
+   : part == Part::Motor ? c.motor
+   : part == Part::Prop  ? c.prop
+   : part == Part::Esc   ? c.esc
+                         : c.battery) = id;
+  int best = 9;
+  auto test = [&](const std::string& m, const std::string& p, const std::string& b) {
+    const int n = (m != c.motor) + (p != c.prop) + (b != c.battery);
+    if (n >= best || (part == Part::Motor && m != c.motor) || (part == Part::Prop && p != c.prop) ||
+        (part == Part::Battery && b != c.battery))
+      return;
+    QuadConfig t = c;
+    t.motor = m, t.prop = p, t.battery = b;
+    if (validate(db, t).empty()) best = n, q = t;
+  };
+  test(c.motor, c.prop, c.battery);
+  if (best)
+    for (auto& [m, x] : db.motors)
+      for (auto& [p, y] : db.props)
+        for (auto& [b, z] : db.batteries) test(m, p, b);
+  return best < 9;
 }
 namespace {
 struct Mass {

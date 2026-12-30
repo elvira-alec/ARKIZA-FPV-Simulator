@@ -83,18 +83,20 @@ int main(int argc, char** argv) {
     {
       Craft c = fresh(3000);
       arm(c);
-      double best = 0;
-      for (int i = 0; i < 9000; i++) {
+      double best = 0, tilt = 60, at = 0;  // the steepest tilt that still holds the height
+      for (int i = 0; i < 14000; i++) {
         double pr, rr, y;
         toEuler(c.s.q, rr, pr, y);
         RcInput r;
         r.arm = 1;
         r.throttle = 1;
-        r.pitch = clampv((78 + pr) * 0.03 + 0 * rr, -0.5, 0.5);
+        tilt = clampv(tilt + 0.004 * clampv(c.s.vel.z, -3.0, 3.0), 30.0, 89.0);
+        r.pitch = clampv((clampv(tilt + 3 * c.s.vel.z, 20.0, 90.0) + pr) * 0.03, -0.5, 0.5);
         run(c, r, 1);
-        best = std::max(best, std::hypot(c.s.vel.x, c.s.vel.y));
+        const double v = std::hypot(c.s.vel.x, c.s.vel.y);
+        if (i > 3000 && std::fabs(c.s.vel.z) < 0.7 && v > best) best = v, at = -pr;
       }
-      printf("top speed at 78 deg tilt: %.0f km/h, battery %.1f V\n", best * 3.6, c.s.vbat);
+      printf("top speed in level flight: %.0f km/h at %.0f deg tilt, battery %.1f V\n", best * 3.6, at, c.s.vbat);
     }
     {
       Craft c = fresh(1000);

@@ -30,6 +30,30 @@ int main(int argc, char** argv) {
   db.load(data);
   // --- validator: presets pass, each rule fires on its own example
   for (auto& [id, q] : db.quads) CHECK(validate(db, q).empty(), "%s", id.c_str());
+  for (auto& [id, q] : db.quads) {  // every part on offer must fit and fly, and each drone needs a real choice
+    int fits[3] = {};
+    auto all = [&](const auto& parts, Part part, int& n) {
+      for (auto& [k, v] : parts) {
+        QuadConfig t = q;
+        if (!fitPart(db, t, part, k)) continue;
+        n++;
+        const QuadParams p = buildQuad(db, t);
+        const double tw = 4 * thrustBench(p, 1, 3.8 * p.cells).thrustG / (p.mass * 1000);
+        CHECK(tw > 2.5 && tw < 16, "%s with %s: thrust to weight %.1f", id.c_str(), k.c_str(), tw);
+      }
+    };
+    all(db.motors, Part::Motor, fits[0]), all(db.props, Part::Prop, fits[1]), all(db.batteries, Part::Battery, fits[2]);
+    printf("%s: %d motors, %d propellers, %d batteries fit\n", id.c_str(), fits[0], fits[1], fits[2]);
+    for (int n : fits) CHECK(n >= 3, "%s: %d", id.c_str(), n);
+  }
+  {
+    QuadConfig t = db.quads.at("air75");
+    CHECK(!fitPart(db, t, Part::Motor, "speedx2_2207e_1960") && t.motor == db.quads.at("air75").motor, "%s", t.motor.c_str());
+    CHECK(!fitPart(db, t, Part::Battery, "cnhl_1300_6s"), "%s", t.battery.c_str());
+    t = db.quads.at("light3");
+    CHECK(!fitPart(db, t, Part::Esc, "speedybee_f405v4_55a"), "%s", t.esc.c_str());
+    CHECK(!fitPart(db, t, Part::Prop, "gf5136") && !fitPart(db, t, Part::Battery, "lava2_480_1s"), "%s", t.prop.c_str());
+  }
   auto with = [&](const char* base, auto f) {
     QuadConfig q = db.quads.at(base);
     f(q);

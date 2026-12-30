@@ -41,6 +41,7 @@ struct Frame {
   V3 batteryPos;
   double cdaX, cdaY, cdaZ;
   double inertiaFactor = 1;  // inertia of the quad against the sum of its parts, where logs show a difference
+  double maxEsc = 1;         // longest side of the flight controller and ESC that has room on it
 };
 struct Extra {
   std::string name;
@@ -97,5 +98,9 @@ struct QuadParams {
   QuadConfig config;
   double motorTimeConstant() const { return jRotor * rEff / (ke * ke); }
 };
+// Puts part `id` on the quad. Where it clashes with another part (a 4S battery with a 6S motor), motor, propeller or battery
+// change with it, as few as possible. False, and nothing changed, when no build with this part fits the drone.
+enum class Part { Frame, Motor, Prop, Battery, Esc };
+bool fitPart(const Database&, QuadConfig&, Part, const std::string& id);
 QuadParams buildQuad(const Database&, const QuadConfig&);  // throws if validate() reports anything
 }  // namespace fpv

@@ -27,7 +27,7 @@ build/x64/fpv_flighttest data build/betaflight_sitl
 | Hover throttle | Hold still, read throttle | 20.8 % | 30.6 % | 19.4 % |
 | Punch-out height | Hover, full throttle, height gained after 1 s | 17.1 m | 8.1 m | 18.6 m |
 | Punch-out speed | Same, climb speed after 1 s | 28.2 m/s | 13.3 m/s | 30.6 m/s |
-| Top speed | Full throttle at 78° tilt until speed is steady | 128 km/h | 68 km/h | 142 km/h |
+| Top speed | Full throttle, level flight at the steepest tilt that holds the height | 128 km/h | 67 km/h | 145 km/h |
 | Long fall | Level, zero throttle for 12 s, sink speed | 17.7 m/s | 11.5 m/s | 18.4 m/s |
 | Roll step | Full stick roll (667°/s here), time to 50 % / 90 % | 22 / 45 ms | 20 / 39 ms | 15 / 42 ms |
 

@@ -63,12 +63,46 @@ escs.append(dict(id='taker_h60_60a',name='GEPRC F722 V2 + TAKER H60 60A',amp_per
 escs.append(dict(id='hakrc_f722_40a',name='HAKRC F722 + BLHeli_32 40A',amp_per_motor=40,cells=[2, 4],mass_g=17,dims_mm=[33, 33, 7],source='https://oscarliang.com/deepspace-seeker3/',estimate=['mass_g', 'dims_mm']))
 frames.append(dict(id='vapor_x5',name='GEPRC Vapor X5',wheelbase_mm=230,mass_g=206,arm_thickness_mm=5,arm_width_mm=13,body_mm=[165, 36, 32],max_prop_mm=133,min_prop_mm=100,max_stator_mm=[25, 9],max_battery_g=280,arm_angle_deg=51.6,ducted=False,props_out=False,battery_pos_mm=[-10, 0, 48],cda_m2=[0.0062, 0.023, 0.019],source="https://geprc.com/product/gep-vapor-x-o4-pro-frame/ (wheelbase, thicknesses, 206 g with all printed parts); arm angle measured in the maker's picture from above",estimate=['arm_width_mm', 'max_*', 'battery_pos_mm', 'cda_m2 (as for the Source One)', 'inertia_factor (from the log of a Mark4 5-inch, same class)'],inertia_factor=1.15))
 frames.append(dict(id='seeker3',name='DeepSpace Seeker3',wheelbase_mm=139,mass_g=50.4,arm_thickness_mm=3.5,arm_width_mm=7.5,body_mm=[125, 30, 28],max_prop_mm=77,min_prop_mm=60,max_stator_mm=[16, 5],max_battery_g=110,arm_angle_deg=52.2,ducted=False,props_out=False,battery_pos_mm=[-10, 0, 42],cda_m2=[0.003, 0.006, 0.0066],source='https://oscarliang.com/deepspace-seeker3/ (wheelbase, arms, plates); arm angle measured in the picture from below',estimate=['mass_g', 'cda_m2', 'max_*', 'battery_pos_mm']))
+# More real parts for the same frames: maker's or shop's figures, the rest is marked as an estimate.
+G='https://www.getfpv.com/'
+motors+=[
+ M('f1404_4600','T-Motor F1404 4600KV',4600,[14,4],9.3,138,246,0.6,20,[3,4],1.5,G+'t-motor-f1404-3800kv-4600kv-motor.html',['r_eff_mohm (from the 3800KV one, with 1/KV^2)','shaft_mm']),
+ M('f1507_3800','T-Motor F1507 3800KV',3800,[15,7],14.8,81,211,0.9,20,[3,4],1.5,G+'t-motor-f1507-v1-2700kv-3800kv-motor-cinewhoop-version.html',['r_eff_mohm (2.6 x DC, as measured for the 1505)','shaft_mm','r_mohm, idle_a (other listings differ)']),
+]
+def E(id,name,d,pitch,m,shaft,src):  # thrust and power between those of measured props of the same size, by pitch
+    if d>100: ct,cp=.142+.042*(pitch-3.6),.103+.008*(pitch-3.6)
+    else: ct,cp=.192+.058*(pitch-1.6),.190+.003*(pitch-1.6)
+    return P(id,name,d,pitch,3,m,round(ct,3),round(cp,3),shaft,src,['ct0, cp0 (from measured props of this size, by pitch)'])
+props+=[
+ E('hq51x46x3','HQProp DP 5.1x4.6x3',129.5,4.6,4.8,5,G+'hqprop-dp-5-1x4-6x3-propeller-set-of-4-light-teal.html'),
+ E('hq51x43x3','HQProp BMS 5.1x4.3x3 racing',129.5,4.3,4.26,5,G+'hqprop-bms-5-1x4-3x3-3-blade-racing-propeller-set-of-4-polycarbonate.html'),
+ E('hqj40','HQProp Juicy J40 5.1x4x3',129.5,4.0,3.4,5,G+'hqprop-juicy-j40-5-1x4x3-propeller-set-of-4.html'),
+ E('hqt3x15x3','HQProp T3x1.5x3',76.2,1.5,1.13,1.5,G+'propellers/mini-quad-propellers/hqprop-t3x1-5x3-propeller-set-of-4.html'),
+ E('hqt3x18x3','HQProp T3x1.8x3',76.2,1.8,1.2,1.5,G+'propellers/micro-quad-propellers/hqprop-3x1-8x3-1-5mm-3-blade-propeller-yellow-pink-set-of-4.html'),
+ E('hqt3x25x3','HQProp T3x2.5x3',76.2,2.5,1.35,1.5,G+'hqprop-t3x2-5x3-propeller-set-of-4.html'),
+]
+batteries+=[
+ B('rline_650_4s','Tattu R-Line 650 4S 95C',4,650,95,82,7,4.2,[61,31,25],'https://www.adorama.com/ta6504s1pt30.html'),
+ B('lava2_580_4s','BETAFPV LAVA II 580 4S 95C',4,580,95,55,8,4.2,[58,30,20],'https://betafpv.com/collections/batteries/products/lava-ii-4s-battery'),
+ B('lava2_680_4s','BETAFPV LAVA II 680 4S 95C',4,680,95,64.2,7,4.2,[60,30,22],'https://betafpv.com/collections/batteries/products/lava-ii-4s-battery'),
+ B('lava_850_4s','BETAFPV LAVA 850 4S 100C',4,850,100,98,5.5,4.2,[58,30,30],'https://betafpv.com/products/lava-series-4s-850mah-lipo-battery'),
+ B('bt20_450_1s','BETAFPV BT2.0 450 1S 30C',1,450,30,12.7,55,4.35,[62,15.5,6.7],'https://betafpv.com/products/bt2-0-450mah-1s-30c-battery-4pcs'),
+ B('bt20_300_1s','BETAFPV BT2.0 300 1S 30C',1,300,30,8.28,80,4.35,[67.3,11.8,6.1],'https://betafpv.com/collections/bfcm2026/products/bt2-0-300mah-1s-30c-battery-8pcs'),
+]
+for b in batteries:
+    if b['id'] in('lava2_580_4s','lava2_680_4s'): b['estimate'].append('dims_mm')
+escs=[e for e in escs if e['id']!='generic_3in_35a']
+frames=[f for f in frames if f['id']!='generic3']
+batteries=[b for b in batteries if b['id']!='lipo_650_4s']
+for f in frames:
+    if f['id']=='seeker3': f['max_stator_mm']=[16,7]
+    f['max_esc_mm']={'seeker3':36,'air75ii':30}.get(f['id'],50)
 json.dump(dict(motors=motors,props=props,batteries=batteries,escs=escs,frames=frames),open(root+'/components.json','w'),indent=1)
 X=lambda n,m,p,d:dict(name=n,mass_g=m,pos_mm=p,dims_mm=d)
 quads=[
  dict(id='freestyle5',name='GEPRC Vapor X5',frame='vapor_x5',motor='speedx2_2207e_1960',prop='gf5136',battery='cnhl_1300_6s',esc='taker_h60_60a',camera_tilt_deg=25,extras=[{'name': 'camera', 'mass_g': 9, 'pos_mm': [80, 0, 9], 'dims_mm': [20, 19, 19]}, {'name': 'vtx', 'mass_g': 28, 'pos_mm': [-55, 0, 11], 'dims_mm': [34, 25, 12]}, {'name': 'wires_capacitor_receiver', 'mass_g': 4, 'pos_mm': [-10, 0, 12], 'dims_mm': [60, 30, 12]}],cli=[],estimate=['extras (they bring the dry weight to the published 419.5 g)', 'camera_tilt_deg'],source='Dry weight 419.5 g with video unit, 230 mm: https://geprc.com/product/geprc-vapor-x5-hd-o3-freestyle-fpv-drone/'),
  dict(id='air75',name='BETAFPV Air75 II Freestyle',frame='air75ii',motor='bf0802_22000',prop='gf1614',battery='lava2_480_1s',esc='matrix_1s_ii',camera_tilt_deg=25,extras=[{'name': 'canopy_camera_wires', 'mass_g': 4.72, 'pos_mm': [6, 0, 14], 'dims_mm': [26, 22, 16]}],cli=['set yaw_motors_reversed = ON'],source='Dry weight 21.3 g, 0802 22000KV, GF1614, 75 mm: https://betafpv.com/products/air75-ii-brushless-whoop-quadcopter',estimate=['canopy_camera_wires mass is the remainder that brings dry weight to the published 21.3 g']),
- dict(id='light3',name='DeepSpace Seeker3',frame='seeker3',motor='aether_1505_4000',prop='hqt3x3x3',battery='lipo_650_4s',esc='hakrc_f722_40a',camera_tilt_deg=25,extras=[{'name': 'camera', 'mass_g': 9, 'pos_mm': [54, 0, 10], 'dims_mm': [20, 20, 20]}, {'name': 'vtx', 'mass_g': 24, 'pos_mm': [-34, 0, 11], 'dims_mm': [34, 25, 12]}, {'name': 'gps_mounts_wires', 'mass_g': 21.2, 'pos_mm': [10, 0, 16], 'dims_mm': [90, 26, 20]}],cli=[],estimate=['frame mass and extras (they bring the dry weight to the measured 178 g)', 'camera_tilt_deg'],source='Dry weight 178 g with video unit, 139 mm: https://oscarliang.com/deepspace-seeker3/'),
+ dict(id='light3',name='DeepSpace Seeker3',frame='seeker3',motor='aether_1505_4000',prop='hqt3x3x3',battery='lava2_680_4s',esc='hakrc_f722_40a',camera_tilt_deg=25,extras=[{'name': 'camera', 'mass_g': 9, 'pos_mm': [54, 0, 10], 'dims_mm': [20, 20, 20]}, {'name': 'vtx', 'mass_g': 24, 'pos_mm': [-34, 0, 11], 'dims_mm': [34, 25, 12]}, {'name': 'gps_mounts_wires', 'mass_g': 21.2, 'pos_mm': [10, 0, 16], 'dims_mm': [90, 26, 20]}],cli=[],estimate=['frame mass and extras (they bring the dry weight to the measured 178 g)', 'camera_tilt_deg'],source='Dry weight 178 g with video unit, 139 mm: https://oscarliang.com/deepspace-seeker3/'),
 ]
 json.dump(dict(quads=quads),open(root+'/quads.json','w'),indent=1)
 

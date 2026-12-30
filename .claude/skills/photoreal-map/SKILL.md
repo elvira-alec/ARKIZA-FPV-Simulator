@@ -20,7 +20,9 @@ pictures and from light worked out in advance. That is why it looks real and sti
 
 ## Steps
 
-1. **Shape.** Write the building in its own file next to `factory.cpp`, real sizes in metres, and register its prop. Give faces
+1. **Shape.** Decide first what the place is and how it was used: which building does what, how people, goods and cars got
+   from one to the next, what was added later. Main buildings differ in height, age, material and roof, and roads, yards, pipes
+   and fences join them. Loose objects may lie anywhere; buildings may not. Write the building in its own file next to `factory.cpp`, real sizes in metres, and register its prop. Give faces
    only the photographic materials (`rConcrete` to `rRubble` in `world.h`). Put `"photographs": "MAP"` into the map file.
    Leave gaps of 2.5 m or more where tracks go. Add the new source to `CMakeLists.txt` and `tools/bake.sh`.
 2. **Surfaces.** Copy `tools/looks/bando.json`, choose Poly Haven names (all CC0) and look at the pictures side by side first:
@@ -30,7 +32,15 @@ pictures and from light worked out in advance. That is why it looks real and sti
 3. **Objects.** List `things`, `decals` and `weeds` in the map file. Decals need the exact plane of the wall (`at`) and the
    direction it faces (`yaw_deg`); parts over a hole are left out by themselves. A new kind of object goes to the end of the
    solids in `tools/things.py` AND of `enum Thing`, with name, size and collision box in `world.cpp`.
-4. **Tracks.** Then `build/x64/test_tracks data MAP`: it plans and flies every track with the 5-inch and the Air75.
+4. **Tracks.** Every map has several racing courses, and a rework has at least as many as the map it replaces, of different
+   length and difficulty. Each course needs:
+   - its own start platform, on solid ground or a roof, clear of walls, props and the other platforms;
+   - gates and checkpoints with room for the 5-inch, and buildings that are part of the line instead of beside it;
+   - arrows that lead round obstacles to the next gate, never through a wall and never to a later gate.
+
+   Prove it, do not judge it from the map file: `build/x64/test_tracks data MAP` plans the arrows and flies every course with
+   the 5-inch and the Air75. Then look at the start platform and at the arrows of each course in pictures. Repeat both after
+   every change of shapes or objects, because a new wall can close a line that worked.
 5. **Light.** `tools/bake.sh CACHE MAP 48` to look at (about a minute), 256 rays for a release. Needed after every change of
    shapes or `things`; otherwise the game falls back to even light.
 6. **Look** at Low and High in the same spots: outside, a big room, the darkest corridor, the roof.
@@ -49,6 +59,11 @@ pictures and from light worked out in advance. That is why it looks real and sti
 - An invisible body: a face without a photographic material is not drawn on these maps.
 - Bluish dry floors: rough surfaces must hardly reflect the sky.
 - Colour noise in dark JPEG light: colours are faded out in the dark.
+
+## Reworking an existing map
+
+Keep the original map and its file, id, tracks and leaderboards. The rework is a new map with the same name and a 2. It may take
+the place of the original only when measured frame time on Low is no worse in the same views.
 
 ## Budget
 

@@ -1737,19 +1737,23 @@ struct App {
       nextQuad(r);
       return;
     }
-    if ((r = row(i++, y += d, "Frame", db.frames.at(c.frame).name, true))) own().frame = cycle(db.frames, c.frame, r);
-    if ((r = row(i++, y += d, "Motor", db.motors.at(c.motor).name, true)))
-      own().motor = cycle(db.motors, c.motor, r), own().kv = 0;
-    const double kv0 = db.motors.at(c.motor).kv, kv = c.kv > 0 ? c.kv : kv0;
-    if ((r = row(i++, y += d, "Motor KV", TextFormat("%.0f%s", kv, c.kv > 0 ? "  rewound" : ""), true))) {
-      double k = std::round((kv + r * (kv0 > 6000 ? 500 : 50)) / 10) * 10;
-      k = fpv::clampv(k, std::ceil(kv0 * .5), std::floor(kv0 * 1.6));
-      own().kv = std::fabs(k - kv0) < 6 ? 0 : k;
-    }
-    if ((r = row(i++, y += d, "Propeller", db.props.at(c.prop).name, true))) own().prop = cycle(db.props, c.prop, r);
-    if ((r = row(i++, y += d, "Battery", db.batteries.at(c.battery).name, true)))
-      own().battery = cycle(db.batteries, c.battery, r);
-    if ((r = row(i++, y += d, "ESC", db.escs.at(c.esc).name, true))) own().esc = cycle(db.escs, c.esc, r);
+    // Only parts that fit this drone are offered. A part that clashes with another one brings a matching one along.
+    auto choose = [&](const char* name, const auto& all, fpv::Part part, const std::string& now) {
+      if (!(r = row(i++, y += d, name, all.at(now).name, true))) return;
+      fpv::QuadConfig t = c;
+      for (std::string id = cycle(all, now, r); id != now; id = cycle(all, id, r))
+        if (fpv::fitPart(db, t, part, id)) {
+          auto& o = own();
+          o.frame = t.frame, o.motor = t.motor, o.prop = t.prop, o.battery = t.battery, o.esc = t.esc, o.kv = 0;
+          return;
+        }
+    };
+    const int first = i;
+    choose("Frame", db.frames, fpv::Part::Frame, c.frame);
+    choose("Motor", db.motors, fpv::Part::Motor, c.motor);
+    choose("Propeller", db.props, fpv::Part::Prop, c.prop);
+    choose("Battery", db.batteries, fpv::Part::Battery, c.battery);
+    choose("ESC", db.escs, fpv::Part::Esc, c.esc);
     const double most = db.frames.at(c.frame).maxBattery * 0.6, step = most > 0.05 ? 0.005 : 0.0005;
     if ((r = row(i++, y += d, "Extra weight", c.payload > 0 ? TextFormat("%.1f g", c.payload * 1000) : "none", true)))
       own().payload = fpv::clampv(c.payload + r * step, 0.0, std::floor(most / step) * step);
@@ -1830,7 +1834,30 @@ struct App {
       fpv::drawText(s * 55, s * 24.4f, s * 0.7f, size, {150, 175, 190}, false);
     }
     nav(i);
-    footer("Changing a stock quad makes a copy of your own.");
+    std::string about;  // the figures of the part under the cursor
+    if (sel == first) {
+      auto& f = db.frames.at(c.frame);
+      about = TextFormat("%.0f mm, %.0f g. Propellers %.0f to %.0f mm, stators up to %.0fx%.0f, battery up to %.0f g.",
+                         f.wheelbase * 1000, f.mass * 1000, f.minProp * 1000, f.maxProp * 1000, f.maxStatorD, f.maxStatorH,
+                         f.maxBattery * 1000);
+    } else if (sel == first + 1) {
+      auto& m = db.motors.at(c.motor);
+      about = TextFormat("%.0f KV, stator %.0fx%.1f mm, %.1f g, up to %.0f A, %dS to %dS, shaft %.1f mm.", m.kv, m.statorD,
+                         m.statorH, m.mass * 1000, m.iMax, m.cellsMin, m.cellsMax, m.shaft);
+      if (m.cellsMin == m.cellsMax) about.replace(about.find(TextFormat("%dS to ", m.cellsMin)), 6, "");
+    } else if (sel == first + 2) {
+      auto& p = db.props.at(c.prop);
+      about = TextFormat("%.1f inch, pitch %.1f inch, %d blades, %.2f g.", p.diameter / .0254, p.pitch / .0254, p.blades,
+                         p.mass * 1000);
+    } else if (sel == first + 3) {
+      auto& b = db.batteries.at(c.battery);
+      about = TextFormat("%dS, %.0f mAh, %.0fC, %.1f g, %.1f mOhm per cell, %.2f V full.", b.cells, b.mah, b.c, b.mass * 1000,
+                         b.rCell * 1000, b.vMax);
+    } else if (sel == first + 4) {
+      auto& e = db.escs.at(c.esc);
+      about = TextFormat("%.0f A per motor, %dS to %dS, %.1f g.", e.ampPerMotor, e.cellsMin, e.cellsMax, e.mass * 1000);
+    }
+    footer(about.empty() ? "Changing a stock quad makes a copy of your own." : about + " Only parts that fit are offered.");
   }
   static std::string ratesDir() { return (fs::path(configPath()).parent_path() / "rates").string(); }
   void importRates(const std::string& text, const std::string& from) {

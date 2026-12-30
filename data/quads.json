@@ -99,7 +99,7 @@
    "frame": "seeker3",
    "motor": "aether_1505_4000",
    "prop": "hqt3x3x3",
-   "battery": "lipo_650_4s",
+   "battery": "lava2_680_4s",
    "esc": "hakrc_f722_40a",
    "camera_tilt_deg": 25,
    "extras": [
