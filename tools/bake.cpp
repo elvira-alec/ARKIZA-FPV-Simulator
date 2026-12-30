@@ -1,5 +1,5 @@
 // Works out the light of a photographic map: fpv_bake data/maps/bando.json OUT [rays] [panorama.pfm]
-// Writes OUT_light.ppm (indirect light, square root of a third), OUT_way.ppm (where it comes from: x, y; sun), and the
+// Writes OUT_light.ppm (indirect light, cube root of a third), OUT_way.ppm (where it comes from: x, y; sun), and the
 // same two for the ground. Not part of the game; tools/bake.sh turns the results into the pictures that are.
 #include <atomic>
 #include <cstdio>
@@ -59,13 +59,16 @@ static void build(int id, int from, int to) {
           const bool low = (p[0][k] + p[1][k] + p[2][k]) / 3 < c;
           n0 += low;
           for (auto& q : p)
-            for (int m = 0; m < 3; m++) (low ? l0 : l1)[m] = std::min((low ? l0 : l1)[m], q[m]), (low ? h0 : h1)[m] = std::max((low ? h0 : h1)[m], q[m]);
+            for (int m = 0; m < 3; m++)
+              (low ? l0 : l1)[m] = std::min((low ? l0 : l1)[m], q[m]), (low ? h0 : h1)[m] = std::max((low ? h0 : h1)[m], q[m]);
         }
         const double v = n0 * area(l0, h0) + (to - from - n0) * area(l1, h1);
         if (n0 && n0 < to - from && v < best) best = v, ax = k, cut = c;
       }
     if (best < 1e29) {
-      const int m = int(std::partition(T.begin() + from, T.begin() + to, [&](const Tri& t) { return (t.a[ax] * 3 + t.e1[ax] + t.e2[ax]) / 3 < cut; }) - T.begin());
+      const int m = int(std::partition(T.begin() + from, T.begin() + to,
+                                       [&](const Tri& t) { return (t.a[ax] * 3 + t.e1[ax] + t.e2[ax]) / 3 < cut; }) -
+                        T.begin());
       b.left = gUsed, b.n = 0, gUsed += 2;
       N[id] = b;
       build(b.left, from, m), build(b.left + 1, m, to);
@@ -115,7 +118,7 @@ static int trace(V3 o, V3 d, double far_, double& dist, bool any) {
   dist = best;
   return hit;
 }
-static std::vector<F3> E, gE;        // indirect light so far
+static std::vector<F3> E, gE;          // indirect light so far
 static std::vector<float> sunA, gSun;  // share of the sun
 static F3 sunCol{3.23f, 2.87f, 2.05f};
 static Picture none;
@@ -162,7 +165,8 @@ static F3 leaving(const Tri& t, V3 p, V3 d) {  // what a surface sends back
   } else {
     if (dot(n, d) > 0) return {};
     const Chart& c = L.charts[t.chart];
-    const double x = c.x + 1.5 + (dot(p, c.U) - c.u0) / std::max(c.du, 1e-9), y = c.y + 1.5 + (dot(p, c.W) - c.w0) / std::max(c.dw, 1e-9);
+    const double x = c.x + 1.5 + (dot(p, c.U) - c.u0) / std::max(c.du, 1e-9),
+                 y = c.y + 1.5 + (dot(p, c.W) - c.w0) / std::max(c.dw, 1e-9);
     e = pick(E, L.w, L.h, x, y, c.x, c.y, c.x + c.w, c.y + c.h), s = pick(sunA, L.w, L.h, x, y, c.x, c.y, c.x + c.w, c.y + c.h);
   }
   return colour(t) * (e + sunCol * (s * (float)std::max(0., dot(n, W.theme.sun))));
@@ -200,7 +204,7 @@ static Got gather(V3 p, V3 n, int rays, Rng& r) {
     const int h = trace(p, d, 400, t, false);
     F3 c = h < 0 ? sky(d) : leaving(T[h], p + d * t, d);
     const float l = lum(c);
-    if (l > 6) c = c * (6 / l);
+    if (l > 4) c = c * (4 / l);
     g.e = g.e + c * (1.f / rays), g.way += d * (lum(c) / rays);
   }
   return g;
@@ -281,7 +285,8 @@ int main(int argc, char** argv) {
     for (int i = 0; i + 1 < t.n; i++) {
       auto P = [&](int a, int b) { return V3{(i + a) * t.cell - t.half, (j + b) * t.cell - t.half, t.at(i + a, j + b)}; };
       const V3 a = P(0, 0), b = P(1, 0), c = P(1, 1), d = P(0, 1);
-      T.push_back({a, b - a, c - a, norm(cross(b - a, c - a)), -1}), T.push_back({a, c - a, d - a, norm(cross(c - a, d - a)), -1});
+      T.push_back({a, b - a, c - a, norm(cross(b - a, c - a)), -1}),
+          T.push_back({a, c - a, d - a, norm(cross(c - a, d - a)), -1});
     }
   N.resize(T.size() * 2 + 2), gUsed = 1;
   build(0, 0, (int)T.size());
@@ -303,7 +308,8 @@ int main(int argc, char** argv) {
         float s = 0;
         for (int k = 0; k < 4; k++) {
           V3 p;
-          if (place(c, x + .25 + .5 * (k & 1) - .5, y + .25 + .5 * (k >> 1) - .5, p)) s += .25f * sunAt(p, W.faces[c.face].n, 6, r);
+          if (place(c, x + .25 + .5 * (k & 1) - .5, y + .25 + .5 * (k >> 1) - .5, p))
+            s += .25f * sunAt(p, W.faces[c.face].n, 6, r);
         }
         sunA[size_t(c.y + y) * L.w + c.x + x] = s;
       }
@@ -327,23 +333,40 @@ int main(int argc, char** argv) {
       for (int y = 0; y < c.h; y++)
         for (int x = 0; x < c.w; x++) {
           V3 p;
-          if ((ok[size_t(y) * c.w + x] = place(c, x, y, p))) g[size_t(y) * c.w + x] = gather(p, nn, k, r);
+          Got& o = g[size_t(y) * c.w + x];
+          if (!(ok[size_t(y) * c.w + x] = place(c, x, y, p))) continue;
+          o = gather(p, nn, k, r);
+          if (pass == 2 && lum(o.e) < .08f) {  // dark corners get four times the rays: few of them find any light
+            const Got m = gather(p, nn, k * 3, r);
+            o = {o.e * .25f + m.e * .75f, o.way * .25 + m.way * .75};
+          }
         }
-      for (int y = 0; y < c.h; y++)  // a small blur against the noise
+      // Against the noise: neighbours are averaged, but only where they are about as bright, so shadows keep their edges.
+      for (int step : {1, 1, 2}) {
+        auto from = g;
+        for (int y = 0; y < c.h; y++)
+          for (int x = 0; x < c.w; x++) {
+            F3 s;
+            V3 v;
+            float q = 0;
+            const bool here = ok[size_t(y) * c.w + x];
+            const float l0 = lum(from[size_t(y) * c.w + x].e) + .002f;
+            for (int b2 = -1; b2 <= 1; b2++)
+              for (int a2 = -1; a2 <= 1; a2++) {
+                const int X = x + a2 * step, Y = y + b2 * step;
+                if (X < 0 || Y < 0 || X >= c.w || Y >= c.h || !ok[size_t(Y) * c.w + X]) continue;
+                auto& o = from[size_t(Y) * c.w + X];
+                const float d = std::log((lum(o.e) + .002f) / l0) * (l0 > .1f ? 4.f : 1.6f),
+                            m = (a2 ? .5f : 1) * (b2 ? .5f : 1) * (here ? std::exp(-d * d) : 1);
+                s = s + o.e * m, v += o.way * m, q += m;
+              }
+            if (q > 0) g[size_t(y) * c.w + x] = {s * (1 / q), v * (1 / q)};
+          }
+      }
+      for (int y = 0; y < c.h; y++)
         for (int x = 0; x < c.w; x++) {
-          F3 s;
-          V3 v;
-          float q = 0;
-          for (int b = -1; b <= 1; b++)
-            for (int a = -1; a <= 1; a++) {
-              const int X = x + a, Y = y + b;
-              if (X < 0 || Y < 0 || X >= c.w || Y >= c.h || !ok[size_t(Y) * c.w + X]) continue;
-              const float m = (a ? .5f : 1) * (b ? .5f : 1);
-              auto& o = g[size_t(Y) * c.w + X];
-              s = s + o.e * m, v += o.way * m, q += m;
-            }
           const size_t d = size_t(c.y + y) * L.w + c.x + x;
-          if (q > 0) e2[d] = s * (1 / q), way[d] = v * (1 / q);
+          e2[d] = g[size_t(y) * c.w + x].e, way[d] = g[size_t(y) * c.w + x].way;
         }
     });
     parallel(G, [&](int y) {
@@ -358,7 +381,9 @@ int main(int argc, char** argv) {
     E = e2, gE = g2;
     fprintf(stderr, "bounce %d done\n", pass + 1);
   }
-  auto light = [](F3 c, uint8_t* o) { o[0] = by(std::sqrt(c.x / 3)), o[1] = by(std::sqrt(c.y / 3)), o[2] = by(std::sqrt(c.z / 3)); };
+  auto light = [](F3 c, uint8_t* o) {
+    o[0] = by(std::cbrt(c.x / 3)), o[1] = by(std::cbrt(c.y / 3)), o[2] = by(std::cbrt(c.z / 3));
+  };
   save(out + "_light.ppm", L.w, L.h, [&](size_t i, uint8_t* o) { light(E[i], o); });
   std::vector<int> own(n, -1);
   for (size_t i = 0; i < L.charts.size(); i++) {
@@ -382,7 +407,8 @@ int main(int argc, char** argv) {
     V3 p;
     double yaw, pitch;
   };
-  const View views[] = {{{-52, -14, 5}, 22, 2}, {{-27, -3, 2.4}, 8, 4}, {{4, 4, 5.6}, -20, -10}, {{39, -9, 5.2}, 90, 0}, {{62, 34, 14}, -140, -12}, {{-10, -40, 9}, 80, -6}};
+  const View views[] = {{{-52, -14, 5}, 22, 2}, {{-27, -3, 2.4}, 8, 4},    {{4, 4, 5.6}, -20, -10},
+                        {{39, -9, 5.2}, 90, 0}, {{62, 34, 14}, -140, -12}, {{-10, -40, 9}, 80, -6}};
   int id = 0;
   for (auto& w : views) {
     const int X = 800, Y = 450;

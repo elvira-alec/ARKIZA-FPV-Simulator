@@ -3,7 +3,9 @@
 #include <cstring>
 #include <memory>
 #include <chrono>
+#include <fstream>
 #include "../src/client/trial.h"
+#include "../src/render/real.h"
 #include "physics.h"
 using namespace fpv;
 static int fails = 0, checks = 0;
@@ -308,6 +310,25 @@ int main(int argc, char** argv) {
     CHECK(c.s.vbat > v1 + 1 && c.s.vbat < v0, "recovery %.2f", c.s.vbat);
     CHECK(c.s.usedAh > 0, "mAh");
   }
+  // --- server and players calculate every map themselves, on different processors: all must get the same one. When a map
+  // is changed on purpose, put the new number here.
+  {
+    const std::pair<const char*, double> maps[] = {{"bando", 20468079.8940}, {"open", 206309552.5172}, {"park", -33551968.0039},
+                                                   {"race", 148083874.4597}, {"site", 35544964.9488},  {"town", 139461790.6586}};
+    for (auto& [id, want] : maps) {
+      World w = World::load(data + "/maps/" + id + ".json");
+      double sum = 0;
+      for (size_t i = 0; i < w.solids.size(); i++) {
+        const V3 a = w.solids[i].lo, b = w.solids[i].hi;
+        sum += (a.x + 2 * a.y + 3 * a.z + 5 * b.x + 7 * b.y + 11 * b.z) * double(i % 97 + 1);
+      }
+      CHECK(std::fabs(sum - want) < 1e-2, "shape of the map %s: %.4f instead of %.4f", id, sum, want);
+      if (w.light.empty()) continue;
+      uint32_t key = 0;
+      std::ifstream(w.light + "/light.txt") >> key;
+      CHECK(realLayout(w).key == key, "the baked light of %s fits its walls, otherwise run tools/bake.sh", id);
+    }
+  }
   // --- rates: classic Betaflight values
   {
     Rates r;
@@ -361,7 +382,7 @@ int main(int argc, char** argv) {
     CHECK(a.pos.x == b.pos.x && a.q.w == b.q.w && a.motorW[2] == b.motorW[2], "determinism");
   }
   // --- maps load, laps count in order, collisions stop and crash
-  for (const char* m : {"race", "park", "open", "site", "town"}) {
+  for (const char* m : {"race", "park", "open", "site", "town", "bando"}) {
     World w = World::load(data + "/maps/" + m + ".json");
     QuadState s;
     resetQuad(s, p5, w);
@@ -370,7 +391,7 @@ int main(int argc, char** argv) {
     CHECK(!w.contact(s.pos + V3{0, 0, .3}, .1, n, d), "%s spawn is clear", m);
     CHECK(w.solids.size() > 200 && w.verts.size() < 900000, "%s has %zu solids", m, w.solids.size());
   }
-  for (const char* m : {"race", "park", "open", "site", "town"}) {  // laps on every track
+  for (const char* m : {"race", "park", "open", "site", "town", "bando"}) {  // laps on every track
     World w = World::load(data + "/maps/" + m + ".json");
     CHECK(w.tracks.size() >= 3, "%s has %zu tracks", m, w.tracks.size());
     for (auto& tr : w.tracks) {

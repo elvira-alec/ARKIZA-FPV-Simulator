@@ -437,7 +437,8 @@ void graveyard(Build& b) {  // low wall len x width with gaps of 4.5 at both end
       for (double y = W / 2 - 1.8; y > 4.9; y -= 2.6) {
         if (b.rnd() < .25) continue;
         double u = x + b.rnd(-.4, .4), v = s * (y + b.rnd(-.3, .3)), g = b.groundAt(u, v);
-        Quat r = turn(b.rnd(-.2, .2)) * Quat::axis({0, 1, 0}, b.rnd(-.12, .12));
+        const double lean = b.rnd(-.12, .12);
+        Quat r = turn(b.rnd(-.2, .2)) * Quat::axis({0, 1, 0}, lean);
         C c = b.vary(b.rnd() < .5 ? kStone : kStone2, .12);
         double k = b.rnd();
         if (k < .3) {
@@ -659,8 +660,8 @@ void sawmill(Build& b) {
     for (int row = 0; row < 4; row++)
       for (int i = 0; i < 6 - row; i++) {
         double x = side ? 13 : -13, y = -2.4 + (i + row * .5) * .86 - 6.4, g = b.groundAt(x, y);
-        log({x - 2.6 + b.rnd(-.3, .3), y, g + .4 + row * .74}, {x + 2.6 + b.rnd(-.3, .3), y, g + .4 + row * .74},
-            b.rnd(.38, .44));
+        const double r = b.rnd(.38, .44), x1 = x + 2.6 + b.rnd(-.3, .3), x0 = x - 2.6 + b.rnd(-.3, .3);
+        log({x0, y, g + .4 + row * .74}, {x1, y, g + .4 + row * .74}, r);
       }
   b.lump({6.5, -7.6, b.groundAt(6.5, -7.6) + .1}, {2, 1.6, 1.4}, {222, 186, 124}, 16, .12, false);  // sawdust
 }
@@ -899,8 +900,8 @@ void temple(Build& b) {
     double h = H * part;
     for (double u = 0; u < h - .1; u += 1.45) {
       double t = std::min(1.45, h - u);
-      b.cone({x + (part < 1 ? b.rnd(-.05, .05) : 0), y, f + .25 + u}, .56 - u * .018, .56 - (u + t) * .018, t, 10, b.vary(c, .05),
-             c);
+      const C k = b.vary(c, .05);
+      b.cone({x + (part < 1 ? b.rnd(-.05, .05) : 0), y, f + .25 + u}, .56 - u * .018, .56 - (u + t) * .018, t, 10, k, c);
     }
     if (part < 1) return;
     b.cone({x, y, f + .25 + H}, .44, .74, .36, 10, c, c);
@@ -931,7 +932,10 @@ void temple(Build& b) {
   for (int i = 0; i < 9; i++) {  // fallen drums
     double x = b.rnd(3, L / 2 + 5), y = -b.rnd(W / 2 + .5, W / 2 + 5), gz = b.groundAt(x, y);
     if (i % 3 == 2) {
-      b.box({x, y, gz + .3}, {b.rnd(1.4, 2.6), 1, .9}, b.vary(c), turn(b.rnd() * 3) * Quat::axis({1, 0, 0}, b.rnd(-.3, .3)));
+      const double lean = b.rnd(-.3, .3);
+      const Quat r = turn(b.rnd() * 3) * Quat::axis({1, 0, 0}, lean);
+      const C k = b.vary(c);
+      b.box({x, y, gz + .3}, {b.rnd(1.4, 2.6), 1, .9}, k, r);
       continue;
     }
     double a = b.rnd() * 6.28;

@@ -43,6 +43,7 @@ struct Picture {
 };
 Picture loadPicture(const std::string& path, int shrink = 1);  // JPEG; empty when it is not there
 std::vector<uint8_t> groundCover(const World&, int n);         // RGBA: asphalt, gravel, grass, puddles; n by n, whole terrain
+double softNoise(double x, double y, uint32_t seed);  // 0 to 1, smooth
 extern const char* const kRealNames[kReals];
 extern const float kRealTile[kReals];  // metres per repeat of the picture
 }  // namespace fpv

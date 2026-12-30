@@ -156,7 +156,7 @@ int main(int argc, char** argv) {
     checks++;
     if (!ok) fails++, printf("FAIL %s\n", what.c_str());
   };
-  for (const char* id : {"race", "park", "open", "site", "town"}) {
+  for (const char* id : {"race", "park", "open", "site", "town", "bando"}) {
     if (!only.empty() && only != id) continue;
     const World w = World::load(data + "/maps/" + id + ".json");
     for (size_t i = 0; i < w.tracks.size(); i++)

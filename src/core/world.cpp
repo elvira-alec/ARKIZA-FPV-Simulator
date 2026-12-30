@@ -376,7 +376,8 @@ World World::load(const std::string& path) {
     w.size = j["size"];
     w.spawnYaw = j["spawn_yaw_deg"].get<double>() * kPi / 180;
     w.waterZ = j.value("water_z", -1e9);
-    if (j.contains("photographs")) w.light = path.substr(0, path.find_last_of("/\\") + 1) + "../" + j["photographs"].get<std::string>();
+    if (j.contains("photographs"))
+      w.light = path.substr(0, path.find_last_of("/\\") + 1) + "../" + j["photographs"].get<std::string>();
     if (j.contains("theme")) {
       auto& t = j["theme"];
       auto c = [&](const char* k, Color3& o) {
@@ -408,7 +409,12 @@ World World::load(const std::string& path) {
       pad.pos = {x, y, top + rise};
       pad.yaw = yaw;
       pad.variant = variant;
+      const size_t from = w.faces.size();
       addProp(w, pad);
+      for (size_t f = from; f < w.faces.size() && !w.light.empty(); f++) {  // on photographic maps weathered like the rest
+        const bool deck = std::fabs(w.faces[f].n.z) > .9;
+        w.faces[f].mat = deck ? rWood : rRust, w.faces[f].c = deck ? Color3{122, 106, 86} : Color3{92, 60, 43};
+      }
       return pad.pos;
     };
     w.spawn = platform(j["spawn"][0], j["spawn"][1], w.spawnYaw, 0.35, 0);

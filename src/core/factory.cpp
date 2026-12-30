@@ -113,18 +113,22 @@ struct Factory {
   // Bent reinforcement along a broken edge.
   void rebar(V3 a, V3 e, V3 out, int n) {
     for (int i = 0; i < n; i++) {
-      const V3 p = a + (e - a) * ((i + b.rnd(.2, .8)) / n), m = p + out * b.rnd(.15, .4) + V3{0, 0, b.rnd(-.12, .05)};
+      const V3 p = a + (e - a) * ((i + b.rnd(.2, .8)) / n), sag{0, 0, b.rnd(-.12, .05)}, m = p + out * b.rnd(.15, .4) + sag;
       rod(p, m, .012, sRust, 4, false);
-      rod(m, m + out * b.rnd(.05, .25) + V3{b.rnd(-.1, .1), b.rnd(-.1, .1), b.rnd(-.3, .1)}, .012, sRust, 4, false);
+      const V3 bend{b.rnd(-.1, .1), b.rnd(-.1, .1), b.rnd(-.3, .1)};
+      rod(m, m + out * b.rnd(.05, .25) + bend, .012, sRust, 4, false);
     }
   }
   void rubble(double x, double y, double z, double r, int n, double big = .45) {
     for (int i = 0; i < n; i++) {
       const double a = b.rnd(0, 6.28), d = r * std::sqrt(b.rnd()), s = big * (.25 + .75 * b.rnd() * (1 - d / r * .6)),
                    up = (1 - d / r) * r * .22 * b.rnd();
+      const double taper = b.rnd(.6, 1), yaw = b.rnd(0, 6), lean = b.rnd(0, .9);
+      const V3 ax{b.rnd(-1, 1), b.rnd(-1, 1), .3};
+      const Skin& k = b.rnd() < .25 ? sBrick : sRubble;
       turned({x + d * std::cos(a), y + d * std::sin(a), z + up + s * .1},
-             {s * b.rnd(.8, 1.6), s * b.rnd(.6, 1.1), s * b.rnd(.25, .7)}, b.rnd() < .25 ? sBrick : sRubble,
-             Quat::axis({b.rnd(-1, 1), b.rnd(-1, 1), .3}, b.rnd(0, .9)) * Quat::axis({0, 0, 1}, b.rnd(0, 6)), b.rnd(.6, 1));
+             {s * b.rnd(.8, 1.6), s * b.rnd(.6, 1.1), s * b.rnd(.25, .7)}, k, Quat::axis(ax, lean) * Quat::axis({0, 0, 1}, yaw),
+             taper);
     }
   }
   // Steel window bars, some of them missing.
@@ -363,6 +367,7 @@ void Factory::office() {
       if (j && (k + j) % 3 == 2) o.push_back({y + 3.8, y + 5.6, a + .4, a + 2.3});
     }
     w.push_back({-1.7, 1.7, k ? a + 9 : a, k ? a + 9 : a + 2.6});
+    if (k == 3) w.push_back({1.5, 5.2, a, a + 2.5});  // knocked through
     if (k == 0) o.push_back({1.2, 4.8, a, a + 2.6});
     if (k == 3) o.push_back({6.6, Y, a, 30});
     wall(false, c0, -Y + .15, Y - .15, a, e, .16, sOffice, sOffice, w),
@@ -425,8 +430,8 @@ void Factory::boilers() {
 }
 void Factory::chimney(double x, double y) {
   const int n = 12;
-  const double zs[6] = {-.4, 2.5, 8, 14.5, 21, 27}, ro[6] = {2.3, 2.24, 2.12, 1.98, 1.84, 1.72},
-               ri[6] = {1.8, 1.8, 1.72, 1.6, 1.48, 1.38};
+  const double zs[6] = {-.4, 3.9, 8.8, 14.5, 21, 27}, ro[6] = {2.3, 2.24, 2.12, 1.98, 1.84, 1.72},
+               ri[6] = {1.92, 1.9, 1.78, 1.64, 1.5, 1.4};
   for (int k = 0; k < 5; k++)
     for (int i = 0; i < n; i++) {
       if (k == 0 && (i % 6 == 0 || i % 6 == 5)) continue;  // openings to the east and west, where the flue came in
@@ -528,12 +533,15 @@ void Factory::yard() {
   rod({-40.7, -20, 5.85}, {-40.7, 13.6, 5.85}, .26, sSheet, 8), rod({-39.8, -13, 5.78}, {-39.8, 13.6, 5.78}, .19, sRust, 8);
   rod({-39.8, -13, 5.78}, {-39.3, -16.4, .4}, .19, sRust, 8);
   // Odds and ends.
+  const double drums[9][3] = {
+      {-34.9, -9.6, 0},  {-34.2, -9.9, 0},   {-34.6, -8.9, 0},    {-33.5, -10.1, 0}, {-33.9, -9.2, 0},
+      {-32.8, -8.5, .4}, {-35.4, -7.6, 1.9}, {-32.6, -10.9, 2.7}, {-34.3, -6.7, 5.6}};  // x, y, turn; 5 stand
   for (int i = 0; i < 9; i++) {
-    const double a = b.rnd(0, 6.28), x = -34.2 + b.rnd(-1.6, 1.6), y = -9 + b.rnd(-1.6, 1.6);
+    const double x = drums[i][0], y = drums[i][1], a = drums[i][2];
     if (i < 5)
       rod({x, y, 0}, {x, y, .88}, .29, i & 1 ? sBlue : sRust, 12);
     else
-      rod({x, y, .29}, {x + .88 * std::cos(a), y + .88 * std::sin(a), .29}, .29, sRust, 12);
+      rod({x, y, .29}, {x + .88 * std::cos(a), y + .88 * std::sin(a), .29}, .29, i == 6 ? sBlue : sRust, 12);
   }
   for (int i = 0; i < 6; i++) {
     turned({19.5 + b.rnd(-.06, .06), -16.2 + b.rnd(-.06, .06), .07 + .145 * i}, {1.2, .8, .025}, sWood,

@@ -9,11 +9,11 @@ from PIL import Image
 LAYERS = {  # ours: (theirs, size of colour, size of relief)
     'concrete': ('dirty_concrete', 1024, 1024), 'floor': ('rough_plasterbrick_05', 1024, 1024),
     'plaster': ('damaged_plaster', 1024, 1024), 'office': ('peeling_painted_wall', 1024, 1024),
-    'brick': ('factory_brick', 1024, 1024), 'rust': ('rusty_metal_04', 512, 512),
-    'sheet': ('rusty_painted_metal', 1024, 512), 'wood': ('weathered_planks', 512, 512),
+    'brick': ('red_bricks_04', 1024, 1024), 'rust': ('rusty_metal_04', 512, 512),
+    'wood': ('weathered_planks', 512, 512),
     'tiles': ('long_white_tiles', 512, 512), 'roof': ('concrete_floor_02', 1024, 512),
-    'rubble': ('concrete_debris', 1024, 512), 'asphalt': ('asphalt_02', 1024, 1024),
-    'grass': ('forrest_ground_01', 1024, 1024)}
+    'rubble': ('concrete_debris', 1024, 512), 'asphalt': ('asphalt_02', 1024, 512),
+    'grass': ('forrest_ground_01', 1024, 512)}
 SKY = 'driving_school'
 cache, out = sys.argv[1:3]
 os.makedirs(cache, exist_ok=True), os.makedirs(out, exist_ok=True)
@@ -32,20 +32,35 @@ def texture(n, maps):
                 pass
     raise SystemExit(f'{n}: no {maps}')
 total = 0
-def save(img, name, q):
+def save(img, name, q, sub=2):
     global total
     f = os.path.join(out, name)
-    img.save(f, quality=q, optimize=True, progressive=False, subsampling=2 if q < 84 else 0)
+    img.save(f, quality=q, optimize=True, progressive=False, subsampling=sub)
     total += os.path.getsize(f)
 for ours, (n, a, b) in LAYERS.items():
-    save(texture(n, ['diff', 'col', 'diffuse']).convert('RGB').resize((a, a), Image.LANCZOS), ours + '.jpg', 78)
+    col = texture(n, ['diff', 'col', 'diffuse']).convert('RGB').resize((a, a), Image.LANCZOS)
+    if ours == 'brick':  # taken in evening light
+        col = Image.blend(col.convert('L').convert('RGB'), col, .62)
+    save(col, ours + '.jpg', 78)
     nor = texture(n, ['nor_gl']).convert('RGB').resize((b, b), Image.LANCZOS)
     h = np.asarray(texture(n, ['disp', 'height'])).astype(np.float64)
     h = h[..., 0] if h.ndim > 2 else h
     lo, hi = np.percentile(h, [.5, 99.5])
     h = Image.fromarray((np.clip((h - lo) / max(hi - lo, 1e-6), 0, 1) * 255).astype(np.uint8)).resize((b, b), Image.LANCZOS)
     r, g, _ = nor.split()
-    save(Image.merge('RGB', (r, g, h)), ours + '_n.jpg', 84)
+    save(Image.merge('RGB', (r, g, h)), ours + '_n.jpg', 76, 0)
+# Painted metal: spots of rust eat through a layer of light paint that the game tints.
+spots = np.asarray(texture('rusty_metal_02', ['diff'])).astype(np.float64)[..., :3]
+grain = np.asarray(texture('green_metal_rust', ['diff']).convert('L')).astype(np.float64)
+rust = np.asarray(texture('rusty_metal_04', ['diff']).convert('RGB')).astype(np.float64)
+m = np.clip((1 - spots[..., 2] / np.maximum(spots[..., 0], 1) - .50) / .35, 0, 1)[..., None]
+paint = np.repeat((185 * (grain / grain.mean()) ** .8)[..., None], 3, 2) * (.80 + .20 * spots[..., :1] / spots[..., 0].max())
+save(Image.fromarray(np.clip(paint * (1 - m) + rust * 1.1 * m, 0, 255).astype(np.uint8)).resize((512, 512), Image.LANCZOS), 'sheet.jpg', 80, 0)
+soft = cv2.GaussianBlur(np.tile(m[..., 0], (2, 2)), (0, 0), 1.2)
+gx, gy = (np.roll(soft, -1, 1) - np.roll(soft, 1, 1)), (np.roll(soft, -1, 0) - np.roll(soft, 1, 0))
+relief = np.stack([.5 + gx * 1.2, .5 - gy * 1.2, .85 - soft * .6], -1)[512:1536, 512:1536]
+relief = np.roll(relief, (512, 512), (0, 1))
+save(Image.fromarray((np.clip(relief, 0, 1) * 255).astype(np.uint8)).resize((512, 512), Image.LANCZOS), 'sheet_n.jpg', 76, 0)
 hdr = cv2.imread(get(f'HDRIs/hdr/4k/{SKY}_4k.hdr'), -1)[..., 2::-1].astype(np.float64)
 H, W = hdr.shape[:2]
 lum = hdr @ np.array([.2126, .7152, .0722])

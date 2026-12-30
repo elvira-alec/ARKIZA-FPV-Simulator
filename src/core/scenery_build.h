@@ -22,6 +22,8 @@ struct Build {
   uint8_t mat = 255;  // surface pattern of the next solids: 0 grass 1 dirt 2 rock 3 leaves 4 masonry 5 planks 6 tiles 7 brick 8
                       // concrete 9 metal
   Build(World& w_, const PropDef& d_) : w(w_), d(d_), o(d_.pos), q(Quat::axis({0, 0, 1}, d_.yaw)), s(d_.scale) {}
+  // Never two calls among the arguments of one function: compilers differ in their order, and server and players would get
+  // different maps. Inside { } the order is fixed. test_core compares the maps with the numbers they must have.
   double rnd() { return hash01(d.seed, ++k, 91); }
   double rnd(double a, double b) { return a + (b - a) * rnd(); }
   C vary(C c, double amt = 0.06) {

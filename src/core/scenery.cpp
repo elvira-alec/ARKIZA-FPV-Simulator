@@ -10,8 +10,9 @@ void pine(Build& b) {
   for (int i = 0; i < 4; i++) {
     double t = i / 4.0, z = h * (0.16 + 0.205 * i);
     C c{uint8_t(g.r + 14 * i), uint8_t(g.g + 11 * i), uint8_t(g.b + 6 * i)};
+    const V3 tilt{b.rnd(-1, 1), b.rnd(-1, 1), 0};  // one after the other: see Build::rnd()
     b.cone({b.rnd(-.06, .06), b.rnd(-.06, .06), z}, r * (1 - 0.72 * t), r * 0.10 * (1 - t), h * 0.34, 7, c, c,
-           Quat::axis({b.rnd(-1, 1), b.rnd(-1, 1), 0}, 0.05));
+           Quat::axis(tilt, 0.05));
   }
 }
 void oak(Build& b, C leaf, double tall = 1) {
@@ -23,7 +24,8 @@ void oak(Build& b, C leaf, double tall = 1) {
     double a = a0 + i * 2 * kPi / n, d = b.rnd(0.9, 1.4);
     V3 c{d * std::cos(a), d * std::sin(a), h + b.rnd(0.3, 1.1)};
     b.beam({0, 0, h * 0.7}, c, 0.13, kBark, 4, 0.06);
-    b.lump(c, {b.rnd(1.2, 1.7), b.rnd(1.2, 1.7), b.rnd(1.0, 1.4)}, b.vary(leaf, 0.12));
+    const C k = b.vary(leaf, 0.12);
+    b.lump(c, {b.rnd(1.2, 1.7), b.rnd(1.2, 1.7), b.rnd(1.0, 1.4)}, k);
   }
   b.lump({0, 0, h + 1.7}, {1.6, 1.6, 1.4}, b.vary(leaf, 0.12), 16);
 }
@@ -32,9 +34,10 @@ void birch(Build& b, C leaf) {
   for (int i = 0; i < 6; i++)
     b.cone({0, 0, h * i / 6 - (i ? 0 : 0.4)}, 0.13 - 0.013 * i, 0.117 - 0.013 * i, h / 6 + (i ? 0 : 0.4), 5,
            i & 1 ? C{210, 206, 196} : kWhite, kWhite);
-  for (int i = 0; i < 4; i++)
-    b.lump({b.rnd(-.5, .5), b.rnd(-.5, .5), h * (0.55 + 0.16 * i)}, {1.25 - 0.2 * i, 1.25 - 0.2 * i, 0.95}, b.vary(leaf, 0.1),
-           12);
+  for (int i = 0; i < 4; i++) {
+    const C k = b.vary(leaf, 0.1);
+    b.lump({b.rnd(-.5, .5), b.rnd(-.5, .5), h * (0.55 + 0.16 * i)}, {1.25 - 0.2 * i, 1.25 - 0.2 * i, 0.95}, k, 12);
+  }
 }
 void palm(Build& b) {
   double h = b.rnd(5, 7.5), lean = b.rnd(0.6, 1.6);
@@ -131,7 +134,8 @@ void archWay(Build& b, double depth, double pier, C c1, C c2, bool deck) {
     int n = 4;
     for (int i = 0; i < n; i++) {
       double lo = i ? spring * i / n : z, hi = spring * (i + 1) / n;
-      b.box({b.rnd(-.03, .03), s * (r + pier / 2 + b.rnd(-.03, .03)), (lo + hi) / 2}, {depth * b.rnd(.97, 1.03), pier, hi - lo},
+      const double deep = depth * b.rnd(.97, 1.03);
+      b.box({b.rnd(-.03, .03), s * (r + pier / 2 + b.rnd(-.03, .03)), (lo + hi) / 2}, {deep, pier, hi - lo},
             col(i + (s > 0)));
     }
     b.box({0, s * (r + pier / 2), spring + 0.02}, {depth + 0.25, pier + 0.25, 0.22}, c2);
@@ -184,9 +188,10 @@ void ruinArch(Build& b) {
   double e = b.d.w / 2 + 1.4;
   for (int s = -1; s <= 1; s += 2) {
     double h = b.d.h * b.rnd(0.45, 0.8);
-    for (int i = 0; i < 4; i++)
-      b.box({b.rnd(-.05, .05), s * (e + 0.6 + i * 0.95), h * (1 - i * 0.24) / 2 - 0.5}, {1.0, 0.95, h * (1 - i * 0.24) + 1},
-            b.vary({166, 156, 136}));
+    for (int i = 0; i < 4; i++) {
+      const C c = b.vary({166, 156, 136});
+      b.box({b.rnd(-.05, .05), s * (e + 0.6 + i * 0.95), h * (1 - i * 0.24) / 2 - 0.5}, {1.0, 0.95, h * (1 - i * 0.24) + 1}, c);
+    }
     b.lump({b.rnd(-1.4, 1.4), s * (e + 2.4), 0.1}, {.8, .7, .5}, kStone2, 11);
   }
 }
@@ -198,12 +203,13 @@ void rockArch(Build& b) {  // natural arch
     b.lump({0, s * (w / 2 + 1.75), h * 0.18}, {1.9, 1.7, h * 0.52}, c, 16, 0.12);
     b.lump({0.2, s * (w / 2 + 1.55), h * 0.62}, {1.6, 1.45, h * 0.40}, b.vary(c), 15, 0.12);
     b.lump({0, s * (w / 2 + 1.5), h * 0.93 + 0.35}, {1.55, 1.4, 1.45 + h * 0.06}, b.vary(c), 14, 0.08);
-    b.lump({b.rnd(-.8, .8), s * (w / 2 + 3.6), 0.2}, {1.5, 1.4, 1.3}, b.vary(c), 13);
+    const C k = b.vary(c);
+    b.lump({b.rnd(-.8, .8), s * (w / 2 + 3.6), 0.2}, {1.5, 1.4, 1.3}, k, 13);
   }
   for (int i = 0; i < 5; i++) {
     double a = kPi * (0.12 + 0.76 * i / 4);
-    b.lump({b.rnd(-.2, .2), r * std::cos(a) * 1.05, h + 0.95 + 0.75 * std::sin(a)}, {1.45, r * 0.42 + 0.35, 1.02}, b.vary(c), 14,
-           0.10);
+    const C k = b.vary(c);
+    b.lump({b.rnd(-.2, .2), r * std::cos(a) * 1.05, h + 0.95 + 0.75 * std::sin(a)}, {1.45, r * 0.42 + 0.35, 1.02}, k, 14, 0.10);
   }
   b.lump({0.3, 0.8, h + 2.45}, {0.9, 1.1, 0.35}, {96, 138, 72}, 11);
 }
@@ -504,9 +510,11 @@ void aqueduct(Build& b) {  // row of tall arches along y; one has fallen
   }
   for (int i = 0; i < n; i++) {
     if (i == miss) {
-      for (int k = 0; k < 6; k++)
+      for (int k = 0; k < 6; k++) {
+        const C c = b.vary(c2);
         b.lump({b.rnd(-1.6, 1.6), (i - n / 2.0 + .5) * pitch + b.rnd(-1.8, 1.8), b.groundAt(0, (i - n / 2.0 + .5) * pitch) + .2},
-               {.7, .6, .5}, b.vary(c2), 11);
+               {.7, .6, .5}, c, 11);
+      }
       continue;
     }
     double y = (i - n / 2.0 + .5) * pitch;
@@ -548,8 +556,9 @@ void henge(Build& b) {
     for (int s = -1; s <= 1; s += 2) {
       if (s > 0 && i == 4) continue;
       V3 p = r.rot({R, s * 1.35, 0});
-      b.box({p.x, p.y, 1.8 + b.groundAt(p.x, p.y) - .3}, {.8, 1.0, 4.2}, b.vary({150, 148, 142}, .08),
-            r * Quat::axis({b.rnd(-1, 1), b.rnd(-1, 1), 0}, .05), .88);
+      const V3 tilt{b.rnd(-1, 1), b.rnd(-1, 1), 0};
+      b.box({p.x, p.y, 1.8 + b.groundAt(p.x, p.y) - .3}, {.8, 1.0, 4.2}, b.vary({150, 148, 142}, .08), r * Quat::axis(tilt, .05),
+            .88);
     }
     if (i != 4 && i != 7) b.box(r.rot({R, 0, 3.95}), {.9, 3.9, .7}, b.vary({158, 154, 146}, .08), r);
   }

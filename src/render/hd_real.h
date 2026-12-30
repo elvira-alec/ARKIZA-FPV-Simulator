@@ -13,8 +13,9 @@ uniform sampler2DArray rA,rN;uniform sampler2D rL,rW,rSky;uniform float rTurn,rF
 const float TL[13]=float[13](3.,3.,3.,3.,2.,1.5,2.,1.5,1.6,3.,1.5,4.,2.6);
 const float DEP[13]=float[13](.012,.022,.022,.007,.016,.003,.045,.010,.004,.012,.05,.016,.05);
 const float RG[13]=float[13](.86,.80,.88,.62,.90,.72,.60,.85,.28,.92,.92,.84,.95);
+vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);} // some light always finds its way in
 vec3 skyAt(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,-1.,1.))/PI*16./9.;vec3 c=textureLod(rSky,vec2(u,min(v,.93)),l).rgb;return c*c*4.;}
-float sunReal(vec3 wp,vec3 n,float baked){if(o1.x<.5)return baked;
+float sunReal(vec3 wp,vec3 n,float baked){baked=sat((baked-.07)/.88);if(o1.x<.5)return baked;
  float rot=ign(gl_FragCoord.xy)*6.2832;int taps=o1.x<1.5?4:o1.x<2.5?8:16;
  float s=cascade(0,wp,n,rot,taps);if(s<0.)s=cascade(1,wp,n,rot,taps);return s<0.?baked:s;}
 vec2 dig(vec2 u,float L,vec3 v,float dep,float d,vec2 dx,vec2 dy){ // relief: march the view ray through the heights
@@ -48,6 +49,7 @@ void main(){
    alb=mix(alb,A2*(wall?(li==3?.85:.8):1.15)*mix(.45,1.,smoothstep(.65,.68,m)),k);g=mix(g,(C2.xy*2.-1.)*1.2,k);rough=mix(rough,.92,k);}
   else alb*=mix(1.18,1.,smoothstep(.60,.632,m)*.0+step(m,.622)); // the lifted rim catches the light
  }
+ if(li==6){float ru=smoothstep(.25,.55,1.-A.b/max(A.r,.01));alb=mix(alb,A*.85,ru);rough=mix(.42,.9,ru);}
  if(li<=4||li==9){ // water runs down from every ledge; dirt gathers where nobody walks
   if(wall){float run=texture(uNoise,vec2(q.x*.42,wp.z*.022)).b*.65+texture(uNoise,vec2(q.x*1.7,wp.z*.06+.5)).a*.35;
    alb*=mix(vec3(.50,.47,.42),vec3(1.06),smoothstep(.30,.60,run+.10*(mid.a-.5)));}
@@ -59,13 +61,13 @@ void main(){
   alb=mix(alb,li==5?vec3(.10,.045,.025):alb*1.25+.02,w*.75);
   float r=smoothstep(.03,0.,e)*sat(1.3-d*.06);vec3 out_=normalize(V-N*dot(V,N)+1e-4);g+=vec2(dot(out_,T),dot(out_,B))*r*.5;}
  if(o4.x>.5&&li==1&&!wall&&N.z>0.){ // puddles, where the roof lets the rain in
-  float p=texture(uNoise,wp.xy*.052+.21).r*.7+mid.r*.25-ht*.10;wet=smoothstep(.475,.53,p);}
+  float p=texture(uNoise,wp.xy*.052+.21).r*.7+mid.r*.25-ht*.10;wet=smoothstep(.505,.55,p);}
  if((li==9||li==0)&&N.z>.6){float mo=smoothstep(.50,.72,big.b*.6+mid.r*.45)*texture(rW,lm).b;alb=mix(alb,vec3(.060,.078,.022)*(.6+ht),mo*.7);}
  alb*=mix(1.,.55,wet);rough=mix(rough,.07,smoothstep(.4,1.,wet));g*=1.-smoothstep(.5,1.,wet);f0=mix(f0,.03,wet);
  g=clamp(g,vec2(-.95),vec2(.95));vec3 gn=normalize(vec3(g,1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
- vec3 E=texture(rL,lm).rgb;E*=E*3.;vec3 W=texture(rW,lm).rgb;float cav=mix(1.,.62+.38*smoothstep(.0,.55,ht),1.-wet);
- float open=sat(lum(E)*1.6-.2)*step(-.2,N.z);
- o=shine(wp,N,gn,V,T,B,alb,n,rough,f0,cav,E,W.xy*2.-1.,W.b,li==1?sat(open+.25*wet):open);}
+ vec3 E=lit3(texture(rL,lm).rgb);vec3 W=texture(rW,lm).rgb;float cav=mix(1.,.62+.38*smoothstep(.0,.55,ht),1.-wet);
+ float open=sat(lum(E)*1.9-.10)*step(-.2,N.z);
+ o=shine(wp,N,gn,V,T,B,alb,n,rough,f0,cav,E,W.xy*2.-1.,W.b,open);}
 )";
 inline const char* kRealGroundV = R"(
 layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;out vec3 wp;out vec3 vn;void main(){wp=aP;vn=aN;gl_Position=vp*vec4(aP-eye.xyz,1.);}
@@ -88,7 +90,7 @@ void main(){
  float wet=smoothstep(.45,.62,k.a+.25*(mid.r-.5)-ht*.12*(1.-k.a))*sat(1.-k.b*2.);float damp=smoothstep(.05,.5,k.a);
  alb*=mix(1.,.55,damp);rough=mix(rough,.05,wet);g*=1.-wet;
  vec3 gn=normalize(vec3(clamp(g,-.9,.9),1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
- vec2 l=p/100.*.5+.5;float out_=smoothstep(92.,99.,max(abs(p.x),abs(p.y)));vec3 E=texture(rL,clamp(l,.004,.996)).rgb;E*=E*3.;vec3 W=texture(rW,clamp(l,.004,.996)).rgb;
+ vec2 l=p/100.*.5+.5;float out_=smoothstep(92.,99.,max(abs(p.x),abs(p.y)));vec3 E=texture(rL,clamp(l,.004,.996)).rgb;E=lit3(E);vec3 W=texture(rW,clamp(l,.004,.996)).rgb;
  E=mix(E,rEdge,out_);W=mix(W,vec3(.5,.5,1.),out_);
  o=shine(wp,N,gn,V,T,B,alb,n,rough,mix(.035,.022,wet),mix(1.,.55+.45*smoothstep(0.,.5,ht),1.-wet),E,W.xy*2.-1.,W.b,1.);}
 )";
@@ -101,7 +103,7 @@ void main(){vec4 q=ivp*vec4(t*2.-1.,1.,1.);vec3 d=normalize(q.xyz/q.w);vec3 c=sk
 inline const char* kRealEyeF = R"(
 in vec2 t;out vec4 o;uniform sampler2D uCol;
 void main(){float s=0.,w=0.;for(int i=0;i<64;i++){vec2 u=fract(vec2(float(i)+.5,float(i)*24.+.5)/vec2(64.,39.)+eye.w*vec2(.37,.61));float k=1.2-dot(u-.5,u-.5)*2.;s+=log(clamp(lum(textureLod(uCol,u,0.).rgb),.002,4.))*k;w+=k;}
- o=vec4(clamp(pow(.20/exp(s/w),.72),.85,9.));}
+ o=vec4(clamp(pow(.225/exp(s/w),.86),.95,22.));}
 )";
 }  // namespace fpv::glsl
 namespace fpv {
@@ -121,7 +123,7 @@ struct RealGL {
   double rimZ = 0;
   std::vector<Buf> apron;
 } R;
-const char* const kLayer[13] = {"concrete", "floor", "plaster", "office", "brick", "rust",   "sheet",
+const char* const kLayer[13] = {"concrete", "floor", "plaster", "office", "brick",   "rust", "sheet",
                                 "wood",     "tiles", "roof",    "rubble", "asphalt", "grass"};
 bool realMap(const World& w) { return !w.light.empty(); }
 Tex picture(const std::string& f, bool repeatX, int internal = GL_RGB8) {
@@ -154,7 +156,8 @@ void realBuild(const World& w) {
       glGenTextures(1, t);
       glActiveTexture(GL_TEXTURE0);
       glBindTexture(GL_TEXTURE_2D_ARRAY, *t);
-      glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, t == &R.colour ? GL_SRGB8 : GL_RGB8, size, size, 13, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+      glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, t == &R.colour ? GL_SRGB8 : GL_RGB8, size, size, 13, 0, GL_RGB, GL_UNSIGNED_BYTE,
+                   nullptr);
       glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
       std::vector<Picture> pics(13);
       std::vector<std::thread> th;
@@ -175,8 +178,8 @@ void realBuild(const World& w) {
                   const double u = X - a, v = Y - c;
                   for (int q = 0; q < 3; q++) {
                     auto at = [&](int i2, int j2) { return p.px[(size_t(j2 % p.h) * p.w + i2 % p.w) * 3 + q]; };
-                    b.px[(size_t(y) * size + x) * 3 + q] =
-                        uint8_t((at(a, c) * (1 - u) + at(a + 1, c) * u) * (1 - v) + (at(a, c + 1) * (1 - u) + at(a + 1, c + 1) * u) * v + .5);
+                    b.px[(size_t(y) * size + x) * 3 + q] = uint8_t((at(a, c) * (1 - u) + at(a + 1, c) * u) * (1 - v) +
+                                                                   (at(a, c + 1) * (1 - u) + at(a + 1, c + 1) * u) * v + .5);
                   }
                 }
               p = std::move(b);
@@ -220,13 +223,25 @@ void realBuild(const World& w) {
   auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
     glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, s, (void*)o);
   };
-  at(0, 3, GL_FLOAT, false, offsetof(RealVtx, p)), at(1, 2, GL_FLOAT, false, offsetof(RealVtx, uv)), at(2, 2, GL_FLOAT, false, offsetof(RealVtx, lm));
-  at(3, 4, GL_FLOAT, false, offsetof(RealVtx, edge)), at(4, 3, GL_BYTE, true, offsetof(RealVtx, n)), at(6, 3, GL_BYTE, true, offsetof(RealVtx, t));
+  at(0, 3, GL_FLOAT, false, offsetof(RealVtx, p)), at(1, 2, GL_FLOAT, false, offsetof(RealVtx, uv)),
+      at(2, 2, GL_FLOAT, false, offsetof(RealVtx, lm));
+  at(3, 4, GL_FLOAT, false, offsetof(RealVtx, edge)), at(4, 3, GL_BYTE, true, offsetof(RealVtx, n)),
+      at(6, 3, GL_BYTE, true, offsetof(RealVtx, t));
   at(7, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, c)), at(8, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, m));
   glDisableVertexAttribArray(5), glVertexAttrib4f(5, 0, 0, 0, 0);  // tells the shadow pass that nothing here has holes
   glBindVertexArray(0);
   for (Tex* t : {&R.light, &R.way, &R.gLight, &R.gWay, &R.cover, &R.pano}) drop(*t);
-  R.light = picture(dir + "light.jpg", false), R.way = picture(dir + "way.jpg", false);
+  std::ifstream kf(dir + "light.txt");
+  uint32_t key = 0;
+  kf >> key;
+  if (key == L.key)
+    R.light = picture(dir + "light.jpg", false), R.way = picture(dir + "way.jpg", false);
+  else {  // the shapes changed since the light was worked out: even light is better than wrong light
+    fprintf(stderr, "%slight.jpg does not fit this map any more, run tools/bake.sh\n", dir.c_str());
+    const uint8_t e[3] = {80, 80, 82}, f[3] = {128, 128, 255};
+    R.light = tex(1, 1, GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE, e, true, false),
+    R.way = tex(1, 1, GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE, f, true, false);
+  }
   {
     const double e = w.terrain.half, f = 1500;
     std::vector<Vtx> v;
@@ -234,7 +249,8 @@ void realBuild(const World& w) {
       const V3 p[4] = {{x0, y0, 0}, {x1, y0, 0}, {x1, y1, 0}, {x0, y1, 0}};
       for (int k : {0, 1, 2, 0, 2, 3}) {
         const bool rim = std::max(std::fabs(p[k].x), std::fabs(p[k].y)) < e + 1;
-        v.push_back(vertex({p[k].x, p[k].y, rim ? w.ground(p[k].x, p[k].y) - .05 : R.rimZ}, {0, 0, 1}, {1, 0, 0}, 0, 0, 0, {}, 0));
+        v.push_back(
+            vertex({p[k].x, p[k].y, rim ? w.ground(p[k].x, p[k].y) - .05 : R.rimZ}, {0, 0, 1}, {1, 0, 0}, 0, 0, 0, {}, 0));
       }
     };
     R.rimZ = 0;
@@ -259,7 +275,7 @@ void realBuild(const World& w) {
       for (int x = 0; x < p.w; x += 3, k++)
         for (int q = 0; q < 3; q++) {
           const double v = p.px[(size_t(y) * p.w + x) * 3 + q] / 255.;
-          c[q] += std::min(v * v * scale, 1.5);
+          c[q] += std::min((scale < 4 ? v : 1) * v * v * scale, 1.5);
         }
     for (int q = 0; q < 3; q++) o[q] = float(c[q] / k);
   };
@@ -289,8 +305,10 @@ void realDraw() {
     glUniform3fv(p.at("rMean"), 13, R.mean[0]);
   };
   common(R.wall, R.light.id, R.way.id);
+  glEnable(GL_CULL_FACE);
   glBindVertexArray(R.vao);
   glDrawArrays(GL_TRIANGLES, 0, R.n);
+  glDisable(GL_CULL_FACE);
   common(R.ground, R.gLight.id, R.gWay.id);
   R.ground.tex("rCover", 15, R.cover.id), glUniform3fv(R.ground.at("rEdge"), 1, R.edge);
   drawBufs(S.ground, S.full, true, false), drawBufs(R.apron, S.full, true, false);

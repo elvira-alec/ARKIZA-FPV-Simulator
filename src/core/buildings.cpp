@@ -317,13 +317,18 @@ void container(Build& b) { containerAt(b, {0, 0, 0}, {}, crateColour(b), b.d.var
 void containerStack(Build& b) {  // two columns with a slot between, one bridging on top
   C c = crateColour(b);
   for (int s = -1; s <= 1; s += 2) {
-    containerAt(b, {0, s * 2.6, 0}, {}, crateColour(b), b.rnd() < .6);
-    if (b.rnd() < .75)
-      containerAt(b, {b.rnd(-.8, .8), s * 2.6, 2.75}, yawQ(b.rnd(-.06, .06)), crateColour(b), b.rnd() < .5);
-    else
+    const bool open = b.rnd() < .6;
+    containerAt(b, {0, s * 2.6, 0}, {}, crateColour(b), open);
+    if (b.rnd() < .75) {
+      const bool up = b.rnd() < .5;
+      const C k = crateColour(b);
+      const Quat r = yawQ(b.rnd(-.06, .06));
+      containerAt(b, {b.rnd(-.8, .8), s * 2.6, 2.75}, r, k, up);
+    } else
       containerAt(b, {0, s * 2.6, 2.75}, {}, c, true);
   }
-  containerAt(b, {b.rnd(-1, 1), 0, 5.5}, yawQ(kPi / 2), crateColour(b), true);
+  c = crateColour(b);
+  containerAt(b, {b.rnd(-1, 1), 0, 5.5}, yawQ(kPi / 2), c, true);
 }
 void tubeWalls(Build& b, V3 o, double r, double L, int n, C c) {  // concrete pipe along x
   for (int i = 0; i < n; i++) {
@@ -408,8 +413,10 @@ void launchPad(Build& b) {  // the top is at height 0, the legs reach into slopi
 }
 void beamStack(Build& b) {
   for (int k = 0; k < 3; k++)
-    for (int i = 0; i < 4 - k; i++)
-      b.box({b.rnd(-.3, .3), (i - (3 - k) / 2.) * .45, .2 + k * .36}, {6.5, .3, .32}, b.vary(b.d.variant ? kPlank : kRust, .08));
+    for (int i = 0; i < 4 - k; i++) {
+      const C c = b.vary(b.d.variant ? kPlank : kRust, .08);
+      b.box({b.rnd(-.3, .3), (i - (3 - k) / 2.) * .45, .2 + k * .36}, {6.5, .3, .32}, c);
+    }
 }
 void spoil(Build& b) {
   C c{146, 112, 78};
@@ -422,8 +429,8 @@ void hoarding(Build& b) {
   for (int i = 0; i < n; i++) {
     double x = -L / 2 + (i + .5) * L / n, g = b.groundAt(x, 0);
     if (b.rnd() < .07) continue;
-    b.box({x, 0, g + 1}, {L / n - .04, .07, 2.3}, i % 4 == 1 ? kWhite : b.vary({64, 112, 150}, .05),
-          Quat::axis({1, 0, 0}, b.rnd(-.03, .03)));
+    const Quat r = Quat::axis({1, 0, 0}, b.rnd(-.03, .03));
+    b.box({x, 0, g + 1}, {L / n - .04, .07, 2.3}, i % 4 == 1 ? kWhite : b.vary({64, 112, 150}, .05), r);
   }
 }
 void barrier(Build& b) {
@@ -489,8 +496,10 @@ void lightMast(Build& b) {
 }
 void struts(Build& b) {  // beams across an excavation, along y
   double W = b.d.w ? b.d.w : 16;
-  for (int i = -1; i <= 1; i++)
-    b.beam({i * 5., -W / 2, b.rnd(-.3, .3)}, {i * 5. + b.rnd(-1, 1), W / 2, b.rnd(-.3, .3)}, .28, kRust, 6);
+  for (int i = -1; i <= 1; i++) {
+    const V3 e{i * 5. + b.rnd(-1, 1), W / 2, b.rnd(-.3, .3)};
+    b.beam({i * 5., -W / 2, b.rnd(-.3, .3)}, e, .28, kRust, 6);
+  }
 }
 // ---- old town ----
 void townhouse(Build& b) {  // variant 0 solid, 1 passage through the ground floor, 2 gutted shell
@@ -568,7 +577,9 @@ void stall(Build& b) {
 void crates(Build& b) {
   for (int i = 0; i < 4; i++) {
     double a = b.rnd(.5, .95);
-    b.box({b.rnd(-1, 1), b.rnd(-.8, .8), a / 2}, {a, a, a}, b.vary(kWood, .12), yawQ(b.rnd(-.7, .7)));
+    const Quat r = yawQ(b.rnd(-.7, .7));
+    const C c = b.vary(kWood, .12);
+    b.box({b.rnd(-1, 1), b.rnd(-.8, .8), a / 2}, {a, a, a}, c, r);
   }
   b.cone({1.2, .5, 0}, .36, .36, 1, 8, kDarkWood, kWood);
 }
@@ -577,7 +588,8 @@ void laundry(Build& b) {  // line across a street along y
   b.beam({0, -W / 2, 0}, {0, W / 2, 0}, .025, kIron, 4);
   for (double y = -W / 2 + .8; y < W / 2 - .5; y += b.rnd(.8, 1.3)) {
     double h = b.rnd(.6, 1.1);
-    b.box({0, y, -h / 2}, {.05, b.rnd(.5, .75), h}, b.vary({212, 206, 210}, .2));
+    const C c = b.vary({212, 206, 210}, .2);
+    b.box({0, y, -h / 2}, {.05, b.rnd(.5, .75), h}, c);
   }
 }
 void fountain(Build& b) {

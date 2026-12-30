@@ -246,6 +246,10 @@ inline void materialTexture(int t, std::vector<uint8_t>& rgba) {
 }
 // The material of a scenery face, read from its colour unless the builder named one.
 inline Mat materialOf(const Face& f) {
+  if (f.mat >= rConcrete && f.mat < rEnd) {  // photographic maps without their photographs
+    static const Mat k[] = {kConcrete, kConcrete, kConcrete, kConcrete, kBrick, kMetal, kMetal, kPlanks, kTiles, kConcrete, kRock};
+    return k[f.mat - rConcrete];
+  }
   if (f.mat != kPlain) return (Mat)f.mat;
   double r = f.c.r, g = f.c.g, b = f.c.b, hi = std::max({r, g, b}), lo = std::min({r, g, b}), v = hi / 255,
          s = hi > 0 ? (hi - lo) / hi : 0, h = 0;

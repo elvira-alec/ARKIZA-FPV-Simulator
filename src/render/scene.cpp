@@ -450,6 +450,9 @@ static void buildSky(const Theme& t) {
   }
   m.upload();
 }
+namespace {
+bool lowReal();
+}
 static void buildWorld(const World& w) {
   gW.uid = w.uid;
   gSun = w.theme.sun;
@@ -458,6 +461,7 @@ static void buildWorld(const World& w) {
   int cells = clampv((int)(2 * E / 45), 6, 20);
   for (Layer* l : {&gW.ground, &gW.props, &gW.detail, &gW.shadow, &gW.water}) l->reset(E, cells);
   gW.back = {};
+  if (lowReal()) return;  // drawn by scene_real.h
   for (int j = 0; j + 1 < t.n; j++)
     for (int i = 0; i + 1 < t.n; i++) {
       double X = i * t.cell - E, Y = j * t.cell - E;
@@ -660,11 +664,14 @@ static void lookFrom(const Camera& c, double w, double h) {
       for (int k = 0; k < 4; k++) gMvp[i * 4 + j] += m[i * 4 + k] * p[k * 4 + j];
     }
 }
+}  // namespace fpv
+#include "scene_real.h"
+namespace fpv {
 void beginScene(const Camera& c, int w, int h, const World& world) {
   if (gHooks.begin) rlDrawRenderBatchActive();
   gHooked = gHooks.begin && gHooks.begin(c, w, h, world);
   if (!gW.shader) loadShader();
-  if (gW.uid != world.uid && !gHooked) buildWorld(world);
+  if (gW.uid != world.uid && !gHooked) lowBuild(world), buildWorld(world);
   gSun = world.theme.sun;
   gCur = &world;
   gEye = c.pos;
@@ -742,6 +749,11 @@ void drawWorld(const Gate* gate) {
   rlDrawRenderBatchActive();
   double fd = w.theme.fogDist;
   gW.drawn = 0;
+  if (gR.ok && gR.uid == w.uid) {
+    lowDraw(w);
+    if (gate) drawCheckpoint(*gate, 1);
+    return;
+  }
   setMaterial(fd, 0.92, 0);
   rlEnableBackfaceCulling();
   drawLayer(gW.props, gOpt.range < 1 ? 700 * gOpt.range : 1e9);

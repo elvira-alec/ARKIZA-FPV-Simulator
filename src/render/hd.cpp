@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -1254,7 +1255,7 @@ void drawAmbient(const World& w, const Camera& c, V3 quad, double radius, double
     out.push_back({p,
                    .011 + .012 * hash01(i, 6, 4),
                    {255, 250, 226},
-                   (.30 + .6 * sun) * clampv((l - .5) / 1.5, 0.0, 1.0) * clampv((B / 2 - l) / 3, 0.0, 1.0)});
+                   (w.light.empty() ? 1. : .16) * (.30 + .6 * sun) * clampv((l - .5) / 1.5, 0.0, 1.0) * clampv((B / 2 - l) / 3, 0.0, 1.0)});
   }
   // Leaves let go of the trees around.
   owedLeaf += dt * 5 * lvl;
