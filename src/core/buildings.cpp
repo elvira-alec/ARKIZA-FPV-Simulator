@@ -761,7 +761,7 @@ void yardWall(Build& b) {
 // A plain cross, one post and one bar. It makes four corners of w x h: through the lower two, over the top and back through the
 // upper two. Striped, so that it is seen in time.
 void crossGate(Build& b) {
-  const double w = b.d.w, h = b.d.h, t = .2, z = .35, mid = z + h + .18, top = z + 2 * (h + .18);
+  const double w = b.d.w, h = b.d.h, t = .28, z = .35, mid = z + h + .18, top = z + 2 * (h + .18);
   const C c = trackColour(b);
   b.mat = 9;
   const int n = 6;

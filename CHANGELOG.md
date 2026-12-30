@@ -10,7 +10,8 @@ The newest part is shown in the game when it offers the update. One short line f
 - The ruined castle in Castle Ruins (both) is a real castle now instead of a maze: gatehouse, ward, great hall, cloister, chapel and keep, with wide openings. Lost Halls runs through it on a new, easier line.
 - New: the cross post, a plain "+" with four corners. Through the lower two, up and over, back through the upper two. Tight circuits of about 20 seconds with it in Castle Ruins 2, Alpine Valley 2, Lighthouse Island 2, Old Town 2 and the Abandoned Factory.
 - Photographed surfaces no longer show their repeats: every wall starts elsewhere in the picture, the ground has no straight rows, and large spots are taken out.
-- Their cottages are hollow, with open doors, windows and roof windows. New track Village Doors in Castle Ruins 2 and Lighthouse Island 2.
+- The cottages of the three new maps are hollow, with open doors, windows and roof windows. New track Village Doors in Castle Ruins 2 and Lighthouse Island 2.
+- Low graphics on the photographed maps no longer work on what lies outside the picture.
 - Prop wash and rough air now shake the drones as much as the gyros of real 5-inch and 3.5-inch quads show: less after a throttle cut than before, and a little life in steady flight.
 
 ## 1.0.22
