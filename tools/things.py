@@ -65,7 +65,7 @@ def model(name):
                 nor = acc(a['NORMAL']) @ np.linalg.inv(m[:3, :3])
                 nor /= np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-9)
                 up = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)  # y up becomes z up
-                parts.append((n.get('name', ''), pos @ up.T, nor @ up.T, acc(a['TEXCOORD_0'])[:, :2].astype(float),
+                parts.append((n.get('name', ''), pos @ up.T, nor @ up.T, acc(a[min(k for k in a if 'TEXCOORD' in k)])[:, :2].astype(float) if any('TEXCOORD' in k for k in a) else np.zeros((len(pos), 2)),
                               acc(p['indices'])[:, 0].astype(np.uint32), p.get('material', 0)))
         for c in n.get('children', []):
             walk(c, m)
@@ -131,9 +131,10 @@ def solid(name, cells, budgets, size=None, tint=1.0):
         uv[q] = (np.clip(u, .002, .998) * s + [x, y]) / SIZE
     print(f'{name:28s}', [len(j) // 3 for _, j in lods], 'of', len(I) // 3, 'size', e.round(2), 'uv', U.min(0).round(2), U.max(0).round(2))
     meshes.append((name, e, [(P[u], N[u], uv[u], j) for u, j in lods]))
-def card(name, x, y, w, h, wide=1.2, copies=1, turn=0.0):
+def card(name, x, y, w, h, wide=1.2, copies=1, turn=0.0, tree=None):
     """A photograph of a plant, taken from the side without perspective. Returns its real width and height.
-    The scans hold several sprigs in a row; they are gathered into one clump, wide times their height across."""
+    The scans hold several sprigs in a row; they are gathered into one clump, wide times their height across.
+    tree: only the parts with this in their name, as they stand."""
     parts, pics, alpha = model(name)
     rng = np.random.default_rng(5)
     tallest = max(np.ptp(p[1][:, 2]) for p in parts)
@@ -145,7 +146,14 @@ def card(name, x, y, w, h, wide=1.2, copies=1, turn=0.0):
             t = ((k * len(parts) + i + .5) / (len(parts) * copies) - .5) * 2
             grow = 1 - .45 * abs(t) * rng.uniform(.5, 1)
             clump.append((p[0], c @ m.T * grow + [t * wide * tallest / 2, rng.uniform(-.3, .3) * wide * tallest, 0], p[2] @ m.T) + p[3:])
-    parts = clump if len(clump) > 1 else parts
+    parts = clump if len(clump) > 1 and tree is None else parts
+    if tree is not None:
+        parts = [p for p in parts if tree in p[0]]
+        low = min(p[1][:, 2].min() for p in parts)
+        foot = np.concatenate([p[1][p[1][:, 2] < low + .5] for p in parts])
+        mid = np.array([*np.median(foot[:, :2], 0), 0])
+        parts = [(p[0], p[1] - mid) + p[2:] for p in parts]
+        whole = sum(np.linalg.norm(np.cross(p[1][p[4][1::3]] - p[1][p[4][0::3]], p[1][p[4][2::3]] - p[1][p[4][0::3]]), axis=1).sum() for p in parts)
     q = 3
     P, C, A, Z = [], [], [], []
     for p in parts:
@@ -154,7 +162,7 @@ def card(name, x, y, w, h, wide=1.2, copies=1, turn=0.0):
         area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
         if area.sum() <= 0:
             continue
-        pick = rng.choice(len(tri), 6000000 // len(parts), p=area / area.sum())
+        pick = rng.choice(len(tri), 6000000 // len(parts) if tree is None else int(9e6 * area.sum() / whole), p=area / area.sum())
         r1, r2 = np.sqrt(rng.random(len(pick))), rng.random(len(pick))
         k = np.stack([1 - r1, r1 * (1 - r2), r1 * r2], 1)
         pos = sum(p[1][tri[pick, i]] * k[:, i:i + 1] for i in range(3))
@@ -177,7 +185,9 @@ def card(name, x, y, w, h, wide=1.2, copies=1, turn=0.0):
     x0, x1 = np.percentile(X, [.3, 99.7])
     z0, z1 = max(np.percentile(Zz, .3), -.02), Zz.max()
     s = min((w - 4) / (x1 - x0), (h - 3) / (z1 - z0)) * q
-    cx = (x0 + x1) / 2
+    cx = (x0 + x1) / 2 if tree is None else 0
+    if tree is not None:
+        s = min((w - 4) / 2 / max(-x0, x1), (h - 3) / (z1 - z0)) * q
     px = np.floor((X - cx) * s + w * q / 2).astype(int)
     py = np.floor(h * q - q - (Zz - z0) * s).astype(int)
     ok = (px >= 0) & (px < w * q) & (py >= 0) & (py < h * q)
@@ -316,17 +326,20 @@ solid('concrete_road_barrier', [(256, 768, 256)], [420, 120])
 solid('dead_tree_trunk_02', [(1536, 0, 512)], [600, 180])
 cards = [card('shrub_02', 0, 1536, 512, 512, .8), card('nettle_plant', 512, 1536, 256, 512, .5, 2), card('grass_medium_01', 768, 1536, 512, 256, 1.6, 2),
          card('weed_plant_02', 768, 1792, 256, 256, .8, 3), card('grass_medium_02', 1024, 1792, 256, 256, .7, 3), card('fern_02', 1280, 1792, 256, 256, .6),
-         card('dandelion_01', 1280, 1536, 256, 256, .8, 3), card('shrub_04', 1536, 1792, 512, 256)]
+         card('dandelion_01', 1280, 1536, 256, 256, .8, 3), card('shrub_04', 1536, 1792, 512, 256),
+         # trees
+         card('fir_tree_01', 512, 0, 256, 512, tree='_a_'), card('fir_tree_01', 768, 0, 256, 512, tree='_b_'), card('jacaranda_tree', 0, 1024, 512, 512, tree=''),
+         card('tree_small_02', 512, 1024, 512, 512, tree=''), card('island_tree_02', 512, 768, 512, 256, tree='')]
 CARD = [(0, 1536, 512, 512), (512, 1536, 256, 512), (768, 1536, 512, 256), (768, 1792, 256, 256), (1024, 1792, 256, 256),
-        (1280, 1792, 256, 256), (1280, 1536, 256, 256), (1536, 1792, 512, 256)]
+        (1280, 1792, 256, 256), (1280, 1536, 256, 256), (1536, 1792, 512, 256), (512, 0, 256, 512), (768, 0, 256, 512), (0, 1024, 512, 512),
+        (512, 1024, 512, 512), (512, 768, 512, 256)]
 piece(1024, 512, 1024, 512, 'ARKIZA', 'RubikBubbles-Regular', (40, 170, 200), (235, 235, 225), (18, 16, 24), (220, 70, 120), 11)
-# 0, 1024 to 1024, 1536 is free (decal 1)
 tag(1024, 1024, 512, 256, 'send it', 'SedgwickAveDisplay-Regular', (228, 226, 218), 31, 6, True)
 tag(1536, 1024, 512, 256, 'FULL THROTTLE', 'PermanentMarker-Regular', (190, 34, 34), 37, 4)
 tag(1024, 1280, 512, 256, 'kiz', 'SedgwickAveDisplay-Regular', (24, 24, 28), 41, 10, True)
 tag(1536, 1280, 512, 256, 'fly low', 'SedgwickAveDisplay-Regular', (40, 90, 170), 43, -4)
 sign(1536, 1536, 256, 192)
-DECAL = [(1024, 512, 1024, 512), (0, 1024, 1024, 512), (1024, 1024, 512, 256), (1536, 1024, 512, 256), (1024, 1280, 512, 256),
+DECAL = [(1024, 512, 1024, 512), (1024, 1024, 512, 256), (1024, 1024, 512, 256), (1536, 1024, 512, 256), (1024, 1280, 512, 256),
          (1536, 1280, 512, 256), (1536, 1536, 256, 192)]
 Image.fromarray(atlas).save(f'{out}/things.jpg', quality=76, optimize=True, subsampling=2)
 Image.fromarray(mask).resize((1024, 1024), Image.LANCZOS).save(f'{out}/things_a.jpg', quality=70, optimize=True)

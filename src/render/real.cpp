@@ -2,7 +2,6 @@
 namespace fpv {
 const char* const kRealNames[kReals] = {"concrete", "floor", "plaster", "office", "brick", "rust",
                                         "sheet",    "wood",  "tiles",   "roof",   "rubble"};
-const float kRealTile[kReals] = {3, 3, 3, 3, 2, 1.5f, 2, 1.5f, 1.6f, 3, 1.5f};
 static void axes(const World& w, const Face& F, V3& U, V3& W) {
   if (std::fabs(F.n.z) > .985) {  // floors follow their longest edge
     V3 e;
@@ -25,7 +24,7 @@ RealLayout realLayout(const World& w) {
   for (auto& s : w.solids)
     for (uint32_t f = s.f0; f < s.f0 + s.nf; f++) {
       const Face& F = w.faces[f];
-      if (F.mat < rConcrete || F.mat >= rEnd) continue;
+      if (!photographed(F.mat)) continue;
       Chart c;
       c.face = f;
       axes(w, F, c.U, c.W);
@@ -91,7 +90,7 @@ RealMesh realMesh(const World& w, const RealLayout& L) {
       for (double t : {.12, .5, .88}) air += !w.contact(A + e * t + o * .02 - F.n * .02, 1e-4, n, deep);
       if (air >= 2) out[k] = -o, off[k] = dot(o, A);
     }
-    const double tile = kRealTile[F.mat - rConcrete], U0 = std::floor(dot(mid, c.U) / tile) * tile,
+    const double tile = w.tile[F.mat - rConcrete], U0 = std::floor(dot(mid, c.U) / tile) * tile,
                  W0 = std::floor(dot(mid, c.W) / tile) * tile;
     auto put = [&](V3 p) {
       RealVtx x{};
@@ -142,7 +141,7 @@ std::vector<uint8_t> groundCover(const World& w, int n) {
       for (auto& r : w.paved) yard = std::min(yard, box(x, y, r.x0, r.x1, r.y0, r.y1));
       for (auto& r : w.built) house = std::min(house, box(x, y, r.x0, r.x1, r.y0, r.y1));
       const double asphalt = step(.9, -.9, yard + (q - .5) * 4.2 + (r > .62 ? (r - .62) * 14 : 0)),
-                   gravel = std::max(step(5, .2, house + (q - .5) * 7), .75 * step(.60, .78, r + (q - .5) * .35)),
+                   gravel = w.built.empty() ? 0 : std::max(step(5, .2, house + (q - .5) * 7), .75 * step(.60, .78, r + (q - .5) * .35)),
                    puddle = step(.66, .74, softNoise(x * .16 + 7, y * .16, 4) * .75 + q * .25) * step(3, -1, yard);
       uint8_t* p = &o[(size_t(j) * n + i) * 4];
       const double g = gravel * (1 - asphalt);

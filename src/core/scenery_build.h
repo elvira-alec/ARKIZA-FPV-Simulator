@@ -181,4 +181,6 @@ using PropFn = std::function<void(Build&)>;
 void addBuildings(std::map<std::string, PropFn>&);  // buildings.cpp
 void addLandmarks(std::map<std::string, PropFn>&);
 void factory(Build&);  // factory.cpp
+void site2(Build&);    // site2.cpp
+void town2(Build&);    // town2.cpp
 }  // namespace fpv

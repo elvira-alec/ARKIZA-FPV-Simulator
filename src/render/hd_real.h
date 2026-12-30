@@ -10,7 +10,7 @@ void main(){wp=aP;uv=aUv;lm=aL;ed=aE;vn=aN;vt=aT;vc=aC.rgb;vl=floor(aM.x*255.+.5
 // Shared by walls and ground.
 inline const char* kRealLight = R"(
 uniform sampler2DArray rA,rN;uniform sampler2D rL,rW,rSky;uniform float rTurn,rFar;
-const float TL[13]=float[13](3.,3.,3.,3.,2.,1.5,2.,1.5,1.6,3.,1.5,4.,2.6);
+uniform float TL[13];uniform float rWear,rDado;
 const float DEP[13]=float[13](.012,.022,.022,.007,.016,.003,.045,.010,.004,.012,.05,.016,.05);
 const float RG[13]=float[13](.86,.80,.88,.62,.90,.72,.60,.85,.28,.92,.92,.84,.95);
 vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);} // some light always finds its way in
@@ -40,9 +40,9 @@ void main(){
  vec3 A=textureGrad(rA,vec3(u,L),dx/TL[li],dy/TL[li]).rgb,C=textureGrad(rN,vec3(u,L),dx/TL[li],dy/TL[li]).rgb;
  vec3 want=pow(vc,vec3(2.2));vec3 alb=A*min(want/rMean[li],vec3(3.));float rough=RG[li],ht=C.b,f0=.04,wet=0.;vec2 g=(C.xy*2.-1.)*1.25;
  if(li==3||li==2){ // paint that comes off, first in large sheets and then down to the brick
-  float st=mod(wp.z-.15,3.3),da=li==3&&wall?smoothstep(1.345,1.335,st):0.;alb*=mix(vec3(1.),vec3(.38,.56,.50),da);
-  alb*=mix(1.,.45,(li==3&&wall)?smoothstep(.022,.014,abs(st-1.35)):0.);
-  float m=big.r*.62+mid.g*.40+fine.b*.10+(ht-.5)*.10+(wall?(li==3?-.015:-.05):-.05)+.07*smoothstep(.5,0.,st)*float(wall),k=smoothstep(.635,.650,m);
+  float st=mod(wp.z-.15,3.3),da=li==3&&wall?rDado*smoothstep(1.345,1.335,st):0.;alb*=mix(vec3(1.),vec3(.38,.56,.50),da);
+  alb*=mix(1.,.45,(li==3&&wall)?rDado*smoothstep(.022,.014,abs(st-1.35)):0.);
+  float m=big.r*.62+mid.g*.40+fine.b*.10+(ht-.5)*.10+(wall?(li==3?-.015:-.05):-.05)+.07*smoothstep(.5,0.,st)*float(wall)-(1.-rWear)*.8,k=smoothstep(.635,.650,m);
   if(k>0.){float un=wall?(li==3?2.:4.):0.;vec2 u2=uv/TL[int(un)];vec3 A2=textureGrad(rA,vec3(u2,un),dx/TL[int(un)],dy/TL[int(un)]).rgb,C2=textureGrad(rN,vec3(u2,un),dx/TL[int(un)],dy/TL[int(un)]).rgb;
    alb=mix(alb,A2*(wall?(li==3?.85:.8):1.15)*mix(.45,1.,smoothstep(.65,.68,m)),k);g=mix(g,(C2.xy*2.-1.)*1.2,k);rough=mix(rough,.92,k);}
   else alb*=mix(1.18,1.,smoothstep(.60,.632,m)*.0+step(m,.622)); // the lifted rim catches the light
@@ -50,17 +50,17 @@ void main(){
  if(li==6){float ru=smoothstep(.25,.55,1.-A.b/max(A.r,.01));alb=mix(alb,A*.85,ru);rough=mix(.42,.9,ru);}
  if(li<=4||li==9){ // water runs down from every ledge; dirt gathers where nobody walks
   if(wall){float run=texture(uNoise,vec2(q.x*.42,wp.z*.022)).b*.65+texture(uNoise,vec2(q.x*1.7,wp.z*.06+.5)).a*.35;
-   alb*=mix(vec3(.50,.47,.42),vec3(1.06),smoothstep(.30,.60,run+.10*(mid.a-.5)));}
-  else alb*=mix(vec3(.62,.60,.57),vec3(1.12),smoothstep(.25,.72,big.g*.6+mid.b*.4));
+   alb*=mix(vec3(1.),mix(vec3(.50,.47,.42),vec3(1.06),smoothstep(.30,.60,run+.10*(mid.a-.5))),rWear);}
+  else alb*=mix(vec3(1.),mix(vec3(.62,.60,.57),vec3(1.12),smoothstep(.25,.72,big.g*.6+mid.b*.4)),rWear);
  }
  float e=min(min(ed.x,ed.y),min(ed.z,ed.w));
  if(e<.20&&li!=6&&li!=7){ // chipped edges, lighter where fresh and never quite sharp
-  float bite=.012+.055*fine.r*fine.r+(li==5?0.:.16*smoothstep(.50,.80,mid.r*.55+fine.g*.45)),w=smoothstep(bite,bite*.72,e)*smoothstep(70.,25.,d);
+  float bite=.006+(.006+.055*fine.r*fine.r)*rWear+(li==5?0.:.16*smoothstep(.50,.80,mid.r*.55+fine.g*.45))*rWear,w=smoothstep(bite,bite*.72,e)*smoothstep(70.,25.,d);
   alb=mix(alb,li==5?vec3(.10,.045,.025):mix(alb,vec3(lum(alb))*vec3(1.06,1.,.92),.45)*1.35+.025,w*.8);g+=(vec2(fine.b,fine.r)-.5)*w*1.1;alb*=1.-.45*smoothstep(bite*1.35,bite,e)*(1.-w);
   float r=smoothstep(.03,0.,e)*sat(1.3-d*.06);vec3 out_=normalize(V-N*dot(V,N)+1e-4);g+=vec2(dot(out_,T),dot(out_,B))*r*.5;}
  if(o4.x>.5&&li==1&&!wall&&N.z>0.){ // puddles, where the roof lets the rain in
   float p=texture(uNoise,wp.xy*.052+.21).r*.7+mid.r*.25-ht*.10;wet=smoothstep(.505,.55,p);}
- if((li==9||li==0)&&N.z>.6){float mo=smoothstep(.62,.95,N.z)*smoothstep(.56,.76,big.b*.6+mid.r*.45)*texture(rW,lm).b;alb=mix(alb,vec3(.060,.078,.022)*(.6+ht),mo*.7);}
+ if((li==9||li==0)&&N.z>.6){float mo=smoothstep(.62,.95,N.z)*smoothstep(.56,.76,big.b*.6+mid.r*.45)*texture(rW,lm).b*rWear;alb=mix(alb,vec3(.060,.078,.022)*(.6+ht),mo*.7);}
  alb*=mix(1.,.55,wet);rough=mix(rough,.07,smoothstep(.4,1.,wet));g*=1.-smoothstep(.5,1.,wet);f0=mix(f0,.03,wet);
  g=clamp(g,vec2(-.95),vec2(.95));vec3 gn=normalize(vec3(g,1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
  vec3 E=lit3(texture(rL,lm).rgb);vec3 W=texture(rW,lm).rgb;float cav=mix(1.,.62+.38*smoothstep(.0,.55,ht),1.-wet);
@@ -118,6 +118,7 @@ namespace {
 struct RealGL {
   uint32_t uid = 0;
   int size = 0;
+  std::string dir;
   Prog wall, ground, sky, eye, thing;
   Tex things;
   GLuint tvao = 0, tvbo = 0;
@@ -129,7 +130,7 @@ struct RealGL {
   Tex light, way, gLight, gWay, cover, pano;
   float mean[13][3] = {}, edge[3] = {};
   float skyTop[3], skyLow[3], fog[3];
-  float turn = 0;
+  float turn = 0, wear = 1, dado = 1, tile[13] = {};
   double rimZ = 0;
   std::vector<Buf> apron;
 } R;
@@ -160,8 +161,8 @@ void realBuild(const World& w) {
   }
   const int size = S.o.texSize <= 512 ? 512 : 1024;
   const std::string dir = w.light + "/";
-  if (R.size != size) {
-    R.size = size;
+  if (R.size != size || R.dir != dir) {
+    R.size = size, R.dir = dir;
     for (GLuint* t : {&R.colour, &R.relief}) {
       if (*t) glDeleteTextures(1, t);
       glGenTextures(1, t);
@@ -315,6 +316,7 @@ void realBuild(const World& w) {
   };
   mean(sky, 0, .4, 4, R.skyTop), mean(sky, .60, .82, 4, R.skyLow), mean(sky, .84, .88, 4, R.fog), mean(gl, 0, .03, 3, R.edge);
   const V3 sun = w.theme.sun;
+  std::copy(w.tile, w.tile + 13, R.tile), R.wear = (float)w.wear, R.dado = w.dado;
   R.turn = float(w.theme.skySun / 360 + std::atan2(sun.y, sun.x) / (2 * kPi));
 }
 void realFrame(FrameData& fr) {
@@ -336,7 +338,8 @@ void realDraw() {
     glActiveTexture(GL_TEXTURE0 + 0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.colour), glUniform1i(p.at("rA"), 0);
     glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, R.relief), glUniform1i(p.at("rN"), 1);
     p.tex("rL", 2, l), p.tex("rW", 3, way), p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
-    glUniform3fv(p.at("rMean"), 13, R.mean[0]);
+    glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
+    p.f("rWear", R.wear), p.f("rDado", R.dado);
   };
   common(R.wall, R.light.id, R.way.id);
   glEnable(GL_CULL_FACE);

@@ -353,6 +353,16 @@ int main(int argc, char** argv) {
       CHECK(realLayout(w).key == key, "the baked light of %s fits its walls, otherwise run tools/bake.sh", id);
     }
   }
+  // --- every map without photographs is drawn whole: 1.0.20 left out all bodies whose material follows from their colour
+  {
+    CHECK(!photographed(255) && !photographed(0) && photographed(rConcrete) && photographed(rRubble) && !photographed(rEnd), "materials");
+    for (const char* id : {"race", "park", "open", "site", "town"}) {
+      World w = World::load(data + "/maps/" + id + ".json");
+      size_t gone = 0;
+      for (auto& f : w.faces) gone += photographed(f.mat);
+      CHECK(!gone, "%s has %zu faces that only photographic maps can draw", id, gone);
+    }
+  }
   // --- rates: classic Betaflight values
   {
     Rates r;
@@ -406,7 +416,7 @@ int main(int argc, char** argv) {
     CHECK(a.pos.x == b.pos.x && a.q.w == b.q.w && a.motorW[2] == b.motorW[2], "determinism");
   }
   // --- maps load, laps count in order, collisions stop and crash
-  for (const char* m : {"race", "park", "open", "site", "town", "bando"}) {
+  for (const char* m : {"race", "park", "open", "site", "town", "bando", "site2", "town2"}) {
     World w = World::load(data + "/maps/" + m + ".json");
     QuadState s;
     resetQuad(s, p5, w);
@@ -415,7 +425,7 @@ int main(int argc, char** argv) {
     CHECK(!w.contact(s.pos + V3{0, 0, .3}, .1, n, d), "%s spawn is clear", m);
     CHECK(w.solids.size() > 200 && w.verts.size() < 900000, "%s has %zu solids", m, w.solids.size());
   }
-  for (const char* m : {"race", "park", "open", "site", "town", "bando"}) {  // laps on every track
+  for (const char* m : {"race", "park", "open", "site", "town", "bando", "site2", "town2"}) {  // laps on every track
     World w = World::load(data + "/maps/" + m + ".json");
     CHECK(w.tracks.size() >= 3, "%s has %zu tracks", m, w.tracks.size());
     for (auto& tr : w.tracks) {

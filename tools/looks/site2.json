@@ -1,0 +1,20 @@
+{
+ "sky": "kloofendal_48d_partly_cloudy",
+ "desaturate": {"brick": 0.5, "roof": 0.0, "rubble": 0.8, "office": 0.3, "wood": 0.9},
+ "level": {"roof": 165, "tiles": 170, "plaster": 170},
+ "paint": {"spots": "rusty_metal_02", "grain": "green_metal_rust", "rust": "rusty_metal_04", "amount": 0.18},
+ "layers": {
+  "concrete": ["concrete_wall_008", 1024, 512],
+  "floor": ["brushed_concrete", 1024, 512],
+  "plaster": ["plastered_wall_04", 512, 512],
+  "office": ["concrete_block_wall", 1024, 1024],
+  "brick": ["large_red_bricks", 1024, 1024],
+  "rust": ["rusty_metal_04", 512, 512],
+  "wood": ["plywood", 512, 512],
+  "tiles": ["plastered_wall_04", 512, 512],
+  "roof": ["box_profile_metal_sheet", 512, 512],
+  "rubble": ["brown_mud_dry", 1024, 1024],
+  "asphalt": ["asphalt_02", 1024, 512],
+  "grass": ["forrest_ground_01", 1024, 512]
+ }
+}

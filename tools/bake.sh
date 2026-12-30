@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 RL=${RAYLIB_SRC:-build/raylib/src}
 g++ -std=gnu++17 -O3 -march=native -ffp-contract=off -Isrc/core -Isrc/render -I"$RL" -Ithird_party tools/bake.cpp \
   src/render/real.cpp src/render/things.cpp src/render/picture.cpp src/core/world.cpp src/core/scenery.cpp \
-  src/core/buildings.cpp src/core/landmarks.cpp src/core/factory.cpp -lpthread -o "$1/fpv_bake"
+  src/core/buildings.cpp src/core/landmarks.cpp src/core/factory.cpp src/core/site2.cpp src/core/town2.cpp -lpthread -o "$1/fpv_bake"
 "$1/fpv_bake" "data/maps/$2.json" "$1/$2" "${3:-256}" "$1/sky_$2.pfm"
 python3 - "$1" "$2" <<'P'
 import sys

@@ -34,6 +34,9 @@ for ours, (n, a, b) in LAYERS.items():
     col = texture(n, ['diff', 'col', 'diffuse']).convert('RGB').resize((a, a), Image.LANCZOS)
     if ours in look.get('desaturate', {}):  # taken in evening light
         col = Image.blend(col.convert('L').convert('RGB'), col, look['desaturate'][ours])
+    if ours in look.get('level', {}):  # too dark a picture cannot carry a strong paint
+        a_ = np.asarray(col).astype(np.float64)
+        col = Image.fromarray(np.clip(a_ * look['level'][ours] / a_.mean(), 0, 255).astype(np.uint8))
     save(col, ours + '.jpg', 78)
     nor = texture(n, ['nor_gl']).convert('RGB').resize((b, b), Image.LANCZOS)
     h = np.asarray(texture(n, ['disp', 'height'])).astype(np.float64)
@@ -46,7 +49,7 @@ for ours, (n, a, b) in LAYERS.items():
 spots = np.asarray(texture(look['paint']['spots'], ['diff'])).astype(np.float64)[..., :3]
 grain = np.asarray(texture(look['paint']['grain'], ['diff']).convert('L')).astype(np.float64)
 rust = np.asarray(texture(look['paint']['rust'], ['diff']).convert('RGB')).astype(np.float64)
-m = np.clip((1 - spots[..., 2] / np.maximum(spots[..., 0], 1) - .50) / .35, 0, 1)[..., None]
+m = look['paint'].get('amount', 1) * np.clip((1 - spots[..., 2] / np.maximum(spots[..., 0], 1) - .50) / .35, 0, 1)[..., None]
 paint = np.repeat((185 * (grain / grain.mean()) ** .8)[..., None], 3, 2) * (.80 + .20 * spots[..., :1] / spots[..., 0].max())
 save(Image.fromarray(np.clip(paint * (1 - m) + rust * 1.1 * m, 0, 255).astype(np.uint8)).resize((512, 512), Image.LANCZOS), 'sheet.jpg', 80, 0)
 soft = cv2.GaussianBlur(np.tile(m[..., 0], (2, 2)), (0, 0), 1.2)

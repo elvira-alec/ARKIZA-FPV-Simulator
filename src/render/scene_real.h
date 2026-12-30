@@ -145,14 +145,14 @@ void lowBuild(const World& w) {
           const V3 p = c.at(w, c.x + x, c.y + y);
           if (wall) {
             const double u = p.x + p.y, n = softNoise(u * 2.1, p.z * .11, 61) * .65 + softNoise(u * 5.5, p.z * .25, 62) * .35;
-            k = .55 + .5 * clampv((n - .25) / .4, 0., 1.);
+            k = 1 - w.wear * (.45 - .5 * clampv((n - .25) / .4, 0., 1.));
           } else
-            k = .68 +
-                .42 * clampv((softNoise(p.x * .6, p.y * .6, 63) * .6 + softNoise(p.x * 1.9, p.y * 1.9, 64) * .4 - .25) / .45, 0.,
+            k = 1 - .32 * w.wear +
+                .42 * w.wear * clampv((softNoise(p.x * .6, p.y * .6, 63) * .6 + softNoise(p.x * 1.9, p.y * 1.9, 64) * .4 - .25) / .45, 0.,
                              1.);
         }
         const double st = std::fmod(c.at(w, c.x + x, c.y + y).z - .15, 3.3);
-        const bool dado = m == rOffice && wall && st < 1.34;  // the painted lower half of office walls
+        const bool dado = w.dado && m == rOffice && wall && st < 1.34;  // the painted lower half of office walls
         const double tint[3] = {.45, .62, .56};
         for (int q = 0; q < 3; q++) o[q] = pack((e[q] + sunK[q] * s) * k * (dado ? tint[q] : 1));
       }
@@ -176,7 +176,7 @@ void lowBuild(const World& w) {
     if (!p) return;
     gR.tex[i] = lowTexture(p, true, true);
   }
-  const Picture as = load("asphalt", 11, 512), gr = load("grass", 12, 256);
+  const Picture soil = w.earth ? load("rubble", 10, 512) : Picture{}, as = load("asphalt", 11, 512), gr = load("grass", 12, 256);
   if (!as || !gr) return;
   gR.light = lowTexture(lp, false, false);
   const RealMesh m = realMesh(w, L);
@@ -192,7 +192,7 @@ void lowBuild(const World& w) {
     const RealVtx& a = m.v[i];
     const int k = a.m[0];
     auto c = [&](int q) { return toLight(a.c[q]) / mean[k][q] / 4 * 255; };  // the shader multiplies by four again
-    put(v[i], {a.p[0], a.p[1], a.p[2]}, a.uv[0] / kRealTile[k], a.uv[1] / kRealTile[k], a.lm[0], a.lm[1], c(0), c(1), c(2));
+    put(v[i], {a.p[0], a.p[1], a.p[2]}, a.uv[0] / w.tile[k], a.uv[1] / w.tile[k], a.lm[0], a.lm[1], c(0), c(1), c(2));
   }
   lowUpload(gR.walls, v);
   // The ground: colour of what covers it and its light in one picture, the grain of asphalt over it.
@@ -220,8 +220,28 @@ void lowBuild(const World& w) {
         base.px[(size_t(y) * G + x) * 3 + q] = pack((cube[gl.px[g + q]] + sunK[q] * s) * c * damp * 4);
       }
     }
+  // Far away the last row is drawn out to the horizon, so it must have one colour.
+  {
+    double sum[3] = {};
+    for (int i = 0; i < G; i++)
+      for (int q = 0; q < 3; q++)
+        sum[q] += (base.px[size_t(i) * 3 + q] + base.px[(size_t(G - 1) * G + i) * 3 + q] + base.px[size_t(i) * G * 3 + q] +
+                   base.px[(size_t(i) * G + G - 1) * 3 + q]) / (4. * G);
+    const int rim = G / 12;
+    for (int y = 0; y < G; y++)
+      for (int x = 0; x < G; x++) {
+        const int d = std::min(std::min(x, y), std::min(G - 1 - x, G - 1 - y));
+        if (d >= rim) continue;
+        const double k = d < 3 ? 0 : double(d) / rim;
+        for (int q = 0; q < 3; q++) {
+          uint8_t& o = base.px[(size_t(y) * G + x) * 3 + q];
+          o = uint8_t(sum[q] + (o - sum[q]) * k + .5);
+        }
+      }
+  }
   gR.ground = lowTexture(base, false, true);
-  gR.detail = lowTexture(as, true, true);
+  const int grain = w.earth ? 10 : 11;
+  gR.detail = lowTexture(w.earth ? soil : as, true, true);
   const double haze[3] = {.62, .70, .76};
   double hz[3] = {}, cnt = 0;
   for (int y = int(sky.h * .84); y < int(sky.h * .88); y++)
@@ -236,8 +256,8 @@ void lowBuild(const World& w) {
   auto G4 = [&](V3 a, V3 b, V3 c, V3 d) {
     for (V3 p : {a, b, c, a, c, d}) {
       LowVtx o;
-      put(o, p, p.x / 4, p.y / 4, p.x / half * .5 + .5, p.y / half * .5 + .5, 63.75 / 4 / mean[11][0], 63.75 / 4 / mean[11][1],
-          63.75 / 4 / mean[11][2]);
+      put(o, p, p.x / w.tile[grain], p.y / w.tile[grain], p.x / half * .5 + .5, p.y / half * .5 + .5, 63.75 / 4 / mean[grain][0], 63.75 / 4 / mean[grain][1],
+          63.75 / 4 / mean[grain][2]);
       fl.push_back(o);
     }
   };

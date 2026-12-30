@@ -31,6 +31,7 @@ static World W;
 static RealLayout L;
 static const int G = 1024;  // ground picture
 static int gUsed;
+static double middle(const Tri& t, int k) { return (t.a[k] * 3 + t.e1[k] + t.e2[k]) / 3; }
 static void build(int id, int from, int to) {
   Node b{{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}, from, to - from};
   V3 cl{1e9, 1e9, 1e9}, ch = -cl;
@@ -56,7 +57,7 @@ static void build(int id, int from, int to) {
         int n0 = 0;
         for (int i = from; i < to; i++) {
           const V3 p[3] = {T[i].a, T[i].a + T[i].e1, T[i].a + T[i].e2};
-          const bool low = (p[0][k] + p[1][k] + p[2][k]) / 3 < c;
+          const bool low = middle(T[i], k) < c;
           n0 += low;
           for (auto& q : p)
             for (int m = 0; m < 3; m++)
@@ -67,7 +68,7 @@ static void build(int id, int from, int to) {
       }
     if (best < 1e29) {
       const int m = int(std::partition(T.begin() + from, T.begin() + to,
-                                       [&](const Tri& t) { return (t.a[ax] * 3 + t.e1[ax] + t.e2[ax]) / 3 < cut; }) -
+                                       [&](const Tri& t) { return middle(t, ax) < cut; }) -
                         T.begin());
       b.left = gUsed, b.n = 0, gUsed += 2;
       N[id] = b;
