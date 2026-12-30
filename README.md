@@ -59,7 +59,7 @@ fpvsim-linux-x86_64/fpvsim
 
 1. Plug in your controller and choose "FLY". Without a controller, first change "Fly with".
 2. Pull the throttle all the way down once. After 3, 2, 1 the motors run and you can go. There is no arm switch. After a landing, or when the quad is stuck, the motors stop by themselves with the throttle down. Throttle up and down again starts them.
-3. The mode switch, or M on the keyboard, changes the flight mode. Angle mode levels itself and is the easiest start.
+3. The mode switch, or G on the keyboard, changes the flight mode. Angle mode levels itself and is the easiest start.
 4. Press R for a new quad.
 
 ### Flying with others
@@ -81,11 +81,12 @@ The flying keys below work only while "Fly with" is set to "keyboard only" and n
 |---|---|---|
 | Roll, pitch | Arrow keys | Right stick |
 | Throttle, yaw | W/S, A/D | Left stick |
-| Flight mode | M | B |
+| Flight mode | G | B |
 | Reset (new quad) | R | X |
 | Change view | V | Y |
-| Set checkpoint | C | RB |
+| Set checkpoint | M | RB |
 | Track on/off | T | View button |
+| Analogue static on/off | C | |
 | Pause menu | P or Esc | Menu button |
 | Menus | Arrows, Enter, Esc | D-pad or left stick, A, B |
 | Full screen | F11 | |
@@ -139,7 +140,7 @@ In the pause menu, "Track" chooses between the tracks of the map, your own cours
 - **Timer** at the top: green when you are ahead, red when behind. It compares with your best lap or the lap before.
 - **Checkpoints** are bright green panes. Speed and split time appear as you pass.
 - **Guide arrows** (off, small, medium, large) show a flyable line to the next checkpoint and on to the ones after it.
-- **Your own course:** choose "Record my own course", fly, and press C at each checkpoint. The first one is the start line. Fly through it again to finish the course. It is saved per map.
+- **Your own course:** choose "Record my own course", fly, and press M at each checkpoint. The first one is the start line. Fly through it again to finish the course. It is saved per map.
 - God mode and slow motion do not set records.
 
 ## Your own quads

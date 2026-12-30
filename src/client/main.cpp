@@ -154,7 +154,7 @@ struct Settings : fpv::Look {
         c(noise, 0, 2), c(shape, 0, 2), c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7), c(horizon, 0, 2),
         c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1), c(osdArea, 60, 100),
         c(simSpeed, 10, 100), c(autoReset, 0, 10), c(board, 0, 2), c(trails, 0, 2);
-    gfx = fpv::clampv(gfx, 0, (int)fpv::kExtremePlus);
+    gfx = fpv::clampv(gfx, 0, (int)fpv::kFrozen);
     clamp();
     for (int* v : {&volMaster, &volMotor, &volWind, &volFx}) c(*v, 0, 100);
     warnCell = fpv::clampv(warnCell, 3.0, 4.0);
@@ -2299,6 +2299,7 @@ struct App {
       if (IsMouseButtonPressed(m)) return fpv::kMouseKey + m;
     return GetKeyPressed();
   }
+  int calmNoise = 0;                        // the setting to go back to when the static key switches it off
   bool bindAdd = false, bindFresh = false;  // add to what is there; nothing arrived yet
   void freeKey(int k) {                     // one key does one thing
     for (int c = 0; c < fpv::kChannels; c++) {
@@ -2418,6 +2419,7 @@ struct App {
                                  "push YAW fully right",
                                  "",
                                  "flip the MODE switch",
+                                 "move a switch or press a button",
                                  "move a switch or press a button",
                                  "move a switch or press a button",
                                  "move a switch or press a button",
@@ -2746,7 +2748,7 @@ struct App {
               : st.noise == 2 ? "analogue, always"
                               : "only when damaged",
               [&](int r) { st.noise = (st.noise + r + 3) % 3; },
-              "Always: snow, tearing and lost colours far from the start, behind walls and hills, like a real analogue link. "
+              "The static key switches it in flight. Always: snow, tearing and lost colours far from the start, behind walls and hills, like a real analogue link. "
               "Off keeps the picture clean even after a crash."},
              {"Show stick inputs", onoff(st.sticks), [&](int) { st.sticks = !st.sticks; },
               "Draws both sticks in flight, for a controller and for keyboard and mouse."},
@@ -3423,6 +3425,12 @@ struct App {
     if (w->uid != courseUid) courseUid = w->uid, setCourse();  // the server changed the map
     if (story.on() && (pilot.trackPressed || pilot.markPressed) && !paused) note("NOT DURING A CONTRACT");
     if (!paused && pilot.trackPressed && !recording && !story.on()) toggleTrack();
+    if (!paused && pilot.staticPressed) {  // between static and what was set before it
+      if (st.noise != 2) calmNoise = st.noise;
+      st.noise = st.noise == 2 ? calmNoise : 2;
+      note(st.noise == 2 ? "STATIC ON" : st.noise == 1 ? "STATIC OFF" : "STATIC ONLY WHEN DAMAGED");
+      st.save();
+    }
     if (!paused && pilot.markPressed && !story.on()) mark(pos, s->vel, q, p->frame.ducted);
     if (trial.passed) {
       trial.passed = false;
@@ -3950,6 +3958,7 @@ int main(int argc, char** argv) {
         a.st.fullscreen = !a.st.fullscreen, a.applyVideo();
       a.fps = a.fps ? a.fps * 0.95 + 0.05 / std::max(dt, 1e-4) : 60;
       BeginDrawing();
+      if (begun && a.demo && scrName == "pause" && a.scr == Screen::Fly && GetTime() - start > a.demo * .8) a.scr = Screen::Pause;
       bool flying = a.scr == Screen::Fly || a.scr == Screen::Pause;
       if (kWeb && a.mouseHeld) {  // Esc gives the mouse back to the browser, so that is where the menu opens
         bool l = mouseLocked();

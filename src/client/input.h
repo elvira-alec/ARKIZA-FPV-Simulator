@@ -5,7 +5,7 @@
 namespace fpv {
 // Channels in Betaflight order: AETR sticks, then AUX switches and simulator actions.
 // kArm is not used any more: the throttle arms. It keeps the places of the others in saved files.
-enum Channel { kRoll, kPitch, kThrottle, kYaw, kArm, kMode, kReset, kView, kMark, kMenu, kTrack, kChannels };
+enum Channel { kRoll, kPitch, kThrottle, kYaw, kArm, kMode, kReset, kView, kMark, kMenu, kTrack, kStatic, kChannels };
 extern const char* kChannelName[kChannels];
 struct Binding {
   int axis = -1;
@@ -94,7 +94,7 @@ Bindings mouseBindings();        // WASD, space for throttle
 class Pilot {
  public:
   RcInput read(const Bindings&, const PadState&, double dt, const MouseFly& = {});
-  bool reset = false, viewPressed = false, markPressed = false, menuPressed = false,
+  bool reset = false, viewPressed = false, markPressed = false, staticPressed = false, menuPressed = false,
        trackPressed = false;          // true for one read per press
   bool camKeys = false;               // up and down arrows tilt the camera, so they do not fly
   void settle() { settle_ = true; }   // what is held at the next read was pressed for the menu, not for the quad
@@ -122,7 +122,7 @@ class Pilot {
   int n_ = 0;
   int mode_ = 0;
   float thr_ = 0, mouseThr_ = 0, turn_ = 0;
-  bool pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false;
+  bool pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false, pStatic_ = false;
   float key_[4] = {};
 };
 std::string describe(const Binding&, bool stick, bool pad, bool gamepad = false);  // gamepad: names as on an Xbox pad

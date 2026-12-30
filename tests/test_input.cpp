@@ -280,6 +280,21 @@ int main() {
     CHECK(q.read(x, p, .004).mode == 1 && !q.reset);
     CHECK(describe(x.ch[kReset], false, true, true) == "X, R" && describe(x.ch[kMenu], false, true, true) == "MENU BUTTON, P");
     CHECK(describe(x.ch[kReset], false, true) == "BUTTON 2, R");
+    {  // keys saved before static had one: the old standard keys move on, chosen ones stay
+      Bindings d = defaultBindings(PadKind::Keyboard);
+      CHECK(d.ch[kStatic].keyPos == KEY_C && d.ch[kMode].keyPos == KEY_G && d.ch[kMark].keyPos == KEY_M);
+      for (int i = 0; i < kChannels; i++)
+        for (int k = i + 1; k < kChannels; k++) CHECK(!d.ch[i].keyPos || d.ch[i].keyPos != d.ch[k].keyPos);
+      json j = bindingsToJson(d);
+      CHECK(bindingsFromJson(j, d).ch[kStatic].keyPos == KEY_C);
+      j["channels"].erase(kStatic);
+      j["channels"][kMode]["key_pos"] = (int)KEY_M, j["channels"][kMark]["key_pos"] = (int)KEY_C;
+      Bindings o = bindingsFromJson(j, d);
+      CHECK(o.ch[kStatic].keyPos == KEY_C && o.ch[kMode].keyPos == KEY_G && o.ch[kMark].keyPos == KEY_M);
+      j["channels"][kMode]["key_pos"] = (int)KEY_C, j["channels"][kMark]["key_pos"] = (int)KEY_G;
+      o = bindingsFromJson(j, d);
+      CHECK(o.ch[kStatic].empty() && o.ch[kMode].keyPos == KEY_C && o.ch[kMark].keyPos == KEY_G);
+    }
     PadMenu m;
     p = gp;
     p.axes = {0, 0, 0, 0, -1, -1};

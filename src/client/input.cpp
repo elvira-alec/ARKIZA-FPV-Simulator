@@ -15,7 +15,8 @@ int glfwGetGamepadState(int, GLFWgamepadstate*);
 }
 namespace fpv {
 const char* kChannelName[kChannels] = {"Roll",       "Pitch",       "Throttle",       "Yaw",        "(not used)",  "Flight mode",
-                                       "Reset quad", "Change view", "Set checkpoint", "Pause menu", "Track on/off"};
+                                       "Reset quad", "Change view", "Set checkpoint", "Pause menu", "Track on/off",
+                                       "Static on/off"};
 static std::string lower(std::string s) {
   for (char& c : s) c = (char)tolower((unsigned char)c);
   return s;
@@ -38,12 +39,13 @@ Bindings defaultBindings(PadKind kind) {
                                   {KEY_W, KEY_S},
                                   {KEY_D, KEY_A},
                                   {0, 0},
-                                  {KEY_M, 0},
+                                  {KEY_G, 0},
                                   {KEY_R, 0},
                                   {KEY_V, 0},
-                                  {KEY_C, 0},
+                                  {KEY_M, 0},
                                   {KEY_P, 0},
-                                  {KEY_T, 0}};
+                                  {KEY_T, 0},
+                                  {KEY_C, 0}};
   for (int i = 0; i < kChannels; i++) b.ch[i] = {-1, false, -1, keys[i][0], keys[i][1], {}};
   auto axes = [&](std::initializer_list<int> a) {  // roll, pitch, throttle, yaw, arm, mode
     int i = 0;
@@ -114,6 +116,27 @@ Bindings bindingsFromJson(const json& j, Bindings b) {
         for (auto& k : c["also"])
           if (b.ch[i].also.size() < 3) b.ch[i].also.push_back(one(k));
     }
+  if (j.contains("channels") && j["channels"].size() <= kStatic) {
+    // Saved before static had a key. The old standard keys move on: mode M to G, checkpoint C to M, static gets C. What the
+    // pilot chose stays, and a key that is taken is not given twice.
+    auto uses = [&](int key) {
+      for (int i = 0; i < kStatic; i++) {
+        bool u = b.ch[i].keyPos == key || b.ch[i].keyNeg == key;
+        for (auto& o : b.ch[i].also) u |= o.keyPos == key || o.keyNeg == key;
+        if (u) return true;
+      }
+      return false;
+    };
+    auto move = [&](int c, int from, int to) {
+      if (uses(to)) return;
+      if (b.ch[c].keyPos == from) b.ch[c].keyPos = to;
+      for (auto& o : b.ch[c].also)
+        if (o.keyPos == from) o.keyPos = to;
+    };
+    move(kMode, KEY_M, KEY_G);
+    move(kMark, KEY_C, KEY_M);
+    if (uses(KEY_C)) b.ch[kStatic] = {};
+  }
   b.ch[kArm] = {};
   return b;
 }
@@ -387,6 +410,7 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   markPressed = pressed(kMark, pMark_);
   menuPressed = pressed(kMenu, pMenu_);
   trackPressed = pressed(kTrack, pTrack_);
+  staticPressed = pressed(kStatic, pStatic_);
   settle_ = false;
   if (mouse.on && mouse.rates) {
     // Every movement turns the quad by the same angle, whatever the yaw rates are.

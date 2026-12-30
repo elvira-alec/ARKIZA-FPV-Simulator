@@ -1265,6 +1265,7 @@ void drawQuadPreview(const DrawQuad& d, const Camera& c, const World& world, int
 void beginOverlay(int w, int h) {
   rlDrawRenderBatchActive();
   rlDisableDepthTest();
+  rlDisableBackfaceCulling();  // flat things have no back, and a mirror pass leaves the sides swapped
   rlViewport(0, 0, w, h);
   rlMatrixMode(RL_PROJECTION);
   rlLoadIdentity();
@@ -1484,7 +1485,6 @@ void main(){
   rlDrawRenderBatchActive();
   rlSetShader(rlGetShaderIdDefault(), rlGetShaderLocsDefault());
   rlSetTexture(rlGetTextureIdDefault());
-  rlEnableBackfaceCulling();
 }
 void drawOsd(const OsdData& o, int w, int h) {
   if (o.showSticks) drawSticks(o, w, h);  // also with everything else switched off

@@ -1166,6 +1166,7 @@ static void draw() {
     glBindFramebuffer(GL_FRAMEBUFFER, S.fRefl);
     glViewport(0, 0, S.refl.w, S.refl.h);
     S.traced && S.o.rayMirrors ? tracePlants() : opaque(true);
+    glCullFace(GL_BACK);
     std::memcpy(S.fr.o3, keep, 16), std::memcpy(S.fr.o1, k1, 16), std::memcpy(S.fr.res, r, 16);
   }
   if (wet) {
