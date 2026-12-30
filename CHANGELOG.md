@@ -2,6 +2,23 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.24
+
+- Small drones carry their real weight: the Air75 loses its speed almost at once and turns in half the room, the 3.5-inch in two thirds of it.
+- The 3.5-inch is no rocket any more. It had stronger motors and a stronger battery than the real one.
+- A damaged propeller pulls the drone to its side, more with more damage. A cracked arm pulls a little.
+- Graphics levels: low, medium, high, super, ultra, extreme and extreme performance, all side by side. Super was ultra, ultra was extreme, extreme was extreme+.
+- Extreme performance can be chosen again and stays chosen. It used to jump to extreme+.
+- Extreme performance: shadows on the painted maps and in the game look.
+- New graphics load once when you leave the menu, with a small loading bar.
+- Choosing a map on the first screen is instant. Only the map you fly gets loaded.
+- Pause menu: change the drone, and offline the map.
+- Choices stop at the first and last value and never jump round.
+- The cross: its four openings are flown one after the other, always turning the same way. All tracks with a cross are new.
+- Static on and off has a key, C. Flight mode is G, a new checkpoint M.
+- The menu stays visible with static on.
+- The view from behind no longer flips to the front in fast flight.
+
 ## 1.0.23
 
 - Old Town 2: every second house stands open. Fly in through a window, through the rooms and out to the yard, up the stairwells, through loft doors under the gables, or drop into an attic through a roof window. Lanes and bridges between the houses, an open council hall and hotel lobby.

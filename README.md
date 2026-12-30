@@ -135,6 +135,7 @@ There is no race mode to choose. You load a map and fly.
 - **Fly away from the track** and after 2 to 4 seconds you are back in free flight and see all portals again. Your best lap is kept. A crash also ends the lap.
 - **Press T** (or a switch you choose under "Controls") to turn the track off completely, so nothing can start by accident. The choice is remembered.
 
+The pause menu also changes the drone, and offline the map.
 In the pause menu, "Track" chooses between the tracks of the map, your own course, and off.
 
 - **Timer** at the top: green when you are ahead, red when behind. It compares with your best lap or the lap before.

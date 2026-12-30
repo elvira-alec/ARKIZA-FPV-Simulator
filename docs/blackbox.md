@@ -99,9 +99,19 @@ at least 0.3 s below 12 %. The engine flew cuts of 0.35 to 0.85 s from hover and
 - **Rough air.** The wake shakes a 5-inch half as hard as before, small propellers shake faster than large ones, and the air is never quite still.
 - **Inertia of 5-inch frames.** 1.15 times the sum of the parts (Mark4: 1.18 in roll, 1.11 in pitch). The 3.5-inch shows no such gap, so the Seeker3 has none.
 
+## Weight against air drag
+
+- **Rotor drag** follows how hard the blades grip (thrust coefficient), measured on a 5-inch. The same factor per disc area for all sizes had left the small quads with too little of it.
+- **Ducts** turn the air they swallow into their own direction. Half of the full effect is used, an ESTIMATE.
+- **Seeker3:** the 0.7 for motor resistance in flight comes from 6S quads and is no longer applied to it. Its motor stays as on the bench. The cells of the 680 mAh pack have 10 instead of 7 mohm, an ESTIMATE. A punch from hover peaks at 6.0 g (before 7.0, Vapor X5 6.3).
+
+90 degree turn at 60 degrees of bank, coming in at 50 km/h, room needed: Vapor X5 21.8 m before and now, Seeker3 26.1 before and 17.5 now, Air75 II 13.7 before and 7.0 now.
+
+**Damage** pulls because a shaking gyro reads a little wrong. All sizes of it are ESTIMATES: a hovering quad tips by 1 to 2 degrees per second with a chipped blade, 9 to 15 with a whole one gone, 1 to 2 with a cracked arm.
+
 ## What is still open
 
-- Top speed, checked again in level flight: Vapor X5 128 km/h, Seeker3 145, Air75 II 67. GPS logs of freestyle 5-inch quads with low pitch propellers lie at [110 to 130 km/h](https://www.unmannedtechshop.co.uk/blogs/knowledge-base/fpv-drone-top-speed-how-fast-real-world-by-build-class) and a review of the Seeker3 names [about 150](https://oscarliang.com/deepspace-seeker3/). Less drag or a higher zero-thrust airspeed fits the race logs worse, so nothing was changed. One reviewer names [165 km/h](https://oscarliang.com/geprc-vapor-d5-o4/) for the heavier Vapor D5.
+- Top speed, checked again in level flight: Vapor X5 128 km/h, Seeker3 130 (145 before its motor and battery were corrected), Air75 II 64. GPS logs of freestyle 5-inch quads with low pitch propellers lie at [110 to 130 km/h](https://www.unmannedtechshop.co.uk/blogs/knowledge-base/fpv-drone-top-speed-how-fast-real-world-by-build-class) and a review of the Seeker3 names [about 150](https://oscarliang.com/deepspace-seeker3/). Less drag or a higher zero-thrust airspeed fits the race logs worse, so nothing was changed. One reviewer names [165 km/h](https://oscarliang.com/geprc-vapor-d5-o4/) for the heavier Vapor D5.
 - The Air75 II: thrust from the maker, everything about its drag, spool-up and battery sag is an estimate.
 - Prop wash of the whoop: no log with throttle cuts was found, its shaking follows from the size of the propeller.
 
