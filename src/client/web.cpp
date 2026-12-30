@@ -51,7 +51,6 @@ bool Updater::canInstall() { return false; }
 bool Updater::install(std::string&) { return false; }
 std::string Updater::page() { return "https://github.com/elvira-alec/ARKIZA-FPV-Simulator/releases/latest"; }
 
-HdOptions hdPreset(int) { return {}; }
 const char* hdStart() { return "install the game for the better levels."; }
 void hdSet(const HdOptions&, bool) {}
 bool hdOn() { return false; }
