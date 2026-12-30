@@ -16,6 +16,7 @@ void Courses::load(const json& j) {
       return e.contains(k) && e[k].is_number() ? (int)std::lround(e[k].get<double>()) : d;
     };
     c.rank = whole("rank", 999), c.stars = clampv(whole("stars", 0), 0, 5);
+    if (e.contains("why") && e["why"].is_string()) c.why = e["why"].get<std::string>().substr(0, 60);
     if (e.contains("times") && e["times"].is_object())
       for (auto& [drone, t] : e["times"].items()) {
         if (!t.is_array() || t.size() != 4) continue;
@@ -363,10 +364,14 @@ Mission Progress::make(int tier, const Courses& c, const Records& r, const std::
 }
 void Progress::fill(const Courses& c, const Records& r, const std::string& drone) {
   if (c.all.empty()) return;
-  for (size_t i = 0; i < board.size();) {  // a course may be gone after an update
+  std::set<std::string> drones;
+  for (auto& [k, i] : c.all)
+    for (auto& [d, t] : i.times) drones.insert(d);
+  for (size_t i = 0; i < board.size();) {  // a course or a drone may be gone after an update
     auto& m = board[i];
     bool ok = m.list.empty() ? c.all.count(m.map + "/" + m.track) > 0 : true;
     for (auto& t : m.list) ok = ok && c.all.count(m.map + "/" + t);
+    ok = ok && (m.drone.empty() || drones.empty() || drones.count(m.drone));
     ok ? (void)i++ : (void)board.erase(board.begin() + i);
   }
   for (int t = 0; t < 3; t++)

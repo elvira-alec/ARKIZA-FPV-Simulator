@@ -80,7 +80,7 @@
      "hint": "The barn stands on the path in the middle of the valley, open at both ends."},
     {"type": "order", "at": [[32, 61, 12.4], [76, 8, 2.6], [80, 52, 8]], "order": [1, 2, 0], "r": 1.8,
      "text": "Light the beacons so that she finds the way up: from the lowest to the highest.",
-     "hint": "Blue on the meadow, green in the upper pipe, red in the church tower."},
+     "hint": "Blue by the red and white pole, green in the upper half of the tall blue gate, red in the church tower."},
     {"type": "escape", "at": [[20, 54, 2], [32, 61, 2.2], [38, 64, 2.8], [58, 72, 5.2]], "secs": 16, "r": 2, "below": 9,
      "text": "Fog is coming down. Show her the last bit, through the church and up to the cable car, before it is here.",
      "hint": "The clock starts at the first ring, in front of the church."},

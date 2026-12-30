@@ -41,6 +41,8 @@ void App::loadGoals() {
     return j;
   };
   courses.load(read("medals.json"));
+  for (auto& [k, c] : courses.all)
+    for (auto it = c.times.begin(); it != c.times.end();) it = db.quads.count(it->first) ? std::next(it) : c.times.erase(it);
   tale.load(read("contracts.json"));
   st.prog.contracts = (int)tale.contracts.size();
   for (auto& [m, v] : tale.hidden) st.prog.hidden[m] = (int)v.size();
@@ -321,7 +323,7 @@ void App::drawGoals(const fpv::V3& pos, const fpv::Quat& q, const fpv::QuadParam
         fpv::Color3 col;
         double d = 0;
         const bool hit = world.raycast(m.p, {0, 0, -1}, 6, d, n, col);
-        const double z = std::max(hit ? m.p.z - d : -1e9, world.ground(m.p.x, m.p.y)) + 0.03;
+        const double z = std::max(hit ? m.p.z - d : -1e9, world.ground(m.p.x, m.p.y) + 0.12) + 0.03;
         for (int k = 0; k < 4; k++) {
           const Q a = Q::axis({0, 0, 1}, k * fpv::kPi / 2);
           b.push_back({V3{m.p.x, m.p.y, z} + a.rot({r, 0, 0}), a, {.08, 2 * r + .08, .03}, m.c});
@@ -358,7 +360,7 @@ void App::drawGoalText(const fpv::Camera& cam, double lapMs, double dt) {
     const double ms = (live ? trial.ref().ms + trial.live : lapMs) - goalMs;
     const std::string name = upper(fpv::medalName(goalMedal));
     const std::string t = live     ? name + TextFormat(" %+.1f", ms / 1000)
-                          : ms < 0 ? name + TextFormat(" IN %.0f S", -ms / 1000)
+                          : ms < 0 ? name + TextFormat(" %.0f S LEFT", -ms / 1000)
                                    : "";
     const float z = s * 0.85f, x = (W - fpv::textWidth(t, z)) / 2, y = H * 0.115f;
     if (!t.empty())
@@ -557,6 +559,7 @@ void App::medalsScreen() {
   const int first = i;
   std::string fly;
   bool turns = false;
+  std::string about;
   for (std::string t : courses.on(map)) {
     std::string key = map + "/" + t;
     const std::string base = t, name = courseName.count(key) ? courseName[key] : t;
@@ -566,7 +569,7 @@ void App::medalsScreen() {
                open = can && std::any_of(st.prog.medals.begin(), st.prog.medals.end(), [&](auto& m) {
                         return m.second >= fpv::kSilver && m.first.compare(0, key.size() + 1, key + "/") == 0;
                       });
-    if (sel == i) turns = can;
+    if (sel == i) turns = can, about = courses.find(key) ? courses.find(key)->why : "";
     if (sel == i && open && (menuKey(KEY_LEFT) || menuKey(KEY_RIGHT)))
       back_.count(key) ? (void)back_.erase(key) : (void)back_.insert(key);
     if (open && back_.count(key)) t += "-r", key += "-r";
@@ -600,6 +603,10 @@ void App::medalsScreen() {
                   {255, 200, 90}, false);
   }
   nav(i);
+  if (!about.empty()) {
+    about[0] = (char)toupper((unsigned char)about[0]);
+    fpv::drawText(s * 4, y + d, s, about + ".", kBlue, false);
+  }
   footer(sel >= first && sel < last
              ? turns ? "Enter: fly this course.   A silver medal opens the other direction." : "Enter: fly this course."
              : "Stars: how hard it is. Medals count for each drone.");
@@ -677,7 +684,7 @@ static std::string howTo(fpv::Way::Need need, int n, int medal, const char* what
     case W::AllContracts:
       return "all contracts";
     default:
-      return n == 1 ? "propellers of a map" : "all golden propellers";
+      return n == 1 ? "propellers of a map" : "every propeller";
   }
 }
 void App::wear(const fpv::Way& w) { st.paintFor[st.quad] = {w.paint.begin(), w.paint.end()}, st.save(); }
@@ -745,7 +752,7 @@ void App::rewardsScreen() {
   nav(i);
   rowW = 72, rowValue = 24;
   footer(cur && p.owns(*cur) ? "Enter: put it on this quad, or take it off again."
-         : cur               ? "Not open yet: " + howTo(cur->need, cur->n, cur->medal, cur->what, tale) + "."
+         : cur               ? "To open it: " + howTo(cur->need, cur->n, cur->medal, cur->what, tale) + "."
                              : "Titles come with levels, medals and contracts, trails with colours.");
   if (out) back();
 }

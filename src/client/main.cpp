@@ -540,10 +540,11 @@ struct App {
     bannerT -= dt;
     const float s = u(), k = (float)fpv::clampv(std::min(bannerT / 0.4, (4 - bannerT) / 0.25), 0.0, 1.0);
     const float w = s * 4 + std::max(fpv::textWidth(bannerTop, s), fpv::textWidth(bannerSub, s * 0.8f)), x = W - (w + s * 2) * k;
-    fpv::drawRect(x, s * 2, w, s * 4.4f, {22, 29, 35}, 0.9f);
-    fpv::drawRect(x, s * 2, s * 0.4f, s * 4.4f, bannerGood ? fpv::Color3{110, 210, 120} : fpv::Color3{255, 130, 70});
-    fpv::drawText(x + s * 2, s * 2.9f, s, bannerTop, {245, 248, 250}, false);
-    fpv::drawText(x + s * 2, s * 4.6f, s * 0.8f, bannerSub, {170, 205, 222}, false);
+    const float top = scr == Screen::Fly ? s * 9 : s * 2;  // in flight below the lap times
+    fpv::drawRect(x, top, w, s * 4.4f, {22, 29, 35}, 0.9f);
+    fpv::drawRect(x, top, s * 0.4f, s * 4.4f, bannerGood ? fpv::Color3{110, 210, 120} : fpv::Color3{255, 130, 70});
+    fpv::drawText(x + s * 2, top + s * 0.9f, s, bannerTop, {245, 248, 250}, false);
+    fpv::drawText(x + s * 2, top + s * 2.6f, s * 0.8f, bannerSub, {170, 205, 222}, false);
   }
   Screen home() { return flying ? Screen::Pause : Screen::Menu; }
   void applyVideo() {

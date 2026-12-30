@@ -15,6 +15,7 @@ enum Medal { kNoMedal, kBronze, kSilver, kGold, kAce };
 const char* medalName(int medal);
 // data/medals.json: how hard every course is and what time earns which medal.
 struct CourseInfo {
+  std::string why;                                    // what makes it hard
   int rank = 999, stars = 0;                          // 1 is the easiest of all; 1 to 5 stars, 0 = not known
   std::map<std::string, std::array<float, 4>> times;  // drone -> ms for bronze, silver, gold, ace
 };
