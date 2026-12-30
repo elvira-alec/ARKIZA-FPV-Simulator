@@ -17,6 +17,7 @@ jobs:
           build/pkg-linux/test_damage data build/sitl-x86_64/betaflight_sitl
           build/pkg-linux/test_tracks data
           build/pkg-linux/test_net
+          build/pkg-linux/test_missions data
           build/pkg-linux/test_input
           tests/net_test.sh build/pkg-linux "$PWD/build/sitl-x86_64/betaflight_sitl"
           tests/lobby_test.sh build/pkg-linux
