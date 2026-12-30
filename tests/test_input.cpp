@@ -71,6 +71,14 @@ int main() {
     CHECK(l.gfx == kOwnLook && !l.enhanced());
     l.level(kUltra), l.next(1);
     CHECK(l.gfx == kExtreme && l.lower(false) == kUltra && l.lower(true) == kLow);
+    CHECK(!l.game);  // the look belongs to no level and stays
+    l.game = true;
+    for (int k : {kLow, kExtreme, kMedium}) {
+      l.level(k);
+      CHECK(l.game && l.gfx == k);
+    }
+    l.next(1), l.touch();
+    CHECK(l.game);
     for (int k = kLow; k <= kUltra; k++) {  // files of older versions
       Look f;
       f.gfx = k, f.loaded(true);

@@ -181,6 +181,8 @@ Settings > Graphics has five levels and your own choice. A level sets every grap
 | Extreme | The realistic look: natural colours, weathered walls, camera-like light, a little lens and grain. Same models, a small step more work than Ultra. |
 | Custom | Chosen automatically as soon as you change a single effect. |
 
+**Look** is a separate setting and works with every level: *realistic* shows photographs and natural light, *game* shows simple painted surfaces and clear colours. It changes at once, also while flying, and is the same for physics and other pilots. The five original maps always have the game look; their realistic versions are the maps with a 2. `--look game` or `--look real` sets it at the start.
+
 Every effect has its own switch, under Light and shadow, Surfaces and nature, or Picture:
 
 - **Light:** soft shadows (Poisson disk sampling), global illumination, ambient occlusion, volumetric light, subsurface scattering

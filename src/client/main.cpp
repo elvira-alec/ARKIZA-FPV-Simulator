@@ -2531,8 +2531,7 @@ struct App {
         {"Quality", kGfx[st.gfx], [&](int r) { st.next(r); },
          "Sets everything below as well. Extreme looks like a photograph and needs a little more than Ultra."},
         {"Look", st.game ? "game" : "realistic", [&](int) { st.game = !st.game; },
-         "Realistic: photographs and natural light. Game: simple painted surfaces and clear colours. Works with every quality. "
-         "The five original maps always have the game look."},
+         "Photographs or painted. The five original maps always have the game look."},
         {"Display", st.fullscreen ? "borderless, whole screen" : "window", [&](int) { st.fullscreen = !st.fullscreen; },
          "F11 or Alt+Enter also switches."},
         {"Render resolution", pct(st.scale),

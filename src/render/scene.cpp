@@ -508,7 +508,7 @@ static void buildWorld(const World& w) {
   double E = t.half;
   int cells = clampv((int)(2 * E / 45), 6, 20);
   for (Layer* l : {&gW.ground, &gW.props, &gW.detail, &gW.shadow, &gW.water}) l->reset(E, cells);
-  gW.back = {};
+  gW.back.free(), gW.back = {};
   if (lowReal()) {  // drawn by scene_real.h, only the water is shared
     buildWater(w);
     gW.water.upload(), gW.back.upload();
@@ -704,7 +704,12 @@ void beginScene(const Camera& c, int w, int h, const World& real) {
   if (gHooks.begin) rlDrawRenderBatchActive();
   gHooked = gHooks.begin && gHooks.begin(c, w, h, world);
   if (!gW.shader) loadShader();
-  if (gW.uid != world.uid && !gHooked) lowBuild(world), buildWorld(world);
+  if (gW.uid != world.uid && !gHooked) {
+    lowBuild(world);
+    // Without its pictures a photographic map gets the game look.
+    lowReal() || world.light.empty() ? buildWorld(world) : buildWorld(gameLook(world));
+    gW.uid = world.uid;
+  }
   gSun = world.theme.sun;
   gCur = &world;
   gEye = c.pos;

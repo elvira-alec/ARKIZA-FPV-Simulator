@@ -59,7 +59,7 @@ World::Own painted(const Face& f) {
   };
   switch (f.mat) {
     case rConcrete: return {c(1.5, 1.22), uint8_t(sat > .15 ? kMasonry : kConcrete)};
-    case rFloor: return {c(1.2, 1.15), uint8_t(l > 125 ? kCobble : kConcrete)};
+    case rFloor: return l > 125 ? World::Own{c(1.2, 1.15), kCobble} : World::Own{c(1.1, 1.5), kConcrete};
     case rPlaster:
     case rOffice: return {c(1.35, 1.12), kConcrete};
     case rBrick: return {c(1.55, 1.25), kBrick};
@@ -68,7 +68,7 @@ World::Own painted(const Face& f) {
     case rWood: return {c(1.2, 1.35), kPlanks};
     case rTiles: return blue ? World::Own{{88, 126, 150}, kPlain} : World::Own{c(1, 1.2), kConcrete};
     case rRoof: return {c(1.12, 1.15), uint8_t(sat > .3 && slope ? kTiles : kConcrete)};
-    case rRubble: return blue ? World::Own{c(1.8, 1.15), uint8_t(slope ? kTiles : kConcrete)} : World::Own{c(1.3, 1.15), kRock};
+    case rRubble: return blue ? World::Own{c(1.8, 1.15), uint8_t(slope ? kTiles : kConcrete)} : World::Own{c(.8, 1.3), kRock};
     default: return {f.c, f.mat};
   }
 }
