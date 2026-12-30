@@ -98,16 +98,16 @@
      "hint": "The wreck lies off the south beach. Come close and hold still."},
     {"type": "order", "any": true, "item": "LAMP PART", "at": [[-84, -112, 1.2], [-40, -176, 2.5], [-100, -92, 14]], "r": 1.8,
      "text": "Three parts of the lamp were sold in the village. Collect them all, in any order.",
-     "hint": "In a cottage, on the jetty, and above the windmill."},
+     "hint": "In a cottage, on the meadow above the bay, and high over the windmill."},
     {"type": "escape", "at": [[-250, -201, 4], [-261, -212, 10], [-250, -223, 17], [-239, -212, 24], [-250, -200, 31]], "secs": 40, "r": 3.2,
      "text": "The stairs are gone, so you have to go round the outside. Up to the lamp before the sun is down.",
      "hint": "The clock starts at the first ring at the foot of the lighthouse."},
-    {"type": "scan", "at": [[-250, -210.4, 31]], "from": [[-250, -203, 31]], "r": 9, "hold": 4,
+    {"type": "scan", "at": [[-250, -208.7, 27.6]], "from": [[-250, -203, 28.2]], "r": 9, "hold": 4,
      "text": "The parts are in. Hold the camera on the lamp while it warms up."},
     {"type": "chase", "course": "light", "speed": 9, "hold": 18, "r": 10,
      "text": "It works, but the beam has run off. Stay close to the light until it is tired."},
     {"type": "land", "at": [[-38, -190, 2]], "r": 2, "hold": 3,
-     "text": "Land on the beach by the jetty and watch the lamp turn. You have earned it."}
+     "text": "Land on the meadow by the bay. You have earned it."}
    ]
   },
   {
@@ -120,17 +120,17 @@
      "hint": "Two are at the front of the big shell, one is inside the small one in the east."},
     {"type": "find", "at": [[54, 61, 2.2]], "r": 1.7,
      "text": "Something beeps in the north yard. It is not on any plan.",
-     "hint": "In the long box at the north east corner. Probably an alarm clock. Probably."},
+     "hint": "North east corner, behind the pink gate. Probably an alarm clock. Probably."},
     {"type": "carry", "item": "RADIO", "at": [[30, 22, 1.8]], "to": [[14.5, 29.8, 23.5]], "load": 0.08, "r": 1.8,
      "text": "The crane driver has dropped his radio and will not climb down. Bring it from the hall up to his cabin.",
      "hint": "The hall is open at both ends. The cabin is at the top of the big crane."},
     {"type": "order", "at": [[42, 3, 1.9], [-38, 38, 5], [4, -41, 2.6]], "order": [1, 0, 2], "memory": true,
      "text": "The alarm needs its three fuses in the right order. They blink it for you: remember it."},
     {"type": "escape", "at": [[-61, -10, 3.5], [-61, -27, 3.5], [-61, -44, 3.5], [-37, -62, 4.2], [-37, -34, 4.5]], "secs": 20, "below": 9, "r": 2,
-     "text": "Wrong order after all: the gates are closing. Under the bridge, under the gantry, out. Stay low.",
-     "hint": "The clock starts at the first ring, north of the bridge pier."},
-    {"type": "land", "at": [[-2, 8, 14]], "r": 2, "hold": 3,
-     "text": "Land on top of the unfinished frame and sign the papers."}
+     "text": "Wrong order after all: the gates are closing. Between the bridge pillars, under the gantry crane and out. Stay low.",
+     "hint": "The clock starts at the first ring, north of the bridge pillars."},
+    {"type": "land", "at": [[-5, 5, 10.9]], "r": 2, "hold": 3,
+     "text": "Land on the top floor of the big shell and sign the papers."}
    ]
   }
  ],

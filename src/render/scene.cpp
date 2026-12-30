@@ -865,7 +865,7 @@ return 0.03;
 }
 void main(){
  if(box.z>2.5){ // a ball of light
-  float r=length(t),a=exp(-r*r*5.0)*smoothstep(1.0,0.6,r);
+  float r=length(t),a=exp(-r*r*5.0)*(1.0-smoothstep(0.6,1.0,r));
   COL=vec4(mix(c.rgb,vec3(1.0),a*a*0.6),c.a*a);
  }else if(box.z>1.5){ // dot with a dark rim, readable against the sky as well
   float r=length(t),w=wide(r),a=1.0-smoothstep(1.0-w,1.0,r),b=1.0-smoothstep(0.72-w,0.72+w,r);
