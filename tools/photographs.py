@@ -24,6 +24,12 @@ def texture(n, maps):
             except urllib.error.HTTPError:
                 pass
     raise SystemExit(f'{n}: no {maps}')
+def even(img, much=.85):
+    """Large light and dark spots give a repeated picture away, so they are taken out. The game adds its own, which never repeat."""
+    a = np.asarray(img).astype(np.float64) + 1
+    n = a.shape[0]
+    low = cv2.GaussianBlur(np.tile(a, (3, 3, 1)), (0, 0), n / 11)[n:2 * n, n:2 * n]
+    return Image.fromarray(np.clip(a * np.clip(a.mean((0, 1)) / low, .5, 2) ** much - 1, 0, 255).astype(np.uint8))
 total = 0
 def save(img, name, q, sub=2):
     global total
@@ -37,7 +43,7 @@ for ours, (n, a, b) in LAYERS.items():
     if ours in look.get('level', {}):  # too dark a picture cannot carry a strong paint
         a_ = np.asarray(col).astype(np.float64)
         col = Image.fromarray(np.clip(a_ * look['level'][ours] / a_.mean(), 0, 255).astype(np.uint8))
-    save(col, ours + '.jpg', 78)
+    save(even(col), ours + '.jpg', 78)
     nor = texture(n, ['nor_gl']).convert('RGB').resize((b, b), Image.LANCZOS)
     h = np.asarray(texture(n, ['disp', 'height'])).astype(np.float64)
     h = h[..., 0] if h.ndim > 2 else h
@@ -51,7 +57,7 @@ grain = np.asarray(texture(look['paint']['grain'], ['diff']).convert('L')).astyp
 rust = np.asarray(texture(look['paint']['rust'], ['diff']).convert('RGB')).astype(np.float64)
 m = look['paint'].get('amount', 1) * np.clip((1 - spots[..., 2] / np.maximum(spots[..., 0], 1) - .50) / .35, 0, 1)[..., None]
 paint = np.repeat((185 * (grain / grain.mean()) ** .8)[..., None], 3, 2) * (.80 + .20 * spots[..., :1] / spots[..., 0].max())
-save(Image.fromarray(np.clip(paint * (1 - m) + rust * 1.1 * m, 0, 255).astype(np.uint8)).resize((512, 512), Image.LANCZOS), 'sheet.jpg', 80, 0)
+save(even(Image.fromarray(np.clip(paint * (1 - m) + rust * 1.1 * m, 0, 255).astype(np.uint8)).resize((512, 512), Image.LANCZOS), .6), 'sheet.jpg', 80, 0)
 soft = cv2.GaussianBlur(np.tile(m[..., 0], (2, 2)), (0, 0), 1.2)
 gx, gy = (np.roll(soft, -1, 1) - np.roll(soft, 1, 1)), (np.roll(soft, -1, 0) - np.roll(soft, 1, 0))
 relief = np.stack([.5 + gx * 1.2, .5 - gy * 1.2, .85 - soft * .6], -1)[512:1536, 512:1536]

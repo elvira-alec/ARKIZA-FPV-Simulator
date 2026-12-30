@@ -83,8 +83,8 @@ void greatRuin(Build& b) {
       double u = j[i] - p.a, S = j[i + 1] - j[i];
       if (S < 2.9) continue;
       if (i == best || b.rnd() < .6) {
-        double w = std::min(b.rnd(1.5, 3.4), S - 1.4), x = u + .7 + w / 2 + (S - 1.4 - w) * b.rnd();
-        h.push_back({x, w, z, b.rnd(2.3, 4)});
+        double w = std::min(b.rnd(2.4, 3.8), S - 1.4), x = u + .7 + w / 2 + (S - 1.4 - w) * b.rnd();
+        h.push_back({x, w, z, b.rnd(3, 4.2)});
         doors.push_back(p.vert ? V3{p.c, p.a + x, 0} : V3{p.a + x, p.c, 0});
       }
       if (S > 5 && b.rnd() < .5) h.push_back({u + S * b.rnd(.25, .75), b.rnd(1.2, 2.2), 4.5, 6.4});  // hole high up
@@ -656,6 +656,125 @@ void raceGate(Build& b) {  // opening w x h, its lower edge at height length; va
     if (i == n) b.box({0, 0, y + .32}, {.05, w + 1.3, .5}, c);
   }
 }
+// A ruined castle with a plan: gatehouse, ward, great hall, cloister, chapel and keep. x runs from the gate in the west to the
+// back wall, y from the chapel to the hall. No opening on the way is narrower than 3 m.
+void castleRuin(Build& b) {
+  const double X = 39, Y = 29, z = b.low(2 * X, 2 * Y) - .3;
+  const C c1{178, 168, 148}, c2{164, 154, 136}, floor{150, 142, 124}, grass{136, 134, 110};
+  const Hole gate{Y, 5, z, 4.8};
+  auto door = [&](double x, double w = 3.2, double h = 3.8) { return Hole{x, w, z, h}; };
+  // Curtain wall: the gate in the west, a gap where the north wall fell, a sally port in the south and one in the east.
+  wall(b, {-X, -Y, 0}, {-X, Y, 0}, 7.5, 1.4, c1, {gate}, .15, z);
+  wall(b, {X, -Y, 0}, {X, Y, 0}, 7, 1.4, c1, {door(38, 4, 4)}, .45, z);
+  wall(b, {-X, -Y, 0}, {X, -Y, 0}, 7, 1.4, c2, {door(24, 4.6, 4.2)}, .3, z);
+  wall(b, {-X, Y, 0}, {-3, Y, 0}, 7, 1.4, c2, {}, .35, z), wall(b, {6, Y, 0}, {X, Y, 0}, 7, 1.4, c2, {}, .5, z);
+  for (int i = 0; i < 14; i++) {  // what fell out of the gap
+    const double r = b.rnd(.35, .9), x = b.rnd(-3.5, 6.5), y = Y + b.rnd(-1.5, 5);
+    if (std::fabs(x - 1.5) > 1.9 || i % 3 == 0) b.lump({x, y, b.groundAt(x, y) + r * .2}, {r, r * .8, r * .6}, c2);
+  }
+  // Round towers at the corners, each broken off at its own height, and a gatehouse.
+  const double tall[4] = {11, 13.5, 8.5, 10};
+  for (int i = 0; i < 4; i++) {
+    const double x = (i & 1 ? 1 : -1) * X, y = (i & 2 ? 1 : -1) * Y, h = tall[i];
+    b.cone({x, y, z}, 4.3, 3.9, h - z, 12, i & 1 ? c1 : c2, c2);
+    b.cone({x, y, h}, 4.3, 4.3, .5, 12, c1, c2);
+    for (int k = 0; k < 8; k++) {
+      if (b.rnd() < .35) continue;
+      const double a = k * kPi / 4;
+      b.box({x + 3.7 * std::cos(a), y + 3.7 * std::sin(a), h + 1}, {.8, 1.2, 1.1}, c1, Quat::axis({0, 0, 1}, a));
+    }
+  }
+  for (int s = -1; s <= 1; s += 2) {
+    b.box({-X, s * 5.6, (10 + z) / 2}, {6, 5.4, 10 - z}, s > 0 ? c1 : c2);
+    for (int k = 0; k < 4; k++) b.box({-X + (k & 1 ? 2.3 : -2.3), s * 5.6 + (k & 2 ? 2 : -2), 10.5}, {1.3, 1.3, 1}, c1);
+  }
+  b.box({-X, 0, 6.6}, {3.4, 6, 1.6}, c2);
+  // Great hall: open roof, the stone arches that carried it still stand.
+  const double hx0 = -2, hx1 = 25, hy0 = 9, hy1 = 24;
+  slab(b, hx0, hy0, hx1, hy1, .06, .5, floor);
+  std::vector<Hole> tallWindows, high;
+  for (int i = 0; i < 5; i++) tallWindows.push_back({3 + i * 5.25, 3, 1, 6}), high.push_back({3 + i * 5.25, 2, 3, 6});
+  wall(b, {hx0, hy0, 0}, {hx1, hy0, 0}, 8, .9, c1, tallWindows, .12, z), wall(b, {hx0, hy1, 0}, {hx1, hy1, 0}, 8, .9, c1, high, .3, z);
+  for (double x : {hx0, hx1}) {
+    wall(b, {x, hy0, 0}, {x, hy1, 0}, 8, .9, c2, {door((hy1 - hy0) / 2, 3.8, 4.4)}, .1, z);
+    b.gable({x, (hy0 + hy1) / 2, 8}, .9, 9, 3.4, c2, true);
+  }
+  for (int i = 0; i < 4; i++) {
+    const double x = 3.6 + i * 5.25, m = (hy0 + hy1) / 2;
+    if (i == 2) {  // this one came down
+      b.beam({x, hy0 + .4, 6}, {x, hy0 + 3, 8.6}, .3, c2, 5);
+      continue;
+    }
+    V3 last{x, hy0 + .4, 6};
+    for (int k = 1; k <= 6; k++) {
+      const double a = kPi * k / 6;
+      const V3 p{x, m - (m - hy0 - .4) * std::cos(a), 6 + 4.4 * std::sin(a)};
+      b.beam(last, p, .32, c2, 5), last = p;
+    }
+  }
+  // Cloister: a square court between hall and chapel with arcades on two sides.
+  const double kx0 = -2, kx1 = 19, ky0 = -9, ky1 = 5;
+  slab(b, kx0, ky0, kx1, ky1, .05, .5, grass);
+  for (double y : {ky0, ky1}) {
+    std::vector<Hole> arch;
+    for (int i = 0; i < 5; i++) arch.push_back({2.3 + i * 4.1, 3.2, z, 3.6});
+    wall(b, {kx0, y, 0}, {kx1, y, 0}, 4.6, .6, c1, arch, .05, z);
+  }
+  b.cone({(kx0 + kx1) / 2, -2, 0}, 1.3, 1.2, .8, 8, kStone, kStone2);
+  // Chapel: the door in the west, a tall window without glass in the east.
+  const double px0 = -4, px1 = 16, py0 = -25, py1 = -13;
+  slab(b, px0, py0, px1, py1, .06, .5, floor);
+  std::vector<Hole> lights;
+  for (int i = 0; i < 4; i++) lights.push_back({2.8 + i * 4.8, 1.8, 1.6, 5.4});
+  wall(b, {px0, py0, 0}, {px1, py0, 0}, 7, .9, c2, lights, .25, z), wall(b, {px0, py1, 0}, {px1, py1, 0}, 7, .9, c2, lights, .15, z);
+  wall(b, {px0, py0, 0}, {px0, py1, 0}, 7, .9, c1, {door(6, 3.4, 4.2)}, 0, z), wall(b, {px1, py0, 0}, {px1, py1, 0}, 7, .9, c1, {{6, 3.4, 1.4, 5.6}}, 0, z);
+  b.gable({px0, (py0 + py1) / 2, 7}, .9, 12.9, 5, c1), b.gable({px1, (py0 + py1) / 2, 7}, .9, 12.9, 5, c1);
+  // Keep: four walls, the floors fell in long ago. Down from above and out through a door.
+  const double tx = 29.5, ty = -14, r = 6.5;
+  slab(b, tx - r, ty - r, tx + r, ty + r, .06, .5, floor);
+  for (int s = -1; s <= 1; s += 2) {
+    wall(b, {tx - r, ty + s * r, 0}, {tx + r, ty + s * r, 0}, 14.5, 1.1, c1, {door(r, 3.4, 4), {r, 2.6, 7, 10}}, .12, z);
+    wall(b, {tx + s * r, ty - r, 0}, {tx + s * r, ty + r, 0}, 14.5, 1.1, c2, {door(r, 3.4, 4), {r, 2.6, 7, 10}}, .12, z);
+  }
+  for (int s = -1; s <= 1; s += 2) b.box({tx + s * (r - 1), ty, 5.6}, {.9, 2 * r - 1.1, .3}, kDarkWood);
+  // Stables along the south wall of the ward, a well, and stones here and there.
+  for (int i = 0; i < 4; i++) b.cone({-33 + i * 4.4, -22, z}, .4, .34, 3.2 - z + b.rnd(-1.2, .3), 7, c1, c2);
+  b.box({-28.6, -22, 3.5}, {9, .5, .5}, kDarkWood);
+  b.cone({-28, 17, 0}, 1.3, 1.25, .9, 10, kStone, kStone2);
+  for (int i = 0; i < 12; i++) {
+    const double q = b.rnd(.25, .6), x = b.rnd(-35, -8), y = (i & 1 ? 1 : -1) * b.rnd(20, 27);
+    b.lump({x, y, b.groundAt(x, y) + q * .2}, {q, q, q * .7}, c2);
+  }
+}
+// Dry stone wall along x, as long as len, over hill and dale. It ties houses, yards and paths together.
+void yardWall(Build& b) {
+  const double L = b.d.len ? b.d.len : 10, H = b.d.h ? b.d.h : 1.05;
+  const int n = std::max(1, (int)std::lround(L / 2.5));
+  const C c{168, 158, 140};
+  for (int i = 0; i < n; i++) {
+    const double x0 = -L / 2 + L * i / n, x1 = x0 + L / n, z0 = b.groundAt(x0, 0), z1 = b.groundAt(x1, 0), h = H + b.rnd(-.08, .08), t = .25;
+    const C k = b.vary(c, .05);
+    b.loft({{x0, -t, z0 - .4}, {x1, -t, z1 - .4}, {x1, t, z1 - .4}, {x0, t, z0 - .4}},
+           {{x0, -t * .8, z0 + h}, {x1, -t * .8, z1 + h}, {x1, t * .8, z1 + h}, {x0, t * .8, z0 + h}}, k, k);
+  }
+}
+// Four windows around a cross: through the lower two, over the top and back through the upper two. Openings w x h.
+void crossGate(Build& b) {
+  const double w = b.d.w, h = b.d.h, t = .18, z = .35;
+  const C c = trackColour(b);
+  b.mat = 9;
+  const double top = z + 2 * (h + t), side = w + t;
+  for (int s = -1; s <= 1; s++) {
+    const double y = s * side, g = b.groundAt(0, y) - .3;
+    b.box({0, y, (top + g) / 2}, {t, t, top - g}, kWhite);
+    if (!s) continue;
+    for (int i = 0; i < 2; i++) b.box({0, y + s * .34, z + t / 2 + i * (h + t) + h / 2}, {.05, .5, h}, i == (s > 0) ? c : kWhite);
+    b.beam({1.7, y + s * 1.2, b.groundAt(1.7, y + s * 1.2) - .1}, {0, y, top * .8}, .03, kIron, 4);
+    b.beam({-1.7, y + s * 1.2, b.groundAt(-1.7, y + s * 1.2) - .1}, {0, y, top * .8}, .03, kIron, 4);
+  }
+  for (int i = 0; i < 3; i++) b.box({0, 0, z + i * (h + t)}, {t, 2 * side + t, t}, kWhite);
+  b.box({0, 0, top + .34}, {.05, 2 * side + .8, .5}, c);
+}
 void diveGate(Build& b) {  // flat frame high up, to be flown from above; opening w x w at height h
   const double w = b.d.w, h = b.d.h, r = w / 2 + .1;
   const C c = trackColour(b);
@@ -750,6 +869,9 @@ void addBuildings(std::map<std::string, PropFn>& m) {
                                   {"stairs", stairs},
                                   {"race_gate", raceGate},
                                   {"dive_gate", diveGate},
+                                  {"castle_ruin", castleRuin},
+                                  {"cross_gate", crossGate},
+                                  {"yard_wall", yardWall},
                                   {"post", post},
                                   {"race_flag", raceFlag},
                                   {"dive_house", diveHouse}};

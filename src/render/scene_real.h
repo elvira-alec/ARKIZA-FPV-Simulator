@@ -151,6 +151,11 @@ void lowBuild(const World& w) {
                 .42 * w.wear * clampv((softNoise(p.x * .6, p.y * .6, 63) * .6 + softNoise(p.x * 1.9, p.y * 1.9, 64) * .4 - .25) / .45, 0.,
                              1.);
         }
+        if (!dirty) {
+          const V3 p = c.at(w, c.x + x, c.y + y);
+          const double u = p.x + p.y * (wall ? 1 : .3), t = wall ? p.z : p.y - p.x * .3;
+          k = .80 + .40 * (softNoise(u * .45, t * .45, 67) * .6 + softNoise(u * 1.7, t * 1.7, 68) * .4);
+        }
         const double st = std::fmod(c.at(w, c.x + x, c.y + y).z - .15, 3.3);
         const bool dado = w.dado && m == rOffice && wall && st < 1.34;  // the painted lower half of office walls
         const double tint[3] = {.45, .62, .56};
@@ -225,6 +230,7 @@ void lowBuild(const World& w) {
         base.px[(size_t(y) * G + x) * 3 + q] = pack((cube[gl.px[g + q]] * (1 - out) + open[q] * out + sunK[q] * s) * c * damp * 4);
       }
     }
+  std::array<uint8_t, 3> rimColour;
   // Far away the last row is drawn out to the horizon, so it must have one colour.
   {
     double sum[3] = {};
@@ -233,10 +239,11 @@ void lowBuild(const World& w) {
         sum[q] += (base.px[size_t(i) * 3 + q] + base.px[(size_t(G - 1) * G + i) * 3 + q] + base.px[size_t(i) * G * 3 + q] +
                    base.px[(size_t(i) * G + G - 1) * 3 + q]) / (4. * G);
     const int rim = G / 12;
+    for (int q = 0; q < 3; q++) rimColour[q] = uint8_t(sum[q] + .5);
     for (int y = 0; y < G; y++)
       for (int x = 0; x < G; x++) {
         const int d = std::min(std::min(x, y), std::min(G - 1 - x, G - 1 - y));
-        if (d >= rim) continue;
+        if (d >= rim || w.snowZ < 1e8) continue;  // snow and rock go on beyond the edge as they are
         const double k = d < 3 ? 0 : double(d) / rim;
         for (int q = 0; q < 3; q++) {
           uint8_t& o = base.px[(size_t(y) * G + x) * 3 + q];
@@ -244,7 +251,6 @@ void lowBuild(const World& w) {
         }
       }
   }
-  const std::array<uint8_t, 3> rimColour{base.px[0], base.px[1], base.px[2]};
   for (int y = 0; y < 2; y++)
     for (int x = 0; x < 2; x++)
       for (int q = 0; q < 3; q++) base.px[(size_t(y) * G + x) * 3 + q] = pack(4 * std::max(std::pow(rimColour[q] / 255., 3) * kLowLight, 1e-3) + 1);
@@ -265,7 +271,9 @@ void lowBuild(const World& w) {
   auto G4 = [&](V3 a, V3 b, V3 c, V3 d) {
     for (V3 p : {a, b, c, a, c, d}) {
       LowVtx o;
-      put(o, p, p.x / w.tile[grain], p.y / w.tile[grain], p.x / half * .5 + .5, p.y / half * .5 + .5, 63.75 / 4 / mean[grain][0], 63.75 / 4 / mean[grain][1],
+      // The photograph is laid down in soft waves, so its repeats do not line up in rows.
+      const double wx = 3.2 * softNoise(p.x * .05, p.y * .05, 73), wy = 3.2 * softNoise(p.x * .05, p.y * .05, 74);
+      put(o, p, (p.x + wx) / w.tile[grain], (p.y + wy) / w.tile[grain], p.x / half * .5 + .5, p.y / half * .5 + .5, 63.75 / 4 / mean[grain][0], 63.75 / 4 / mean[grain][1],
           63.75 / 4 / mean[grain][2]);
       fl.push_back(o);
     }
@@ -288,7 +296,7 @@ void lowBuild(const World& w) {
         const double own = rim[q] * (.45 + .55 * nl / flat), wild = a.c[q] * (open[q] + sunK[q] * nl) * 4;
         c[q] = (own + (wild - own) * a.wild) / lamp[q] * 63.75 / 4 / mean[grain][q];
       }
-      put(v2, a.p, a.p.x * 2 / w.tile[grain], a.p.y * 2 / w.tile[grain], .0005, .0005, c[0], c[1], c[2]);
+      put(v2, a.p, (a.p.x + a.p.z * .7) * .13 / w.tile[grain], (a.p.y + a.p.z * .7) * .13 / w.tile[grain], .0005, .0005, c[0], c[1], c[2]);
       fl.push_back(v2);
     }
   }

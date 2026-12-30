@@ -79,6 +79,16 @@ Ask which of the two is wanted; when the words are "better graphics", it is the 
 Keep the original map and its file, id, tracks and leaderboards. The rework is a new map with the same name and a 2. It may take
 the place of the original only when measured frame time on Low is no worse in the same views.
 
+## Landscapes and houses to fly through
+
+- `woods` (photographed trees and hills around), `rocky` (rock on slopes, gravel at the water), `lush` 0 to 1 (dry grass to green meadow), terrain `snow_z`, `light_m` (half width of the ground's light picture: cover the part people fly in, 2048 pixels above 120 m), `light_dense` (texels per metre on walls, lower it until the light picture stays below 4096 rows and about 3 MB).
+- A clear sky has a bright horizon, so haze turns white: `fog_dist` 1000 or more. Set `theme.sun` and `sky_sun_deg` from what photographs.py prints.
+- An island needs no land around: it is left out when the edge of the terrain lies below the water.
+- Painted colours look like a toy under photographs: `skins.colour` about .5. Flat gables must not get roof tiles: name the material (`b.mat`).
+- People like to fly through houses. Doors in line at least 1.6 m wide, windows 1.4 m, a window in the roof above an open half of the loft. A course through several houses needs a gate outside between two of them, or the line touches the neighbour's roof.
+- Buildings that belong together are joined by `lines` of type path.
+- Finish the shape and pass test_tracks before the long bake: every change of a wall makes the light useless.
+
 ## Budget
 
 Everything for one map stays below about 7 MB. Relief at 512 px is enough for grass and asphalt. Low draws walls, ground,

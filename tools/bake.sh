@@ -12,7 +12,8 @@ python3 - "$1" "$2" <<'P'
 import sys
 from PIL import Image
 cache, name = sys.argv[1:]
-for a, q in (('light', 88), ('way', 78), ('ground', 88), ('groundway', 80)):
-    Image.open(f'{cache}/{name}_{a}.ppm').save(f'data/{name}/{a}.jpg', quality=q, optimize=True, subsampling=0)
+# Colours of light may be coarse. In the other two pictures blue is the share of the sun, which must stay sharp.
+for a, q, c in (('light', 84, 2), ('way', 70, 0), ('ground', 84, 2), ('groundway', 72, 0)):
+    Image.open(f'{cache}/{name}_{a}.ppm').save(f'data/{name}/{a}.jpg', quality=q, optimize=True, subsampling=c)
 open(f'data/{name}/light.txt', 'w').write(open(f'{cache}/{name}_key.txt').read())
 P

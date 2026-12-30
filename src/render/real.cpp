@@ -92,12 +92,15 @@ RealMesh realMesh(const World& w, const RealLayout& L) {
     }
     const double tile = w.tile[F.mat - rConcrete], U0 = std::floor(dot(mid, c.U) / tile) * tile,
                  W0 = std::floor(dot(mid, c.W) / tile) * tile;
+    // Every plane starts somewhere else in the photograph. Walls only sideways, so that courses of stone meet at the corners.
+    const uint32_t plane = uint32_t(std::lround(F.d * 50) * 7919 + std::lround(F.n.x * 20) * 131 + std::lround(F.n.y * 20) * 17 + F.mat);
+    const double su = hash01(plane, 1, 57) * tile, sw = std::fabs(F.n.z) < .5 ? 0 : hash01(plane, 2, 57) * tile;
     auto put = [&](V3 p) {
       RealVtx x{};
       const double a = dot(p, c.U), b = dot(p, c.W);
       for (int i = 0; i < 3; i++)
         x.p[i] = (float)p[i], x.n[i] = int8_t(std::lround(F.n[i] * 127)), x.t[i] = int8_t(std::lround(c.U[i] * 127));
-      x.uv[0] = float(a - U0), x.uv[1] = float(b - W0);
+      x.uv[0] = float(a - U0 + su), x.uv[1] = float(b - W0 + sw);
       x.lm[0] = float((c.x + 1.5 + (a - c.u0) / std::max(c.du, 1e-9)) / L.w);
       x.lm[1] = float((c.y + 1.5 + (b - c.w0) / std::max(c.dw, 1e-9)) / L.h);
       for (int i = 0; i < 4; i++) x.edge[i] = off[i] < 98 ? float(off[i] + dot(out[i], p)) : 99.f;
@@ -149,15 +152,15 @@ std::vector<LandVtx> landMesh(const World& w, int detail) {
       V3 n = norm(cross(P(i + 1, r) - P(i - 1, r), P(i, std::min(R, r + 1)) - P(i, std::max(0, r - 1))));
       o.n = n.z < 0 ? -n : n;
       const double s = double(r) / R, x = o.p.x, y = o.p.y, q = softNoise(x * .021, y * .021, 98), q2 = softNoise(x * .006, y * .006, 99);
-      const double wood = ease(.03, .16, s) * ease(.36, .52, q * .6 + q2 * .5), rock = ease(105, 190, o.p.z + 60 * q) * ease(.99, .90, o.n.z),
-                   low = std::min(210., w.snowZ), snow = ease(low, low + 55 * low / 210, o.p.z + low * .24 * (q - .5)) * ease(.45, .70, o.n.z);
+      const double wood = ease(.03, .16, s) * ease(.36, .52, q * .6 + q2 * .5), alps = w.snowZ < 1e8, low = std::min(210., w.snowZ), rock = ease(alps ? low * .3 : 105, alps ? low * .7 : 190, o.p.z + (alps ? 12 : 60) * q) * ease(.99, .90, o.n.z),
+                   snow = ease(low, low + 55 * low / 210, o.p.z + low * .24 * (q - .5)) * ease(.45, .70, o.n.z);
       const double L = .8 * w.lush, field[3] = {(.115 + .05 * q2) * (1 - L) + .065 * L, (.125 + .03 * q) * (1 - L) + .115 * L, .050 * (1 - L) + .032 * L}, tree[3] = {.026, .040, .018}, stone[3] = {.17, .16, .145}, white[3] = {.72, .75, .80};
       for (int k = 0; k < 3; k++) {
         double c = field[k] + (tree[k] - field[k]) * wood;
         c += (stone[k] - c) * rock, c += (white[k] - c) * snow;
         o.c[k] = float(c);
       }
-      o.wild = float(std::max({ease(.0, .10, s), wood, snow}));
+      o.wild = float(std::max({ease(.0, .10, s), wood, snow, alps * rock}));
     }
   std::vector<LandVtx> v;
   for (int r = 0; r < R; r++)
@@ -211,7 +214,7 @@ std::vector<uint8_t> groundCover(const World& w, int n) {
                      if (!w.rocky) return 0.;
                      V3 v;
                      const double z = w.terrain.height(x, y, &v);
-                     return step(1, .88, std::max(std::fabs(x), std::fabs(y)) / w.terrain.half) * std::max(step(.12, .26, 1 - v.z + (q - .5) * .12), step(1.3, .4, z - w.waterZ + (q - .5) * .9));
+                     return (w.snowZ < 1e8 ? 1 : step(1, .88, std::max(std::fabs(x), std::fabs(y)) / w.terrain.half)) * std::max(step(.12, .26, 1 - v.z + (q - .5) * .12), step(1.3, .4, z - w.waterZ + (q - .5) * .9));
                    }(),
                    puddle = step(.66, .74, softNoise(x * .16 + 7, y * .16, 4) * .75 + q * .25) * step(3, -1, yard);
       uint8_t* p = &o[(size_t(j) * n + i) * 4];

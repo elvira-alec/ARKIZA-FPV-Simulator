@@ -53,6 +53,7 @@ void main(){
    alb*=mix(vec3(1.),mix(vec3(.50,.47,.42),vec3(1.06),smoothstep(.30,.60,run+.10*(mid.a-.5))),rWear);}
   else alb*=mix(vec3(1.),mix(vec3(.62,.60,.57),vec3(1.12),smoothstep(.25,.72,big.g*.6+mid.b*.4)),rWear);
  }
+ else alb*=mix(.80,1.20,big.g*.5+mid.b*.5);
  float e=min(min(ed.x,ed.y),min(ed.z,ed.w));
  if(e<.20&&li!=6&&li!=7){ // chipped edges, lighter where fresh and never quite sharp
   float bite=.006+(.006+.055*fine.r*fine.r)*rWear+(li==5?0.:.16*smoothstep(.50,.80,mid.r*.55+fine.g*.45))*rWear*rWear,w=smoothstep(bite,bite*.72,e)*smoothstep(70.,25.,d);
@@ -83,17 +84,18 @@ inline const char* kRealGroundF = R"(
 in vec3 wp;in vec3 vn;out vec4 o;uniform sampler2D rCover;uniform vec3 rMean[13];uniform vec3 rEdge;uniform float rLush;uniform float rGl;
 void main(){
  vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vec3(1,0,0)-N*N.x),B=cross(N,T);vec2 p=wp.xy;
- vec4 k=textureLod(rCover,clamp(p/terr.x*.5+.5,.002,.998),0.);float far_=smoothstep(terr.x*.9,terr.x,max(abs(p.x),abs(p.y)));float snow=smoothstep(.04,.96,1.-k.x-k.y-k.z);k.xyz/=max(k.x+k.y+k.z,.02);k=mix(k,vec4(0,0,1,0),far_);
+ vec4 k=textureLod(rCover,clamp(p/terr.x*.5+.5,.002,.998),0.);float far_=smoothstep(terr.x*.9,terr.x,max(abs(p.x),abs(p.y)));float bare=k.x+k.y+k.z,snow=smoothstep(.04,.96,1.-bare);k.xyz=bare>.02?k.xyz/bare:vec3(0,0,1);k=mix(k,vec4(0,0,1,0),far_*step(0.,rLush));
  vec4 big=texture(uNoise,p*.021),mid=texture(uNoise,p*.13+.2);
  const float ly[3]=float[3](11.,10.,12.);float w[3];float mx=0.;float hs[3];vec3 As[3];vec2 gs[3];vec3 alb=vec3(0);vec2 g=vec2(0);float ht=0.,rough=0.,sum=0.;
- vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));vec2 dx=dFdx(p),dy=dFdy(p);
- for(int i=0;i<3;i++){w[i]=k[i];hs[i]=-9.;if(w[i]<.02)continue;float t=TL[int(ly[i])];vec2 u=p/t;u=dig(u,ly[i],v3,DEP[int(ly[i])]/t,d*1.4,dx/t,dy/t);
+ vec2 pw=p+vec2(sin(p.y*.13)+sin(p.x*.053+p.y*.031),sin(p.x*.11+1.)+sin(p.y*.047-p.x*.037))*1.1; // no straight rows of repeats
+ vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));vec2 dx=dFdx(pw),dy=dFdy(pw);
+ for(int i=0;i<3;i++){w[i]=k[i];hs[i]=-9.;if(w[i]<.02)continue;float t=TL[int(ly[i])];vec2 u=pw/t;u=dig(u,ly[i],v3,DEP[int(ly[i])]/t,d*1.4,dx/t,dy/t);
   As[i]=textureGrad(rA,vec3(u,ly[i]),dx/t,dy/t).rgb;vec3 C=textureGrad(rN,vec3(u,ly[i]),dx/t,dy/t).rgb;
-  vec2 u2=p.yx/t*.23+.4;As[i]*=mix(vec3(1.),textureGrad(rA,vec3(u2,ly[i]),dy/t*.23,dx/t*.23).rgb/rMean[int(ly[i])],.6*sat(d/25.+.15)); // hides the repeat
+  vec2 u2=pw.yx/t*.23+.4;As[i]*=mix(vec3(1.),textureGrad(rA,vec3(u2,ly[i]),dy/t*.23,dx/t*.23).rgb/rMean[int(ly[i])],.6*sat(d/25.+.15)); // hides the repeat
   gs[i]=C.xy*2.-1.;hs[i]=w[i]*1.6+C.b*.55+(i==2?.10*(mid.r-.5):0.);mx=max(mx,hs[i]);gs[i]*=i==2?1.:1.2;w[i]=C.b;}
  for(int i=0;i<3;i++){float m=max(hs[i]-mx+.16,0.);if(m<=0.)continue;alb+=As[i]*m;g+=gs[i]*m;ht+=w[i]*m;rough+=RG[int(ly[i])]*m;sum+=m;}
  alb/=sum;g/=sum;ht/=sum;rough/=sum;
- vec3 green=mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),rLush*.8)*mix(.55,.95,mid.g);alb*=mix(mix(vec3(.72),vec3(1.10),smoothstep(.3,.7,big.g*.5+mid.b*.5)),green,k.b);
+ vec3 green=mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid.g);alb*=mix(mix(vec3(.72),vec3(1.10),smoothstep(.3,.7,big.g*.5+mid.b*.5)),green,k.b);
  snow=smoothstep(.3,.7,snow+.35*(mid.g-.5)+.3*(big.b-.5)-ht*.15*(1.-snow));alb=mix(alb,vec3(.70,.74,.80)*mix(.9,1.05,mid.r),snow);g*=1.-.75*snow;rough=mix(rough,.6,snow);
  float wet=smoothstep(.45,.62,k.a+.25*(mid.r-.5)-ht*.12*(1.-k.a))*sat(1.-k.b*2.);float damp=smoothstep(.05,.5,k.a);
  alb*=mix(1.,.55,damp);rough=mix(rough,.05,wet);g*=1.-wet;
@@ -110,7 +112,7 @@ inline const char* kRealFarF = R"(
 in vec3 wp;in vec3 vn;in vec4 vc;out vec4 o;uniform vec3 rMean[13];uniform vec3 rEdge;uniform float rLush;
 void main(){vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn);vec2 p=wp.xy;
  vec4 big=texture(uNoise,p*.021),mid=texture(uNoise,p*.13+.2),far4=texture(uNoise,p*.0043+.3);
- vec3 own=texture(rA,vec3(p/TL[12],12.)).rgb*mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),rLush*.8)*mix(.55,.95,mid.g);
+ vec3 own=texture(rA,vec3(p/TL[12],12.)).rgb*mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid.g);
  vec3 wild=vc.rgb*vc.rgb*mix(.62,1.38,mix(big.g*.55+mid.b*.45,far4.r*.5+big.b*.5,smoothstep(150.,700.,d)));
  N=normalize(N+vec3((far4.xy-.5)*.5*smoothstep(150.,500.,d),0.));
  vec3 alb=mix(own,wild,smoothstep(.0,1.,vc.a+(big.b-.5)*.5*step(.01,vc.a)*step(vc.a,.99)));
@@ -354,7 +356,7 @@ void realDraw() {
     glDrawArrays(GL_TRIANGLES, 0, R.tn);
   }
   common(R.ground, R.gLight.id, R.gWay.id);
-  R.ground.tex("rCover", 15, R.cover.id), R.ground.f("rGl", (float)S.world->groundLight), R.ground.f("rLush", (float)S.world->lush), glUniform3fv(R.ground.at("rEdge"), 1, R.edge);
+  R.ground.tex("rCover", 15, R.cover.id), R.ground.f("rGl", (float)S.world->groundLight), R.ground.f("rLush", S.world->snowZ < 1e8 ? -(float)S.world->lush : (float)S.world->lush), glUniform3fv(R.ground.at("rEdge"), 1, R.edge);
   drawBufs(S.ground, S.full, true, false);
   common(R.far_, R.gLight.id, R.gWay.id);
   glUniform3fv(R.far_.at("rEdge"), 1, R.edge);
