@@ -36,10 +36,6 @@ in vec2 t;out vec4 o;uniform sampler2D uTex;uniform float from;
 void main(){vec3 c=texelFetch(uTex,ivec2(gl_FragCoord.xy-vec2(0.,from)),0).rgb;float s=c.r+c.g+c.b;o=s>1e-6?vec4(c.r/s,c.b/s,0.,1.):vec4(1./3.,1./3.,0.,1.);}
 )";
 // While flying.
-inline const char* kThaw = R"(
-uniform sampler2DArray uIce,uTone;
-vec3 thaw(float y,vec2 q){vec3 c=vec3(q.x,max(1.-q.x-q.y,0.),q.y);return c*(y*y*y*4./max(lum(c),.01));}
-)";
 inline const char* kFrozenSky = R"(
 uniform sampler2D rSky;uniform float rTurn;
 vec3 skyAt(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,-1.,1.))/PI*16./9.;vec3 c=textureLod(rSky,vec2(u,min(v,.93)),l).rgb;return c*c*4.;}
@@ -84,7 +80,6 @@ struct Ice {
   uint32_t uid = 0;
   int wait = 0, budget = 0, pages = 0, page = 4096;  // pixels per side of a page
   double dens = 0, groundDens = 0, took = 0;
-  GLuint tex = 0, tone = 0;
   bool broken = false;
   Prog wall, ground, thing, bake, bakeGround, half, squeeze, tint, flat, paneFlat, pane;
 } I;
@@ -92,10 +87,10 @@ struct Spot {
   int x = 0, y = 0, page = 0;
 };
 void iceFree() {
-  if (I.tex) glDeleteTextures(1, &I.tex), glDeleteTextures(1, &I.tone);
-  I.tex = I.tone = 0, I.uid = 0;
+  if (R.ice) glDeleteTextures(1, &R.ice), glDeleteTextures(1, &R.tone);
+  R.ice = R.tone = 0, I.uid = 0;
 }
-bool toFreeze() { return S.o.frozen && !I.broken && !R.iced && R.keep.v.size() && realMap(*S.world); }
+bool toFreeze() { return iceBudget() && !I.broken && !R.iced && R.keep.v.size() && realMap(*S.world); }
 bool frozen() { return S.o.frozen && R.iced && S.world && realMap(*S.world); }
 void glCheck(const char* what) {
   if (GLenum e = glGetError()) fprintf(stderr, "frozen: %s: error %x\n", what, e);
@@ -129,16 +124,16 @@ void freezeMap() {
     I.thing = link(VC + kThingV, C + kFrozenThingF);
   }
   iceFree();
-  I.uid = w.uid, I.budget = S.o.frozen;
+  I.uid = w.uid, I.budget = iceBudget();
   const RealLayout& L = R.keepL;
-  const int kPage = I.page = S.o.frozen <= 24 ? 2048 : 4096;
+  const int kPage = I.page = I.budget <= 24 ? 2048 : 4096;
   // --- how fine: the budget in millions of pixels, shared by walls and ground
   double area = 0, longest = 1;
   for (auto& c : L.charts) area += ((c.w - 3) * c.du + .12) * ((c.h - 3) * c.dw + .12), longest = std::max(longest, std::max((c.w - 3) * c.du, (c.h - 3) * c.dw));
   GLint most = 256;
   glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &most);
   constexpr int pad = 6;
-  double dens = std::min({50., std::sqrt(S.o.frozen * 1e6 / area), (kPage - 2 * pad - 2) / longest});
+  double dens = std::min({50., std::sqrt(I.budget * 1e6 / area), (kPage - 2 * pad - 2) / longest});
   std::vector<Spot> spot(L.charts.size());
   // Neighbours in the map lie together on the pages, because each neighbourhood gets its own shadow map.
   constexpr double kCell = 36;
@@ -176,26 +171,29 @@ void freezeMap() {
       spot[i] = {x + pad, y + pad, page}, x += cw, shelves.back().charts.push_back(i);
     }
     wallPages = page + 1;
-    if (wallPages <= std::max(1, (int)std::ceil(S.o.frozen * 1.18e6 / (double(kPage) * kPage)))) break;
+    if (wallPages <= std::max(1, (int)std::ceil(I.budget * 1.18e6 / (double(kPage) * kPage)))) break;
   }
   I.dens = dens, I.pages = wallPages + 5, I.groundDens = kPage / w.groundLight;
+  R.iceDens = dens, R.iceGround = I.groundDens, R.icePage = kPage, R.icePages = I.pages;
+  R.spots = std::make_shared<std::vector<IceSpot>>(spot.size());
+  for (size_t i = 0; i < spot.size(); i++) (*R.spots)[i] = {float(spot[i].x), float(spot[i].y), spot[i].page, false};
   // --- the texture
-  glGenTextures(1, &I.tex);
-  glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D_ARRAY, I.tex);
+  glGenTextures(1, &R.ice);
+  glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.ice);
   constexpr GLenum kBc1 = GL_COMPRESSED_RED_RGTC1;
   while (glGetError() != GL_NO_ERROR) {}
   for (int m = 0; m < kMips; m++) {
     const int s = kPage >> m;
     glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY, m, kBc1, s, s, I.pages, 0, GLsizei(size_t(s) * s / 2 * I.pages), nullptr);
   }
-  glGenTextures(1, &I.tone), glBindTexture(GL_TEXTURE_2D_ARRAY, I.tone);
+  glGenTextures(1, &R.tone), glBindTexture(GL_TEXTURE_2D_ARRAY, R.tone);
   for (int m = 2; m < kMips; m++) glTexImage3D(GL_TEXTURE_2D_ARRAY, m - 2, GL_RG8, kPage >> m, kPage >> m, I.pages, 0, GL_RG, GL_UNSIGNED_BYTE, nullptr);
   glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, kMips - 3);
   glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR), glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glBindTexture(GL_TEXTURE_2D_ARRAY, I.tex);
+  glBindTexture(GL_TEXTURE_2D_ARRAY, R.ice);
   if (GLenum e = glGetError()) {
-    iceFree(), I.broken = true;
+    iceFree(), I.broken = R.noIce = true;
     S.o.frozen = 0;
     fprintf(stderr, "frozen: no room (%x)\n", e);
     return;
@@ -342,7 +340,7 @@ void freezeMap() {
       I.half.use(), I.half.tex("uTex", 0, paint[m - 1].id), full();
     }
     for (int m = 2; m < kMips; m++) {
-      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, I.tone, m - 2, page);
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, R.tone, m - 2, page);
       glViewport(0, y >> m, kPage >> m, h >> m);
       I.tint.use(), I.tint.tex("uTex", 0, paint[m].id), I.tint.f("from", float(y >> m)), full();
     }
@@ -355,7 +353,7 @@ void freezeMap() {
       glBufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr(bw) * bh * 8, nullptr, GL_STREAM_COPY);
       glReadPixels(0, 0, bw, bh, GL_RG_INTEGER, GL_UNSIGNED_INT, nullptr);
       glBindBuffer(GL_PIXEL_PACK_BUFFER, 0), glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
-      glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D_ARRAY, I.tex);
+      glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.ice);
       glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY, m, 0, (y >> m), page, bw * 4, bh * 4, 1, kBc1, bw * bh * 8, nullptr);
       glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     }
@@ -370,12 +368,12 @@ void freezeMap() {
   };
   // For tests without a graphics card: the finished texture is kept in a file.
   const char* keepDir = std::getenv("FPV_FROZEN_DIR");
-  const std::string keepFile = keepDir ? std::string(keepDir) + "/" + w.id + "-" + std::to_string(S.o.frozen) + "-" + std::to_string(I.pages) + ".ice" : "";
+  const std::string keepFile = keepDir ? std::string(keepDir) + "/" + w.id + "-" + std::to_string(I.budget) + "-" + std::to_string(I.pages) + ".ice" : "";
   auto file = [&](bool write) {
     FILE* f = keepFile.empty() ? nullptr : fopen(keepFile.c_str(), write ? "wb" : "rb");
     if (!f) return false;
     bool ok = true;
-    glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D_ARRAY, I.tex);
+    glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.ice);
     for (int m = 0; m < kMips && ok; m++) {
       const int q = kPage >> m;
       std::vector<uint8_t> b(size_t(q) * q / 2 * I.pages);
@@ -383,7 +381,7 @@ void freezeMap() {
       ok = (write ? fwrite(b.data(), 1, b.size(), f) : fread(b.data(), 1, b.size(), f)) == b.size();
       if (!write && ok) glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY, m, 0, 0, 0, q, q, I.pages, kBc1, GLsizei(b.size()), b.data());
     }
-    glBindTexture(GL_TEXTURE_2D_ARRAY, I.tone), glPixelStorei(GL_PACK_ALIGNMENT, 1), glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, R.tone), glPixelStorei(GL_PACK_ALIGNMENT, 1), glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     for (int m = 2; m < kMips && ok; m++) {
       const int q = kPage >> m;
       std::vector<uint8_t> b(size_t(q) * q * 2 * I.pages);
@@ -470,6 +468,17 @@ void freezeMap() {
   glDeleteVertexArrays(1, &pvao), glDeleteBuffers(1, &pvbo), glDeleteRenderbuffers(1, &deep);
   glDeleteVertexArrays(1, &vao), glDeleteBuffers(1, &vbo), glDeleteBuffers(1, &pbo), glDeleteFramebuffers(1, &fbo);
   for (int m = 0; m < kMips; m++) drop(paint[m]), drop(block[m]);
+  for (size_t i = 0; i < isPane.size(); i++) (*R.spots)[i].pane = isPane[i];
+  auto told = [&] {
+    I.took = now() - t0;
+    fprintf(stderr, "frozen: %s, %d + 5 pages, walls %.0f and ground %.0f pixels per metre, %.0f MB, %.1f s\n", w.id.c_str(), wallPages, dens, I.groundDens, double(I.pages) * kPage * kPage * (.5 * 1.33 + .125 * 1.25) / 1e6, I.took);
+  };
+  if (!S.o.frozen) {  // only the mirrors look into it
+    R.keep = {}, R.keepL = {};
+    if (S.sm) glDeleteTextures(1, &S.sm), S.sm = 0, S.smSize = 0;
+    sendFrame();
+    return told();
+  }
   // --- the shapes with their place in the texture; pieces that stand out carry their light in their corners
   struct IceVtx {
     float p[3], uv[2];
@@ -534,16 +543,15 @@ void freezeMap() {
   if (S.sm) glDeleteTextures(1, &S.sm), S.sm = 0, S.smSize = 0;
   sendFrame();
   glFinish();
-  I.took = now() - t0;
   glCheck("end");
-  fprintf(stderr, "frozen: %s, %d + 5 pages, walls %.0f and ground %.0f pixels per metre, %.0f MB, %.1f s\n", w.id.c_str(), wallPages, dens, I.groundDens, double(I.pages) * kPage * kPage * (.5 * 1.33 + .125 * 1.25) / 1e6, I.took);
+  told();
 }
 void frozenDraw() {
   auto common = [&](Prog& p, double dens) {
     p.use();
     glActiveTexture(GL_TEXTURE0 + 0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.colour), glUniform1i(p.at("rA"), 0);
-    glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, I.tex), glUniform1i(p.at("uIce"), 1);
-    glActiveTexture(GL_TEXTURE0 + 2), glBindTexture(GL_TEXTURE_2D_ARRAY, I.tone), glUniform1i(p.at("uTone"), 2);
+    glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, R.ice), glUniform1i(p.at("uIce"), 1);
+    glActiveTexture(GL_TEXTURE0 + 2), glBindTexture(GL_TEXTURE_2D_ARRAY, R.tone), glUniform1i(p.at("uTone"), 2);
     p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
     glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
     p.f("fine_", (float)std::max(0., std::log2(S.o.texSize / 2.5 / dens)));  // the step of the photograph as coarse as the frozen picture

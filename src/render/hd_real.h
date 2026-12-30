@@ -20,6 +20,11 @@ float crisp(vec3 wp,vec3 n,int taps){ // as sharp as the sun really is: a pipe c
  p=(sm[1]*vec4(wp+n*.18,1.)).xyz*.5+.5;if(any(lessThan(p,vec3(.01)))||any(greaterThan(p,vec3(.99))))return -1.;
  float s=0.;for(int i=0;i<4;i++)s+=texture(uSm,vec4(p.xy+R*PD[i*3]*smr.z*.8,1.+o5.x,p.z-.0003));return s*.25;}
 )";
+// The finished picture of the map, see hd_frozen.h.
+inline const char* kThaw = R"(
+uniform sampler2DArray uIce,uTone;
+vec3 thaw(float y,vec2 q){vec3 c=vec3(q.x,max(1.-q.x-q.y,0.),q.y);return c*(y*y*y*4./max(lum(c),.01));}
+)";
 // Shared by walls and ground.
 inline const char* kRealLight = R"(
 uniform sampler2DArray rA,rN;uniform sampler2D rL,rW,rSky;uniform float rTurn,rFar;
@@ -268,6 +273,11 @@ void main(){vec3 V=normalize(eye.xyz-wp),N=normalize(vn),T=normalize(vt),B=vec3(
 }  // namespace fpv::glsl
 namespace fpv {
 namespace {
+struct IceSpot {  // where a piece of wall lies in the finished picture
+  float x = 0, y = 0;
+  int page = 0;
+  bool pane = false;
+};
 struct RealGL {
   uint32_t uid = 0, shape = 0;
   int size = 0;
@@ -287,6 +297,12 @@ struct RealGL {
   GLuint gvao = 0, gvbo = 0;
   int gn = 0;  // panes
   RealLayout keepL;
+  // The finished picture of the map: layers, stains and shadows in one. Extreme performance draws it, the rays of extreme+ look into it.
+  GLuint ice = 0, tone = 0;
+  double iceDens = 0, iceGround = 0;
+  int icePage = 0, icePages = 0;
+  bool noIce = false;  // no room for it on this graphics card
+  std::shared_ptr<std::vector<IceSpot>> spots;
   std::vector<ReliefCell> cells;
   Tex light, way, gLight, gWay, cover, pano;
   float mean[13][3] = {}, edge[3] = {};
@@ -297,6 +313,13 @@ struct RealGL {
 const char* const kLayer[13] = {"concrete", "floor", "plaster", "office", "brick",   "rust", "sheet",
                                 "wood",     "tiles", "roof",    "rubble", "asphalt", "grass"};
 bool realMap(const World& w) { return !w.light.empty(); }
+int iceBudget() {  // millions of pixels
+  if (S.o.frozen) return S.o.frozen;
+  if (!S.o.rayMirrors || R.noIce) return 0;
+  static const char* e = std::getenv("FPV_FROZEN");
+  return e ? atoi(e) : 200;
+}
+int iceKind() { return S.o.frozen ? 2 + S.o.frozen : 1000 + iceBudget(); }
 Tex picture(const std::string& f, bool repeatX, int internal = GL_RGB8) {
   Picture p = loadPicture(f);
   if (!p) throw std::runtime_error("cannot read " + f);
@@ -345,7 +368,7 @@ void realBuild(const World& w) {
   uint32_t shape = 2166136261u;  // the same map loaded once more keeps its frozen picture
   for (auto& f : w.faces)
     for (uint32_t v : {uint32_t(int(f.d * 512)), uint32_t(int(f.n.x * 99)) ^ uint32_t(int(f.n.y * 99)) << 12, uint32_t(f.c.r | f.c.g << 8 | f.c.b << 16 | f.mat << 24)}) shape = (shape ^ v) * 16777619u;
-  if (R.uid && R.uid != w.uid && R.iced && R.shape == shape && R.dir == w.light + "/" && R.rel == 2 + S.o.frozen) R.uid = w.uid;
+  if (R.uid && R.uid != w.uid && R.iced && R.shape == shape && R.dir == w.light + "/" && R.rel == iceKind()) R.uid = w.uid;
   if (R.thin && (!S.o.frozen || R.uid != w.uid || R.rel != 2 + S.o.frozen)) R.thin = false, R.size = 0, R.uid = 0;
   const std::string dir = w.light + "/";
   if (R.size != size || R.dir != dir) {
@@ -409,7 +432,7 @@ void realBuild(const World& w) {
         glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(size > 512 ? 8.f : 4.f, most));
     }
   }
-  const int rel = S.o.frozen ? 2 + S.o.frozen : S.o.fine > 2 ? 2 : S.o.fine ? 0 : 1;
+  const int rel = iceBudget() ? iceKind() : S.o.fine > 2 ? 2 : S.o.fine ? 0 : 1;
   if (R.uid == w.uid && R.rel == rel) return;
   R.uid = w.uid, R.shape = shape, R.rel = rel, R.fresh = true;
   const RealLayout L = realLayout(w);
@@ -435,7 +458,8 @@ void realBuild(const World& w) {
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(sv.size() * sizeof(Small)), sv.data(), GL_STATIC_DRAW);
   realPanes(S.o.frozen ? std::vector<GlassVtx>{} : m.glass);
   glBindVertexArray(R.vao), glBindBuffer(GL_ARRAY_BUFFER, R.vbo);
-  if (S.o.frozen) R.keep.v = std::move(m.v), R.keep.glass = std::move(m.glass), R.keepL = L;
+  if (iceBudget()) R.keep.v = std::move(m.v), R.keep.glass = std::move(m.glass), R.keepL = L;
+  else if (R.ice) glDeleteTextures(1, &R.ice), glDeleteTextures(1, &R.tone), R.ice = R.tone = 0;
   const int s = sizeof(Small);
   auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
     glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, s, (void*)o);

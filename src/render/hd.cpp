@@ -1123,7 +1123,7 @@ static void draw() {
   const V3 fwd{-S.fr.vp.m[2], -S.fr.vp.m[6], 0};
   double fl = std::max(1e-6, std::hypot(fwd.x, fwd.y));
   if (toFreeze() && ++I.wait > 3) {  // a few pictures first, so that the pilot can read what is going on
-    I.wait = 0, freezeMap(), R.iced = I.tex != 0;
+    I.wait = 0, freezeMap(), R.iced = R.ice != 0;
     S.hasPrev = false;
   }
   sendFrame();

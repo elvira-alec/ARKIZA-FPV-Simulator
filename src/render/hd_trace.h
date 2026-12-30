@@ -71,7 +71,12 @@ float drones(vec3 o,vec3 d,float most,float dice_){float t=most;
 // What a ray sees when it meets the world: the average or real colour of the photograph under the light worked out in advance.
 inline const char* kSeen = R"(
 #ifdef REAL
-uniform sampler2DArray rA;uniform sampler2D rL,rW,rG,rH,rCover,rSky;uniform float rTurn,rLush,rGl,TL[13];uniform vec3 rMean[13],rEdge;
+uniform sampler2D rSky;uniform float rTurn;uniform vec3 rEdge;
+#ifdef ICE
+uniform vec4 ice_;uniform vec2 iceD; // the picture is finished: relief, stains, wear and shadows are in it
+#else
+uniform sampler2DArray rA;uniform sampler2D rL,rW,rG,rH,rCover;uniform float rLush,rGl,TL[13];uniform vec3 rMean[13];
+#endif
 vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);}
 vec3 skySeen(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,-1.,1.))/PI*16./9.;vec3 c=textureLod(rSky,vec2(u,min(v,.93)),l).rgb;return mix(fogCol.rgb,c*c*4.,smoothstep(-.05,-.004,d.z));}
 #else
@@ -81,17 +86,26 @@ vec3 byte3(uint x){return vec3(float(x&255u),float((x>>8u)&255u),float((x>>16u)&
 vec3 seen(vec3 p,vec3 d,float way,int id,vec2 bc,bool full){ // way: distance the ray and the look before it have come
  uvec4 a=texelFetch(tN,tA+id*2),b=texelFetch(tN,tA+id*2+1);vec3 k=vec3(1.-bc.x-bc.y,bc),N=normalize(cross(texelFetch(tT,id*3+1).xyz,texelFetch(tT,id*3+2).xyz));if(dot(N,d)>0.)N=-N;
  uint kind=b.w&15u;float nl=max(dot(N,sun.xyz),0.),foot=way*1.3*res.w/max(-dot(N,d),.15);vec3 S=sunCol.rgb*cloudShade(p);
-#ifdef REAL
+#ifdef ICE
+ if(kind==0u){vec3 q=vec3(span3(a,bc),float((b.w>>8u)&255u));float l=max(log2(max(foot*iceD.x,1.))-.3,0.);vec3 c=thaw(textureLod(uIce,q,l).r,textureLod(uTone,q,max(l-2.,0.)).rg);
+  if((b.w&65536u)>0u){vec3 R=reflect(d,N);float fr=.045+.955*pow(1.-abs(dot(N,d)),5.);c=c*(1.-fr)+skySeen(vec3(R.xy,max(R.z,.0)),2.)*fr*1.15;}return c;}
+ if(kind==2u){vec2 q=p.xy/ice_.x;vec3 at_;float D;
+  if(max(abs(q.x),abs(q.y))<.998){vec2 s=step(0.,q);at_=vec3((q+1.-s)*(1.-2.*ice_.z)+ice_.z,ice_.y+s.x+s.y*2.);D=iceD.y;}else at_=vec3(p.xy*.5/ice_.w+.5,ice_.y+4.),D=iceD.y*ice_.x*.5/ice_.w;
+  float l=max(log2(max(foot*D,1.))-.3,0.);return thaw(textureLod(uIce,at_,l).r,textureLod(uTone,at_,max(l-2.,0.)).rg);}
+#endif
+#if defined(REAL)&&!defined(ICE)
  if(kind==0u){int m=int((b.w>>4u)&15u);vec2 l=span3(a,bc),u=(half2(b.x)*k.x+half2(b.y)*k.y+half2(b.z)*k.z)*512.;
   float lod=log2(max(float(textureSize(rA,0).x)*foot/TL[m],1.));vec3 A=textureLod(rA,vec3(u/TL[m],float(m)),lod).rgb*min(pow(byte3(a.w),vec3(2.2))/rMean[m],vec3(3.));
   return A*(lit3(textureLod(rL,l,0.).rgb)+S*nl*sat((textureLod(rW,l,0.).b-.07)/.88));}
- if(kind==1u){vec2 u=span3(a,bc);float lod=log2(max(float(textureSize(uThing,0).x)*foot*.12,1.));vec3 A=textureLod(uThing,u,min(lod,4.)).rgb;
-  vec4 e=vec4(byte3(b.x),float(b.x>>24u)/255.)*k.x+vec4(byte3(b.y),float(b.y>>24u)/255.)*k.y+vec4(byte3(b.z),float(b.z>>24u)/255.)*k.z;return A*(lit3(e.rgb)+S*sat((e.a-.07)/.88)*(a.w>0u?.5:nl));}
  if(kind==2u){vec4 c=textureLod(rCover,clamp(p.xy/terr.x*.5+.5,.002,.998),0.);float bare=c.x+c.y+c.z,snow=smoothstep(.04,.96,1.-bare);c.xyz/=max(bare,.02);float lod=log2(max(float(textureSize(rA,0).x)*foot/TL[12],1.));
   vec3 A=vec3(0);if(c.x>.02)A+=c.x*textureLod(rA,vec3(p.xy/TL[11],11.),lod).rgb;if(c.y>.02)A+=c.y*textureLod(rA,vec3(p.xy/TL[10],10.),lod).rgb;
   if(c.z>.02)A+=c.z*textureLod(rA,vec3(p.xy/TL[12],12.),lod).rgb*mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,textureLod(uNoise,p.xy*.021,0.).r)),vec3(.50,.74,.32),abs(rLush)*.8)*.75;
   A=mix(A,vec3(.70,.74,.80),snow);vec2 l=p.xy/rGl*.5+.5;float out_=smoothstep(rGl-8.,rGl-1.,max(abs(p.x),abs(p.y)));l=clamp(l,.004,.996);
   return A*(mix(lit3(textureLod(rG,l,0.).rgb),rEdge,out_)+S*nl*mix(sat((textureLod(rH,l,0.).b-.07)/.88),1.,out_));}
+#endif
+#ifdef REAL
+ if(kind==1u){vec2 u=span3(a,bc);float lod=log2(max(float(textureSize(uThing,0).x)*foot*.12,1.));vec3 A=textureLod(uThing,u,min(lod,4.)).rgb;
+  vec4 e=vec4(byte3(b.x),float(b.x>>24u)/255.)*k.x+vec4(byte3(b.y),float(b.y>>24u)/255.)*k.y+vec4(byte3(b.z),float(b.z>>24u)/255.)*k.z;return A*(lit3(e.rgb)+S*sat((e.a-.07)/.88)*(a.w>0u?.5:nl));}
  if(kind==4u){vec3 c=byte3(b.x)*k.x+byte3(b.y)*k.y+byte3(b.z)*k.z;return c*c*(S*nl+rEdge*(.6+.4*N.z));}
 #endif
  vec3 alb=real(pow(kind==2u?byte3(b.x)*k.x+byte3(b.y)*k.y+byte3(b.z)*k.z:byte3(a.w),vec3(2.2)));if(kind==5u)alb*=.22; // glass, the room behind it is dark
@@ -210,9 +224,10 @@ struct TraceJob {  // the thread only touches this block
 struct TraceGL {
   std::string problem;
   bool linked = false, linkedReal = false;
-  Prog stat, terr, plant, grass, far_, below, water, rays, resolve, final_, sun, near_[2], mirror[2], keep, soft, join, gloss;
+  Prog stat, terr, plant, grass, far_, below, water, rays, resolve, final_, sun, near_[3], mirror[3], keep, soft, join, gloss;
   std::unique_ptr<TraceJob> job;
   std::vector<std::unique_ptr<TraceJob>> old;  // told to stop, on their way out
+  GLuint ice = 0;    // the finished picture its walls point into
   uint32_t uid = 0;  // of the world whose triangles are on the graphics card
   uint32_t asked = 0;
   GLuint buf[2] = {}, tex_[2] = {}, fG = 0;
@@ -260,11 +275,19 @@ void traceLink(bool real) {
     R.traced[2] = link(VC + kRealGroundV, tracedF(L + kRealGroundF)), R.traced[3] = link(VC + kRealFarV, tracedF(L + kRealFarF));
     R.traced[4] = link(withDefine(VC, "#define WASH\n") + kRealGrassV, tracedF(C + kRealSun + kRealGrassF));
     T.near_[1] = link(kFull, H + kNearF), T.mirror[1] = link(kFull, H + kMirrorF);
+    const std::string K = withDefine(H, "#define ICE\n");
+    auto thawed = [&](std::string f) { return f.insert(f.find("vec3 byte3("), kThaw); };
+    T.near_[2] = link(kFull, thawed(K) + kNearF), T.mirror[2] = link(kFull, thawed(K) + kMirrorF);
     T.linkedReal = true;
   }
 }
+struct TraceIce {  // where the pieces of wall lie in the finished picture
+  std::shared_ptr<std::vector<IceSpot>> spots;
+  double dens = 0;
+  int page = 1;
+};
 // Everything a ray can meet, taken from the same meshes as the picture.
-bvh::Tree traceTree(const World& w, bool real, bool coarse, const std::atomic<bool>& stop) {
+bvh::Tree traceTree(const World& w, bool real, bool coarse, const TraceIce& ice, const std::atomic<bool>& stop) {
   std::vector<bvh::Tri> v;
   std::vector<uint32_t> first, second;
   auto unit = [](double x) { return uint32_t(clampv(x, 0., 1.) * 65535 + .5); };
@@ -284,6 +307,19 @@ bvh::Tree traceTree(const World& w, bool real, bool coarse, const std::atomic<bo
         const RealVtx& x = m.v[i + c];
         std::copy(x.p, x.p + 3, t.p[c]);
         t.a[c] = two(x.lm[0], x.lm[1]), t.a[4 + c] = two((x.uv[0] - lo[0]) / 512, (x.uv[1] - lo[1]) / 512);
+      }
+      const size_t ci = size_t(m.v[i].m[2]) | size_t(m.v[i].m[3]) << 8;
+      if (ice.spots && ci < ice.spots->size() && ci < L.charts.size()) {
+        const IceSpot& s = (*ice.spots)[ci];
+        const Chart& h = L.charts[ci];
+        for (int c = 0; c < 3; c++) {
+          const RealVtx& x = m.v[i + c];
+          const double u = (double(x.lm[0]) * L.w - h.x - 1.5) * h.du, v = (double(x.lm[1]) * L.h - h.y - 1.5) * h.dw;
+          t.a[c] = two((s.x + u * ice.dens) / ice.page, (s.y + v * ice.dens) / ice.page);
+        }
+        t.a[7] = uint32_t(s.page) << 8 | uint32_t(s.pane) << 16;
+        add(t, true);
+        continue;
       }
       t.a[3] = rgb({m.v[i].c[0], m.v[i].c[1], m.v[i].c[2]}), t.a[7] = uint32_t(mat) << 4;
       add(t, true);
@@ -391,16 +427,19 @@ bool traceBegin(const World& world, int w, int h) {
   try {
     const bool real = realMap(world);
     if (!T.linked || (real && !T.linkedReal)) traceLink(real);
-    if (T.asked != world.uid) {
-      T.asked = world.uid;
+    if (real && iceBudget() && !R.ice && R.uid == world.uid) return false;  // the picture of the map comes first
+    if (T.asked != world.uid || T.ice != (real ? R.ice : 0)) {
+      T.asked = world.uid, T.ice = real ? R.ice : 0, T.uid = 0;
+      TraceIce ice;
+      if (T.ice) ice = {R.spots, R.iceDens, R.icePage};
       traceStop();
       T.job = std::make_unique<TraceJob>();
       TraceJob* j = T.job.get();
       auto W = std::make_shared<World>(world);
-      j->t = std::thread([j, W, real, coarse = S.o.texSize <= 512] {
+      j->t = std::thread([j, W, real, ice, coarse = S.o.texSize <= 512] {
         const double t0 = now();
         try {
-          j->tree = traceTree(*W, real, coarse, j->stop);
+          j->tree = traceTree(*W, real, coarse, ice, j->stop);
         } catch (std::exception&) {  // out of memory: an empty tree is reported below
           j->tree = {};
         }
@@ -468,14 +507,22 @@ void traceScene(Prog& p) {  // what every program that sends rays needs to know
   glUniform1i(p.at("dN"), n);
   if (n) glUniform4fv(p.at("dP"), n, a[0]), glUniform4fv(p.at("dQ"), n, q[0]), glUniform4fv(p.at("dS"), n, s[0]);
 }
+int traceKind() { return !realMap(*S.world) ? 0 : T.ice ? 2 : 1; }
 void traceSurfaces(Prog& p) {  // and those that ask what the thing they met looks like
   if (!realMap(*S.world)) return;
   auto arr = [&](const char* n, int unit, GLuint t) { glActiveTexture(GL_TEXTURE0 + unit), glBindTexture(GL_TEXTURE_2D_ARRAY, t), glUniform1i(p.at(n), unit); };
+  p.tex("rSky", kUnit + 11, R.pano.id), p.tex("uThing", kUnit + 12, R.things.id), p.f("rTurn", R.turn), glUniform3fv(p.at("rEdge"), 1, R.edge);
+  if (T.ice) {
+    arr("uIce", kUnit + 5, R.ice), arr("uTone", kUnit + 6, R.tone);
+    p.f("ice_", (float)S.world->groundLight, float(R.icePages - 5), 8.f / R.icePage, (float)S.world->terrain.half);
+    p.f("iceD", (float)R.iceDens, (float)R.iceGround);
+    return;
+  }
   arr("rA", kUnit + 5, R.colour);
   p.tex("rL", kUnit + 6, R.light.id), p.tex("rW", kUnit + 7, R.way.id), p.tex("rG", kUnit + 8, R.gLight.id), p.tex("rH", kUnit + 9, R.gWay.id);
-  p.tex("rCover", kUnit + 10, R.cover.id), p.tex("rSky", kUnit + 11, R.pano.id), p.tex("uThing", kUnit + 12, R.things.id);
-  p.f("rTurn", R.turn), p.f("rLush", (float)S.world->lush), p.f("rGl", (float)S.world->groundLight);
-  glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile), glUniform3fv(p.at("rEdge"), 1, R.edge);
+  p.tex("rCover", kUnit + 10, R.cover.id);
+  p.f("rLush", (float)S.world->lush), p.f("rGl", (float)S.world->groundLight);
+  glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
 }
 #ifdef FPV_COUNT
 void traceCount(Prog& p, const char* what) {  // work per pixel of the pass that was just drawn
@@ -517,7 +564,7 @@ void traceLight() {
     full(), traceCount(T.sun, "sun");
   }
   if (S.o.rayLight) {
-    Prog& p = T.near_[real];
+    Prog& p = T.near_[traceKind()];
     target(S.fAny, T.near_T[0].id, T.near_T[0].w, T.near_T[0].h);
     traceScene(p), traceSurfaces(p);
     full(), traceCount(p, "near");
@@ -540,7 +587,7 @@ void traceLight() {
 // After the water, so that it shares the pass with puddles, glass and metal.
 void traceMirrors() {
   if (!S.o.rayMirrors) return;
-  Prog& p = T.mirror[realMap(*S.world)];
+  Prog& p = T.mirror[traceKind()];
   const float scale = float(S.w) / T.glint.w;
   glDisable(GL_BLEND);
   target(S.fAny, T.glint.id, T.glint.w, T.glint.h);
