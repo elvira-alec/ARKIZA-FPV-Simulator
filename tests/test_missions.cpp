@@ -6,6 +6,7 @@
 #include <mutex>
 #include <thread>
 #include "missions.h"
+#include "physics.h"
 #include "route.h"
 #include "story.h"
 #include "trial.h"
@@ -269,6 +270,7 @@ struct Walker {  // a point that follows lines through the air
     return ok;
   }
 };
+static Database drones;
 static void contract(const Contract& c, const std::string& map, const World& w) {
   Story s;
   s.start(c, w, 0);
@@ -293,6 +295,17 @@ static void contract(const Contract& c, const std::string& map, const World& w) 
     double yaw;
     const bool own = s.spot(w, sp, yaw);
     if (own) free_(sp + V3{0, 0, 0.35}, 0.25, where + ": the place after a reset");
+    for (const char* id : {"freestyle5", "air75"}) {  // and there the quad really stands
+      if (!own) break;
+      const QuadParams p = buildQuad(drones, drones.quads.at(id));
+      Craft q;
+      resetQuad(q.s, p, w);
+      q.s.pos = sp + V3{0, 0, 0.03 + p.com.z}, q.s.q = Quat::axis({0, 0, 1}, yaw);
+      SimOptions o;
+      for (uint32_t t = 1; t < 1500; t++) q.step(p, w, {}, t / 4, o, t);
+      check(!q.s.crashed && q.s.q.rot({0, 0, 1}).z > 0.93 && len(q.s.pos - sp) < 0.4,
+            k.name + ": a " + id + " does not stand where a reset puts it");
+    }
     const Stage st = s.stage();  // with real heights
     const double way0 = k.way, t0 = k.secs;
     if (st.type != Stage::Scan)
@@ -375,6 +388,20 @@ static void contract(const Contract& c, const std::string& map, const World& w) 
 int main(int argc, char** argv) {
   const std::string data = argc > 1 ? argv[1] : "data", only = argc > 2 ? argv[2] : "";
   rules();
+  drones.load(data);
+  {  // the real times: a beginner gets something a beginner can do
+    std::ifstream g(data + "/medals.json");
+    Courses real;
+    real.load(json::parse(g));
+    CHECK(real.all.size() > 50);
+    for (auto& [k, c] : real.all) CHECK(c.stars > 0 && c.times.size() == 3);
+    Progress p;
+    for (int i = 0; i < 300; i++) {
+      p.board.clear(), p.fill(real, {}, "light3");
+      for (auto& m : p.board)
+        if (m.kind == Mission::Beat && m.tier == 0) CHECK(m.ms >= real.time(m.map + "/" + m.track, m.drone, kBronze));
+    }
+  }
   Tale tale;
   std::ifstream f(data + "/contracts.json");
   const json j = json::parse(f);

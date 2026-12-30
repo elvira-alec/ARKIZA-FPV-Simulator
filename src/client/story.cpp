@@ -321,7 +321,7 @@ bool Story::spot(const World& w, const Contract& c, int k, V3& p, double& yaw) {
     else if (s.type == Stage::Carry)
       try_ = s.to;
     else if (s.type == Stage::Order)
-      try_ = {s.at[s.seq.back()]};
+      for (int q : s.seq) try_.push_back(s.at[q]);  // the last one, or else one before it
     else if (s.type != Stage::Chase)
       try_ = {s.at.back()};
     std::reverse(try_.begin(), try_.end());
@@ -329,6 +329,13 @@ bool Story::spot(const World& w, const Contract& c, int k, V3& p, double& yaw) {
       V3 f, n;
       double d;
       if (!floorBelow(w, q, 40, f) || w.contact(f + V3{0, 0, 0.45}, 0.34, n, d)) continue;
+      bool flat = true;  // the whole quad needs a floor, not only its middle
+      for (double x : {-0.22, 0.0, 0.22})
+        for (double y : {-0.22, 0.0, 0.22}) {
+          V3 g;
+          flat = flat && floorBelow(w, {f.x + x, f.y + y, f.z + 0.5}, 40, g) && std::fabs(g.z - f.z) < 0.09;
+        }
+      if (!flat) continue;
       const Stage& t = c.stages[k];
       const V3 to = (t.type == Stage::Scan ? t.from[0] : t.at.empty() ? f + V3{1, 0, 0} : t.at[t.seq.empty() ? 0 : t.seq[0]]) - f;
       p = f, yaw = std::atan2(to.y, to.x);
