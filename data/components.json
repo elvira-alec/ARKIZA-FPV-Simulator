@@ -254,19 +254,21 @@
     22,
     7
    ],
-   "mass_g": 31.5,
-   "r_mohm": null,
-   "r_eff_mohm": 166,
-   "idle_a": 1.32,
-   "max_a": 45,
+   "mass_g": 33,
+   "r_mohm": 69.85,
+   "r_eff_mohm": 199,
+   "idle_a": 1.3,
+   "max_a": 44.57,
    "cells": [
     4,
     6
    ],
    "shaft_mm": 5,
-   "source": "https://geprc.com/product/geprc-vapor-x5-hd-o3-freestyle-fpv-drone/",
+   "source": "https://geprc.com/product/geprc-vapor-x5-hd-o3-freestyle-fpv-drone/ ; maker table of this motor: figures in https://github.com/lxfry/Quadcopter_Drone (Report/LateX)",
    "estimate": [
-    "everything except size and KV (from a T-Motor Velox 2207 1950KV, the closest published motor)"
+    "mass_g (34.5 g published with 150 mm wire)",
+    "r_eff_mohm (2.85 x winding resistance, the table has no RPM)",
+    "idle_a"
    ]
   },
   {
@@ -277,19 +279,19 @@
     15,
     5
    ],
-   "mass_g": 14.3,
-   "r_mohm": 120,
-   "r_eff_mohm": 230,
-   "idle_a": 0.8,
-   "max_a": 28,
+   "mass_g": 12.5,
+   "r_mohm": 104,
+   "r_eff_mohm": 270,
+   "idle_a": 0.7,
+   "max_a": 20.1,
    "cells": [
     3,
     4
    ],
    "shaft_mm": 1.5,
-   "source": "https://oscarliang.com/deepspace-seeker3/",
+   "source": "https://www.rotorama.com/product/deepspace-aether-1505-4000kv ; maker table of this motor and propeller with RPM: picture in https://github.com/momir64/FlightForge (predlog_projekta/motors/images)",
    "estimate": [
-    "everything except size and KV (F1404 scaled by stator volume)"
+    "mass_g (12.2 to 12.7 g published)"
    ]
   }
  ],
@@ -445,14 +447,14 @@
    "pitch_in": 3.6,
    "blades": 3,
    "mass_g": 4.2,
-   "ct0": 0.158,
-   "cp0": 0.073,
+   "ct0": 0.142,
+   "cp0": 0.103,
    "j0": 0.695,
    "shaft_mm": 5,
-   "source": "https://geprc.com/product/geprc-vapor-x5-hd-o3-freestyle-fpv-drone/",
+   "source": "https://geprc.com/product/geprc-vapor-x5-hd-o3-freestyle-fpv-drone/ ; thrust and power on the SPEEDX2 2207E 1960KV: maker table of this motor: figures in https://github.com/lxfry/Quadcopter_Drone (Report/LateX)",
    "estimate": [
     "mass_g",
-    "ct0, cp0 (Gemfan 51466 scaled by pitch)",
+    "ct0, cp0 depend on the estimated r_eff_mohm of that motor, thrust and power do not",
     "j0 (0.13 + 0.80 x pitch/diameter)"
    ]
   },
@@ -463,15 +465,13 @@
    "pitch_in": 3,
    "blades": 3,
    "mass_g": 1.6,
-   "ct0": 0.185,
-   "cp0": 0.135,
+   "ct0": 0.273,
+   "cp0": 0.194,
    "j0": 0.93,
    "shaft_mm": 1.5,
-   "source": "https://oscarliang.com/deepspace-seeker3/",
+   "source": "https://oscarliang.com/deepspace-seeker3/ ; maker table of this motor and propeller with RPM: picture in https://github.com/momir64/FlightForge (predlog_projekta/motors/images)",
    "estimate": [
     "mass_g",
-    "ct0",
-    "cp0",
     "j0 (0.13 + 0.80 x pitch/diameter)"
    ]
   }
@@ -779,6 +779,7 @@
     0.023,
     0.019
    ],
+   "inertia_factor": 1.15,
    "source": "https://www.getfpv.com/tbs-source-one-v5-5-frame-kit.html ; x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL",
    "estimate": [
     "arm_width_mm",
@@ -821,6 +822,7 @@
     0.023,
     0.019
    ],
+   "inertia_factor": 1.15,
    "source": "https://github.com/tbs-trappy/source_one (So1-V6-2025-AUG-19.dxf: wheelbase, arm angle, plate thickness, standoffs) ; x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL",
    "estimate": [
     "mass_g",
@@ -862,6 +864,7 @@
     0.023,
     0.019
    ],
+   "inertia_factor": 1.15,
    "source": "https://www.getfpv.com/impulserc-apex-5-base-frame-kit.html ; x,y for 5-inch: TU Delft M16 fit https://github.com/tudelft/optimal_quad_control_RL",
    "estimate": [
     "arm_width_mm",
@@ -988,8 +991,10 @@
     "arm_width_mm",
     "max_*",
     "battery_pos_mm",
-    "cda_m2 (as for the Source One)"
-   ]
+    "cda_m2 (as for the Source One)",
+    "inertia_factor (from the log of a Mark4 5-inch, same class)"
+   ],
+   "inertia_factor": 1.15
   },
   {
    "id": "seeker3",

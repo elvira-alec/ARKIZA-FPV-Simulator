@@ -42,7 +42,7 @@ int bladesLost(double prop, int blades);
 double propGrip(double prop, int blades);       // share of thrust and drag left
 double propImbalance(double prop, int blades);  // unbalanced blade weights, 0 = balanced
 bool canFly(const QuadState&, const QuadParams&);
-double escDuty(double throttle);  // nonlinear ESC throttle map fitted to a published thrust table
+double escDuty(const QuadParams& p, double throttle);  // duty of a motor output of 0 to 1
 double openCircuitCell(double soc, double vMax);
 // Static bench test: hold a throttle at fixed supply voltage. Used by tests and docs.
 struct BenchPoint {

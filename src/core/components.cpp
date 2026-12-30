@@ -34,7 +34,8 @@ void Database::load(const std::string& dir) {
                      e["max_a"],
                      e["cells"][0],
                      e["cells"][1],
-                     e["shaft_mm"]};
+                     e["shaft_mm"],
+                     e.value("rotor_inertia_gcm2", 0.0) * 1e-7};
     }
     for (auto& e : j["props"]) {
       cur = e["id"];
@@ -86,7 +87,8 @@ void Database::load(const std::string& dir) {
                      mm(e["battery_pos_mm"]),
                      e["cda_m2"][0],
                      e["cda_m2"][1],
-                     e["cda_m2"][2]};
+                     e["cda_m2"][2],
+                     e.value("inertia_factor", 1.0)};
     }
     j = readJson(dir + "/quads.json");
     for (auto& e : j["quads"]) {
@@ -247,6 +249,8 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
     for (int i = 0; i < 3; i++)
       for (int k = 0; k < 3; k++) o.inertia.m[i][k] += (i == k ? own[i] + x.m * rr : 0) - x.m * r[i] * r[k];
   }
+  for (auto& row : o.inertia.m)
+    for (double& x : row) x *= f.inertiaFactor;
   o.inertiaInv = o.inertia.inverse();
   // Betaflight "props in": RR and FL clockwise, FR and RL counter-clockwise.
   double s = f.propsOut ? -1 : 1;
@@ -254,23 +258,37 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   double propZ = mz + m.statorH / 1000 * 1.5;
   for (int i = 0; i < 4; i++) o.motorPos[i] = V3{mp[i].x, mp[i].y, propZ} - o.com;
   o.ke = 60 / (2 * kPi * m.kv);
-  o.rEff = m.rEff;
+  // Benches run the motor until it is hot. In flight it keeps more speed: 0.7 fits the logs of two 6S quads best. No log of
+  // a 1S whoop was found, so that one stays as on the bench.
+  const double flight = b.cells > 1 ? 0.7 : 1;
+  // Such logs also show 1.4 to 2.0 % more duty than DShot asks for, and little friction. All in docs/blackbox.md.
+  if (b.cells > 1) o.dutyExtra = 0.015, o.shaftShare = 0.3;
+  o.rBench = m.rEff;
+  o.rEff = m.rEff * flight;
   o.i0 = m.i0;
   o.iMax = m.iMax;
   o.escAmp = esc.ampPerMotor * 1.3;
   double rb = m.statorD / 2000 * 1.15;  // bell: about 45% of motor mass on a ring just outside the stator
-  o.jRotor = 0.45 * m.mass * rb * rb + 0.10 * p.mass * p.diameter * p.diameter / 4;
+  // Logs with RPM give resistance times inertia; this sum fits them with the resistance of the bench.
+  o.jRotor = (0.45 * m.mass * rb * rb + 0.10 * p.mass * p.diameter * p.diameter / 4) / flight;
+  if (m.jRotor > 0) o.jRotor = m.jRotor;
   o.ct0 = p.ct0;
   o.cp0 = p.cp0;
   o.j0 = p.j0;
   o.propD = p.diameter;
-  // Inflow over tip speed that takes the static thrust to zero: from the zero-thrust advance ratio, at least what the
-  // lift slope of the blades allows (UIUC DA4052 5x3.75x3).
-  o.inflowSpan = std::max(p.j0 / kPi - std::sqrt(2 * p.ct0 / (kPi * kPi * kPi)), p.ct0 * 4 / (kPi * kPi * kPi) / 0.185);
+  {  // hover inflow over tip speed; share of the torque that moves air, the rest is blade drag
+    const double ct = p.ct0 * 4 / (kPi * kPi * kPi);
+    o.inflow = std::sqrt(ct / 2);
+    const double r = std::max(p.j0 / kPi / o.inflow, 1.35);
+    o.bladeGain = r / (r - 1);
+    o.inducedShare = clampv(1.15 * ct * o.inflow / (p.cp0 * 4 / (kPi * kPi * kPi * kPi)), 0.3, 0.85);
+  }
   o.blades = p.blades;
   o.cells = b.cells;
   o.capacityAh = b.mah / 1000;
-  o.rBatt = b.rCell * b.cells + (b.cells > 1 ? 0.004 : 0.012);
+  // In flight packs sag more than their cell resistance says: logs of three quads with 4S and 6S, docs/blackbox.md. No log
+  // of a 1S pack was found.
+  o.rBatt = b.cells > 1 ? 1.3 * b.rCell * b.cells + 0.011 : b.rCell + 0.012;
   o.vCellMax = b.vMax;
   o.cda = {f.cdaX, f.cdaY, f.cdaZ};
   o.radius = L + p.diameter / 2;

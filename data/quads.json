@@ -40,7 +40,7 @@
     },
     {
      "name": "wires_capacitor_receiver",
-     "mass_g": 10,
+     "mass_g": 4,
      "pos_mm": [
       -10,
       0,
@@ -133,7 +133,7 @@
     },
     {
      "name": "gps_mounts_wires",
-     "mass_g": 14,
+     "mass_g": 21.2,
      "pos_mm": [
       10,
       0,

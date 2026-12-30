@@ -20,6 +20,8 @@ add_library(fpvcore STATIC src/core/components.cpp src/core/world.cpp src/core/r
 target_include_directories(fpvcore PUBLIC src/core)
 add_executable(fpv_flighttest src/core/flighttest.cpp)
 target_link_libraries(fpv_flighttest fpvcore)
+add_executable(fpv_logfit tools/logfit.cpp)
+target_link_libraries(fpv_logfit fpvcore)
 include(FetchContent)
 set(FETCHCONTENT_QUIET ON)
 set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)

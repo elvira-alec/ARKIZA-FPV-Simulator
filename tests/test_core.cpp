@@ -235,6 +235,59 @@ int main(int argc, char** argv) {
                 thr);
         }
   }
+  // --- no floating: throttle cuts as in the logs of a 3.5-inch 4S quad with RPM, see docs/blackbox.md
+  for (const char* id : {"freestyle5", "light3", "air75"}) {
+    const QuadParams q = buildQuad(db, db.quads.at(id));
+    const bool small = q.cells == 1;                        // no log of a 1S whoop was found: wider limits, from the model
+    auto held = [&](QuadState& s, float u, V3 v, int ms) {  // props at this throttle in this air
+      const float m[4] = {u, u, u, u};
+      for (int i = 0; i < ms; i++)
+        s.q = Quat{}, s.w = {}, s.vel = v, s.pos = {0, 0, 1000}, physicsStep(s, q, sky, m, quiet, 1, i, 1e-3);
+      return s.acc.z / kG;
+    };
+    QuadState s;
+    resetQuad(s, q, sky);
+    held(s, .8f, {}, 400);
+    const double full = s.motorW[0];
+    held(s, .055f, {}, 50);
+    const double w50 = s.motorW[0] / full;
+    held(s, .055f, {}, 50);
+    const double w100 = s.motorW[0] / full;
+    CHECK(w50 < (small ? .75 : .52) && w100 < (small ? .55 : .37), "%s: motors keep %.2f after 50 ms, %.2f after 100 ms", id, w50,
+          w100);
+    const double idle = held(s, .055f, {}, 400), sink = held(s, .055f, {0, 0, -4}, 300);
+    CHECK(idle < .15 && sink < .35, "%s: idle props carry %.2f g, %.2f g when sinking with 4 m/s", id, idle, sink);
+    held(s, 0, {}, 400);
+    held(s, .8f, {}, 50);
+    CHECK(s.motorW[0] > (small ? .4 : .62) * full, "%s: %.2f of the speed 50 ms after a punch", id, s.motorW[0] / full);
+    // the whole quad: hover, then stick to zero
+    const float hover = (float)hoverThrottle(q);
+    Craft c;
+    resetQuad(c.s, q, sky);
+    c.s.pos.z = 500;
+    RcInput r;
+    int k = 0;
+    auto fly = [&](int ms) {
+      for (const int end = k + ms; k < end; k++) c.step(q, sky, r, k / 4 + 1, quiet, k);
+    };
+    fly(50);
+    r.arm = 1;
+    fly(50);
+    r.throttle = hover;
+    fly(300);
+    c.s.vel = {};
+    fly(100);
+    r.throttle = 0;
+    fly(100);
+    const double v0 = c.s.vel.z;
+    fly(100);
+    const double g = (v0 - c.s.vel.z) / .1 / kG;
+    printf(
+        "%s: hover at %.0f %%, motors keep %.2f / %.2f after 50 / 100 ms, falls with %.2f g, idle %.2f g, sinking 4 m/s %.2f g\n",
+        id, hover * 100, w50, w100, g, idle, sink);
+    CHECK(g > (small ? .78 : .85), "%s: falls with %.2f g after a throttle cut", id, g);
+    CHECK(hover > .13 && hover < .33, "%s: hovers at %.0f %%", id, hover * 100);
+  }
   // --- battery sags under load and recovers
   {
     Craft c;

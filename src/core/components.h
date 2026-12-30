@@ -10,6 +10,7 @@ struct Motor {
   double kv, statorD, statorH, mass, rDc, rEff, i0, iMax;
   int cellsMin, cellsMax;
   double shaft;
+  double jRotor = 0;  // kg m2 with propeller, where a log gave it; 0 = from the masses
 };
 struct Prop {
   std::string id, name;
@@ -39,6 +40,7 @@ struct Frame {
   bool ducted, propsOut;
   V3 batteryPos;
   double cdaX, cdaY, cdaZ;
+  double inertiaFactor = 1;  // inertia of the quad against the sum of its parts, where logs show a difference
 };
 struct Extra {
   std::string name;
@@ -76,8 +78,11 @@ struct QuadParams {
   std::array<V3, 4> motorPos;  // relative to the centre of mass; Betaflight order RR, FR, RL, FL
   std::array<double, 4> spin;  // +1 = counter-clockwise seen from above
   double ke, rEff, i0, iMax, jRotor, escAmp;
-  double ct0, cp0, j0, propD, inflowSpan = 0.15;
-  double installed = 1;  // installed: thrust on the quad compared with the test bench
+  double dutyExtra = 0, shaftShare = 1;  // more duty than asked for; share of the no-load current that brakes the shaft
+  double rBench;                         // hot motor on a long bench run; rEff is what it has in flight
+  double ct0, cp0, j0, propD;
+  double inflow = 0.1, bladeGain = 1.7, inducedShare = 0.7;  // see rotorAir()
+  double installed = 1;                                      // installed: thrust on the quad compared with the test bench
   int blades;
   int cells;
   double capacityAh, rBatt, vCellMax;

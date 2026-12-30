@@ -1,0 +1,96 @@
+# The engine against real flight logs
+
+Every number here comes from a comparison with recorded flights or with the table of a maker. Where there is no log, it says so.
+
+## Compare your own drone
+
+```bash
+build/x64/fpv_logfit data freestyle5 LOG00001.BFL mass=655 kv=1960 poles=14
+```
+
+- `freestyle5` is the Vapor X5, `light3` the Seeker3, `air75` the Air75 II. Other parts: `motor=`, `prop=`, `battery=`, `frame=` with ids from `data/components.json`.
+- `mass=` is the weight with battery in grams. `poles=` is 14 for most 5-inch motors and 12 for most whoops.
+- A `.BFL` or `.BBL` file needs `blackbox_decode` from https://github.com/betaflight/blackbox-tools in the PATH, or its place in `BLACKBOX_DECODE`. The `.csv` it writes works directly.
+- The engine gets the motor commands and the voltage of the log and has to reach the same motor speed. Blocks of 10 seconds take turns: one is used for the fit, the next only for the check. Trust the line "blocks held back".
+- The printed numbers go into `data/components.json` (`kv`, `r_eff_mohm`, `cp0`, `ct0`, `ir_mohm_cell`; new and optional: `rotor_inertia_gcm2`) and into `tools/gen_data.py`.
+- Without a calibrated current sensor only products are certain: resistance x torque and resistance x inertia.
+
+### What to record
+
+Betaflight 4.4 or newer:
+
+```
+set dshot_bidir = ON
+set motor_poles = 14        # count the magnets of the bell
+set blackbox_sample_rate = 1/2   # at least 1 kHz
+set blackbox_high_resolution = ON
+set thrust_linear = 0
+set vbat_sag_compensation = 0
+set acc_lpf_hz = 50
+```
+
+Log all fields (RPM, unfiltered gyro, accelerometer, battery, motors, setpoint, GPS where there is one). Before the flight check the voltage with a multimeter. After charging, compare the mAh with the OSD and correct the current scale.
+
+Write down: weight with and without battery, KV, propeller, battery with age, distance between motors, height of the battery, air temperature.
+
+Fly, without wind, two or three packs:
+
+1. hover for 20 s, three times during the pack
+2. five full-throttle climbs of 1 to 2 s from a hover, each ended with the stick straight to zero for 1 s
+3. three long falls, level, sticks centred, throttle zero
+4. full-stick steps in roll, pitch and yaw, ten each
+5. long straight passes at half and full throttle in both directions, with GPS
+6. split-S and dives with a hard recovery
+
+## Sources
+
+| Quad | What is known | Recorded | Licence |
+|---|---|---|---|
+| Racing quad of [TII drone-racing-dataset](https://github.com/tii-racing/drone-racing-dataset) | T-Motor F60 Pro V 2020KV, T5147, Tattu R-Line 1400 6S. Weight not published | Motion capture, IMU, voltage, motor commands at 100 Hz | CC BY 4.0 |
+| [Apex 5](https://github.com/c0debreaker/5inch-apex-rcinpower-bblogs) | RCINPower 2207 1860KV, HQ 5x4.3x3, 6S. Weight and pack not stated | 2 kHz gyro, voltage, current. RPM read from the gyro spectrum | None: not in this repository |
+| [Mark4](https://github.com/PawelKwiat8/5-inch-FPV-drone_filters_and_PID-tuning) | 2205 2300KV, 5140x3, 4S 1500 | RPM and gyro at 2 kHz, no voltage | None: not in this repository |
+| [3.5-inch "VX3.5"](https://github.com/eddycek/fpvpidlab) | 4S, SpeedyBee F405 Mini. Motor, propeller and weight not stated | RPM, voltage, current, accelerometer, barometer at 1 kHz | GPL-3.0 |
+
+**No log of a GEPRC Vapor X5, a DeepSpace Seeker3 or a BETAFPV Air75 II was found, and none of any 1S whoop with known parts.** The 5-inch and the 3-inch are fitted to logs of their class, the whoop is not checked against any log.
+
+## Results
+
+"Before" is the engine of version 1.0.17. "Held back" logs were not used to choose a number.
+
+| Quantity | Before | Now |
+|---|---|---|
+| Motor speed at a given throttle, Apex 5, three logs used | 11 to 12 % rms | 2.1 to 2.2 % |
+| The same, two logs held back | 11.9 and 14.7 % | 2.5 and 4.2 % |
+| Motor speed over time, Mark4, three logs, one free voltage each | 3.2 / 5.4 / 3.7 % | 2.2 / 3.4 / 2.6 % |
+| Up and down force, TII, five flights held back | 2.03 m/s2 | 1.56 m/s2 |
+| Current, 3.5-inch, engine fitted to RPM only, log / engine | 0.70 | 0.88 |
+| Force of idling propellers while climbing or sinking (-7 to +11 m/s), 3.5-inch | not compared | 0.04 to 0.05 g rms |
+
+### Does it float?
+
+23 throttle cuts of the 3.5-inch, middle value, against the engine fitted to the RPM of that quad:
+
+| Time after the cut | 20 ms | 50 ms | 100 ms | 200 ms |
+|---|---|---|---|---|
+| Motor speed left, log | 0.63 | 0.44 | 0.30 | 0.27 |
+| Motor speed left, engine | 0.69 | 0.48 | 0.31 | 0.26 |
+
+In the logs the accelerometer shows no upward force 50 to 100 ms after a cut from a climb. Idling propellers carry 0.11 g in still air and 0.27 to 0.30 g while sinking at 4 to 6 m/s. A real quad therefore does not fall like a stone either. The engine gives 0.11 g and 0.21 to 0.25 g, so it falls slightly faster than the log. `tests/test_core.cpp` guards these numbers for all three drones.
+
+## What changed in the engine because of the logs
+
+- **Duty.** A running motor gets 1.5 % more duty than DShot asks for. Not applied to 1S. Logs of four quads say 1.4 to 2.0 %, the TII quad fits best without it.
+- **No-load current.** Only 0.3 of it brakes the shaft. Not applied to 1S.
+- **Resistance.** In flight 0.7 of the bench value, which comes from a hot motor. Not applied to 1S.
+- **Rotor inertia.** Raised by the same factor, because logs with RPM fix resistance times inertia.
+- **Propeller in moving air.** Blade element and momentum theory: more thrust in fast flight, less when climbing.
+- **Battery.** Sags 1.3 times the cell resistance plus 11 mohm. Not applied to 1S.
+- **Inertia of 5-inch frames.** 1.15 times the sum of the parts (Mark4: 1.18 in roll, 1.11 in pitch). The 3.5-inch shows no such gap, so the Seeker3 has none.
+
+## What is still open
+
+- Top speed of the Vapor X5: 128 km/h in `fpv_flighttest`. 165 km/h is reported for the heavier Vapor D5 with the same motors. The drag area and the zero-thrust airspeed of the Gemfan 5136 are estimates. A log with GPS would settle both.
+- The Air75 II: thrust from the maker, everything about its drag, spool-up and battery sag is an estimate.
+- Prop wash: the mean thrust loss fits the TII flights. The strength of the shaking has not been compared with a gyro.
+
+Not reachable from the build machine, but valuable: NeuroBEM (https://rpg.ifi.uzh.ch/NeuroBEM.html, data on download.ifi.uzh.ch), UZH-FPV (https://fpv.ifi.uzh.ch) and the quadrotor sets on https://data.4tu.nl.
