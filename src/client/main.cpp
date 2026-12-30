@@ -2766,7 +2766,7 @@ struct App {
     std::vector<Opt> o{
         {"Quality", kGfx[st.gfx], [&](int r) { st.next(r); },
          st.gfx == fpv::kExtremePlus ? "Traces rays of light. For strong graphics cards only, far slower than Ultra."
-         : st.gfx == fpv::kFrozen    ? "Ultra, painted while loading, light to fly. For maps with a 2 and the factory."
+         : st.gfx == fpv::kFrozen    ? "Ultra, painted while loading, so light to fly. Factory and maps with a 2."
                                      : "Sets everything below as well. Loads when you leave this menu."},
         {"Look", st.game ? "game" : "realistic", [&](int) { st.game = !st.game; },
          "Photographs or painted. The five original maps always have the game look."},
