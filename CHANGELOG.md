@@ -2,6 +2,14 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.25
+
+- Menus: what a page does (back, copy, delete, reset) sits in boxes at the bottom, apart from the settings.
+- Pause menu: Enter on the drone opens its parts, rates and colours, offline and online. Resume flies the change.
+- Arming by hand (Settings, Controls): left stick down and right starts the motors, down and left stops them.
+- A key, button or switch arms and disarms at any time. Standard is X.
+- The motors no longer stop while you fall close to a wall, down the factory chimney for example.
+
 ## 1.0.24
 
 - Small drones carry their real weight: the Air75 loses its speed almost at once and turns in half the room, the 3.5-inch in two thirds of it.

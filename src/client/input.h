@@ -4,7 +4,7 @@
 #include "config.h"
 namespace fpv {
 // Channels in Betaflight order: AETR sticks, then AUX switches and simulator actions.
-// kArm is not used any more: the throttle arms. It keeps the places of the others in saved files.
+// kArm starts and stops the motors by hand. A switch says which, a key or button changes it.
 enum Channel { kRoll, kPitch, kThrottle, kYaw, kArm, kMode, kReset, kView, kMark, kMenu, kTrack, kStatic, kChannels };
 extern const char* kChannelName[kChannels];
 struct Binding {
@@ -99,9 +99,13 @@ class Pilot {
   bool camKeys = false;               // up and down arrows tilt the camera, so they do not fly
   void settle() { settle_ = true; }   // what is held at the next read was pressed for the menu, not for the quad
   void setMode(int m) { mode_ = m; }  // 0 acro, 1 angle, 2 horizon
-  // There is no arm switch. Pulling the throttle all the way down once starts a short countdown, then the quad is armed
+  // Pulling the throttle all the way down once starts a short countdown, then the quad is armed
   // until it lands, breaks or is reset. The caller tells every frame how the flight controller sees it.
   bool fcArmed = false, broken = false;
+  // Or by hand, as on a real quad without an arm switch: left stick down and right starts the motors, down and left stops
+  // them. Nothing else does then, a landing neither. The key or switch for it works in both cases.
+  bool byHand = false;
+  bool refused = false;  // wanted to start, but the throttle is up
   bool skipCount = false;                                     // a reset puts the quad back in the air at once
   static constexpr float kCount = 0.6f, kReady = 3 * kCount;  // seconds for one number, and for all three
   void restart(bool now = false);
@@ -109,15 +113,17 @@ class Pilot {
     if (on_) restart(), landed_ = true;
   }
   bool landed() const { return landed_; }
-  int count() const { return on_ || t_ <= 0 ? 0 : 3 - std::min(2, int(t_ / kCount)); }  // 3, 2, 1, or 0
+  int count() const { return byHand || on_ || t_ <= 0 ? 0 : 3 - std::min(2, int(t_ / kCount)); }  // 3, 2, 1, or 0
   bool on() const { return on_; }
   bool goes() const { return on_ && t_ < kReady + 0.7f; }  // just started
 
  private:
   void launch(bool low, double dt);
+  void hands(const Bindings&, const RcInput&, float stick, bool key, bool sw, bool hasSwitch, double dt);
   bool settle_ = false, landed_ = false, on_ = false, force_ = false,
        live_ = false;  // live_: the mode channel has shown a switch position
-  float t_ = 0, off_ = 0;
+  float t_ = 0, off_ = 0, hold_ = 0;  // hold_: seconds the sticks are in a corner, below zero for stop
+  bool pArm_ = false, pSwitch_ = false, seen_ = false;
   float rest_[4] = {}, lo_[4] = {}, hi_[4] = {}, sum_[4] = {};  // where the sticks are when nobody touches them
   int n_ = 0;
   int mode_ = 0;

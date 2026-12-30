@@ -124,7 +124,6 @@ int main() {
     four.axes = {0, 0, -.2f, 0, 0, 0, -1, 0};
     Pilot pl;
     Bindings b = defaultBindings(PadKind::Radio);
-    CHECK(b.ch[kArm].empty());
     CHECK(!start(pl, b, four, 5) && pl.count() == 0);  // not with throttle up
     four.axes[2] = -1;
     CHECK(!start(pl, b, four, .3) && pl.count() == 3);
@@ -155,6 +154,78 @@ int main() {
       CHECK(r.throttle == 0);
     }
     CHECK(off);
+  }
+  {  // arming by hand: left stick down and right starts, down and left stops, a landing or low throttle does nothing
+    PadState p = usb;
+    p.axes = {0, 0, -1, 0, 0, 0, 0, 0};
+    Bindings b = defaultBindings(PadKind::Radio);
+    CHECK(b.ch[kArm].keyPos == KEY_X && b.ch[kArm].axis < 0);
+    Pilot pl;
+    pl.byHand = true;
+    CHECK(!start(pl, b, p, 5) && pl.count() == 0);
+    p.axes[3] = 1;
+    CHECK(!start(pl, b, p, .2) && start(pl, b, p, .4));
+    p.axes[3] = 0;
+    CHECK(start(pl, b, p, 10));
+    p.axes[3] = -1, p.axes[0] = .6f;  // a trick with the throttle down
+    CHECK(start(pl, b, p, 3));
+    p.axes[2] = -.5f, p.axes[0] = 0;  // yaw with some throttle
+    CHECK(start(pl, b, p, 3));
+    p.axes[2] = -1;
+    CHECK(start(pl, b, p, .4) && !start(pl, b, p, .2) && !start(pl, b, p, 3));
+    p.axes[2] = 0, p.axes[3] = 1;  // not with the throttle up
+    CHECK(!start(pl, b, p, 2));
+    p.axes[2] = -1;
+    CHECK(start(pl, b, p, .6));
+    p.axes[0] = -1, p.axes[1] = -1, p.axes[3] = -1;  // both sticks down and outwards or inwards
+    CHECK(!start(pl, b, p, .7));
+    // A switch: its position counts. Where it stands at the start does nothing.
+    b.ch[kArm].axis = 4;
+    p.axes = {0, 0, -1, 0, 1, 0, 0, 0};
+    Pilot s;
+    s.byHand = true;
+    CHECK(!start(s, b, p, 1));
+    p.axes[4] = -1;
+    CHECK(!start(s, b, p, 1));
+    p.axes[4] = 1, p.axes[2] = 0;
+    CHECK(!start(s, b, p, .5) && s.refused);
+    p.axes[2] = -1;
+    CHECK(!start(s, b, p, .5) && !s.refused);
+    p.axes[4] = -1, start(s, b, p, .1), p.axes[4] = 1;
+    CHECK(start(s, b, p, .3));
+    p.axes[4] = -1, p.axes[2] = .5f;  // and off at any time
+    CHECK(!start(s, b, p, .1));
+    // Automatic arming: a button stops the motors in the air, and throttle up and down starts them again.
+    Bindings k = defaultBindings(PadKind::Radio);
+    k.ch[kArm].button = 2;
+    p.axes = {0, 0, -1, 0, 0, 0, 0, 0};
+    Pilot a;
+    CHECK(start(a, k, p, 2));
+    p.buttons[2] = 1;
+    CHECK(!start(a, k, p, .1));
+    p.buttons[2] = 0;
+    CHECK(!start(a, k, p, 5) && a.landed());
+    p.axes[2] = 0, start(a, k, p, .1), p.axes[2] = -1;
+    CHECK(start(a, k, p, 2));
+    // Thumb sticks: zero throttle is the middle, so turning there must not stop anything. The corner of the circle does.
+    PadState g;
+    g.present = g.mapped = true, g.axes = {0, 0, 0, 0, -1, -1}, g.buttons.assign(15, 0);
+    Bindings t = defaultBindings(PadKind::Gamepad);
+    Pilot h;
+    h.byHand = true;
+    g.axes[0] = .7f, g.axes[1] = .7f;
+    CHECK(start(h, t, g, .6));
+    g.axes[0] = -1, g.axes[1] = 0;
+    CHECK(start(h, t, g, 3));
+    g.axes[0] = -.7f, g.axes[1] = .7f;
+    CHECK(!start(h, t, g, .7));
+    // Saved before the key existed, and saved now.
+    json j = bindingsToJson(b);
+    CHECK(bindingsFromJson(j, b).ch[kArm].axis == 4);
+    j.erase("arm_key");
+    CHECK(bindingsFromJson(j, b).ch[kArm].axis < 0 && bindingsFromJson(j, b).ch[kArm].keyPos == KEY_X);
+    j["channels"][kView]["key_pos"] = (int)KEY_X;
+    CHECK(bindingsFromJson(j, b).ch[kArm].empty());
   }
   {  // landed or stuck: motors off, and on again only after throttle up and down
     PadState p = usb;
@@ -412,7 +483,7 @@ int main() {
     for (Rates rt : {betaflightDefaultRates(), Rates{}}) {
       Pilot pl;
       Bindings b = mouseBindings();
-      CHECK(b.ch[kThrottle].keyPos == KEY_SPACE && b.ch[kArm].empty() && b.ch[kPitch].keyPos == KEY_W &&
+      CHECK(b.ch[kThrottle].keyPos == KEY_SPACE && b.ch[kArm].keyPos == KEY_X && b.ch[kPitch].keyPos == KEY_W &&
             b.ch[kRoll].keyPos == KEY_D);
       MouseFly m;
       m.on = true, m.rates = &rt, m.dx = 300, m.degrees = 0.1f;

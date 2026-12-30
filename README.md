@@ -58,7 +58,7 @@ fpvsim-linux-x86_64/fpvsim
 ### First flight
 
 1. Plug in your controller and choose "FLY". Without a controller, first change "Fly with".
-2. Pull the throttle all the way down once. After 3, 2, 1 the motors run and you can go. There is no arm switch. After a landing, or when the quad is stuck, the motors stop by themselves with the throttle down. Throttle up and down again starts them.
+2. Pull the throttle all the way down once. After 3, 2, 1 the motors run and you can go. After a landing, or when the quad is stuck, the motors stop by themselves with the throttle down. Throttle up and down again starts them.
 3. The mode switch, or G on the keyboard, changes the flight mode. Angle mode levels itself and is the easiest start.
 4. Press R for a new quad.
 
@@ -98,6 +98,7 @@ The flying keys below work only while "Fly with" is set to "keyboard only" and n
 - **WASD and mouse:** change "Fly with" on the first screen or under Settings, Controls. WASD tilts like the right stick, moving the mouse left and right turns, SPACE is the throttle. Letting go of SPACE cuts the throttle. "Letting go of throttle" can also be set to sink slowly, which is easier.
 - **Your own keys:** Settings, Controls, Assign keys. Click a line, then press the new key, button or switch: it replaces what was there. The small **+** adds one more instead. Delete removes them. Each controller and each keyboard style keeps its own set.
 - **Camera tilt** is saved for each quad.
+- **Arming by hand:** Settings, Controls, Arming. Left stick down and right starts the motors, down and left stops them, as on a Betaflight quad without an arm switch. A landing no longer stops them then. Key X, or a switch or button you assign, does both, also with automatic arming.
 - **Reset** can be put on a switch or button. To be back in the air at once, turn off "Countdown after a reset" (Settings, Damage, battery, wind, More options).
 - **Drift:** during the countdown the game learns where your sticks rest, so leave them alone until GO.
 

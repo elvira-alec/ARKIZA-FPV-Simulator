@@ -233,6 +233,29 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 600; i++) off |= watch.step(town, pad, {}, 0, true, 0.016);
     CHECK(!off, "a quad that waits on its platform keeps its motors");
   }
+  {  // down the chimney of the factory with the throttle at zero, always a hand from the wall: that is flying
+    const World site = World::load(data + "/maps/bando.json");
+    V3 n;
+    double d;
+    int near = 0, off = 0;
+    for (int k = 0; k < 24; k++) {
+      const V3 out{std::cos(k * kPi / 12), std::sin(k * kPi / 12), 0};
+      auto beside = [&](double z) {  // 0.15 m from the bricks
+        V3 p{-36, 17, z};
+        for (int i = 0; i < 200 && !site.contact(p, .15, n, d); i++) p += out * .02;
+        return p;
+      };
+      RestWatch w;
+      for (int i = 0; i < 60; i++) w.step(site, beside(26 - i * .01), {}, .4f, true, .016);
+      double z = 25.4, v = 0;
+      for (; z > 4; v = std::min(v + .15, 9.0), z -= v * .016) {
+        near += site.contact(beside(z), .2, n, d);
+        off += w.step(site, beside(z), {}, 0, true, .016);
+      }
+    }
+    printf("chimney: %d steps close to the wall, motors stopped %d times\n", near, off);
+    CHECK(near > 2000 && off == 0, "falling past a wall is not a landing, %d", off);
+  }
   {  // laps go on after the server was started again, its clock begins anew
     FlownPath f;
     V3 a;

@@ -14,18 +14,19 @@ struct TrialLap {
 struct RestWatch {
   V3 from, at, last;
   bool flew = false;
-  double still = 0;
+  double still = 0, sink = 0;
   // The motors, still trying to level the quad, can push it along the ground, so touching something counts as well as
-  // not moving.
+  // not moving. Falling past a wall, down a chimney for example, is flying.
   bool step(const World& w, V3 p, const Quat& q, float throttle, bool on, double dt) {
     const bool tipped = q.rot({0, 0, 1}).z < 0.8;
-    if (!on || len(p - last) > 3) flew = false, from = p, still = 0;  // put back on a platform is not flown there
+    if (!on || len(p - last) > 3) flew = false, from = p, still = sink = 0;  // put back on a platform is not flown there
+    if (dt > 0) sink += ((last.z - p.z) / dt - sink) * std::min(1.0, dt / 0.1);
     last = p;
     flew |= tipped || len(p - from) > 0.6;
     V3 n;
     double d;
     const bool touching = p.z - w.ground(p.x, p.y) < 0.2 || w.contact(p, 0.2, n, d);
-    if (throttle > 0.05f || (len(p - at) > 0.25 && !touching)) at = p, still = 0;
+    if (throttle > 0.05f || sink > 0.7 || (len(p - at) > 0.25 && !touching)) at = p, still = 0;
     if (!on || !flew || (still += dt) <= (tipped ? 0.8 : 1.5)) return false;
     still = 0;
     return true;

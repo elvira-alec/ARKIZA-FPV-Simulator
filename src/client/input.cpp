@@ -14,7 +14,7 @@ struct GLFWgamepadstate {
 int glfwGetGamepadState(int, GLFWgamepadstate*);
 }
 namespace fpv {
-const char* kChannelName[kChannels] = {"Roll",       "Pitch",       "Throttle",       "Yaw",        "(not used)",  "Flight mode",
+const char* kChannelName[kChannels] = {"Roll",       "Pitch",       "Throttle",       "Yaw",        "Arm, disarm", "Flight mode",
                                        "Reset quad", "Change view", "Set checkpoint", "Pause menu", "Track on/off",
                                        "Static on/off"};
 static std::string lower(std::string s) {
@@ -38,7 +38,7 @@ Bindings defaultBindings(PadKind kind) {
                                   {KEY_UP, KEY_DOWN},
                                   {KEY_W, KEY_S},
                                   {KEY_D, KEY_A},
-                                  {0, 0},
+                                  {KEY_X, 0},
                                   {KEY_G, 0},
                                   {KEY_R, 0},
                                   {KEY_V, 0},
@@ -72,11 +72,11 @@ Bindings defaultBindings(PadKind kind) {
       b.deadband = 0;
       break;
   }
-  b.ch[kArm] = {};
+  b.ch[kArm].axis = -1;  // a switch arms only when the pilot chose it, otherwise a flick would stop the motors
   return b;
 }
 json bindingsToJson(const Bindings& b) {
-  json j = {{"throttle_from_centre", b.throttleFromCentre}, {"deadband", b.deadband}, {"key_rate", b.keyRate}};
+  json j = {{"arm_key", true}, {"throttle_from_centre", b.throttleFromCentre}, {"deadband", b.deadband}, {"key_rate", b.keyRate}};
   for (auto& c : b.cal) j["calibration"].push_back({c.lo, c.mid, c.hi});
   for (int i = 0; i < kChannels; i++) {
     auto& c = b.ch[i];
@@ -137,7 +137,15 @@ Bindings bindingsFromJson(const json& j, Bindings b) {
     move(kMark, KEY_C, KEY_M);
     if (uses(KEY_C)) b.ch[kStatic] = {};
   }
-  b.ch[kArm] = {};
+  if (!j.value("arm_key", false) && j.contains("channels")) {  // saved before it could be chosen
+    b.ch[kArm] = {};
+    b.ch[kArm].keyPos = KEY_X;
+    for (int i = 0; i < kChannels; i++) {
+      bool u = i != kArm && (b.ch[i].keyPos == KEY_X || b.ch[i].keyNeg == KEY_X);
+      for (auto& o : b.ch[i].also) u |= o.keyPos == KEY_X || o.keyNeg == KEY_X;
+      if (u) b.ch[kArm] = {};
+    }
+  }
   return b;
 }
 int padRank(const PadState& p, const std::string& guid) {
@@ -305,9 +313,33 @@ void Pilot::launch(bool low, double dt) {
     if (off_ > 0.5f) restart(true);  // it did not take the command: once more
     return;
   }
+  if (byHand && !force_) return void(t_ = 0);
   if (!low && !force_ && t_ <= 0) return;  // once it counts, it counts to the end, wherever the throttle goes
   t_ += (float)dt;
   if (t_ >= kReady) on_ = true, force_ = false, off_ = 0;
+}
+void Pilot::hands(const Bindings& b, const RcInput& r, float stick, bool key, bool sw, bool hasSwitch, double dt) {
+  int want = 0;  // 1 start, -1 stop
+  if (key && !pArm_ && !settle_) want = on_ ? -1 : 1;
+  if (hasSwitch && seen_ && sw != pSwitch_ && !settle_) want = sw ? 1 : -1;
+  if (byHand) {
+    // Thumb sticks run in a circle, so their corner is nearer, and with zero throttle in the middle "down" is below it.
+    const bool thumb = b.throttleFromCentre, down = thumb ? stick < -0.55f : r.throttle < 0.05f;
+    const float side = thumb ? 0.55f : 0.9f;
+    // Stopping needs the right stick at rest or down as well, so that no trick in the air can do it.
+    const bool rest = (std::fabs(r.roll) < 0.15f && std::fabs(r.pitch) < 0.15f) || r.pitch < -side;
+    const int at = !down ? 0 : r.yaw > side && !on_ ? 1 : r.yaw < -side && on_ && rest ? -1 : 0;
+    hold_ = at && at * hold_ >= 0 ? hold_ + at * (float)std::min(dt, 0.08) : 0;
+    if (hold_ > 0.3f) want = 1, hold_ = 0;
+    if (hold_ < -0.5f) want = -1, hold_ = 0;
+  }
+  pArm_ = key, pSwitch_ = sw, seen_ = hasSwitch;
+  if (on_ || r.throttle < 0.05f) refused = false;
+  if (want < 0 && (on_ || t_ > 0)) restart(), landed_ = true;
+  if (want <= 0 || on_ || broken) return;
+  if (r.throttle >= 0.05f) return void(refused = true);
+  landed_ = false;
+  if (byHand) restart(true);  // at once, without counting
 }
 RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const MouseFly& mouse) {
   auto value = [&](const Binding& k, float& v) {
@@ -385,6 +417,16 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   if (reset) restart(skipCount);
   const bool was = on_;
   if (r.throttle > 0.2f || down(kThrottle)) landed_ = false;
+  {
+    bool key = down(kArm), sw = false, has = false;
+    each(kArm, [&](const Binding& k) {
+      float x = 0;
+      if (value(k, x)) has = true, sw |= x > 0.3f;
+    });
+    float x = 0;
+    if (!axis(kThrottle, x)) x = 0;
+    hands(b, r, x, key, sw, has, dt);
+  }
   launch(r.throttle < 0.05f && !landed_, dt);
   // During the countdown nobody steers yet: a small steady value is where the stick rests, not a wish to turn.
   if (!on_ && t_ > 0 && !force_) {

@@ -532,7 +532,7 @@ void App::missionsScreen() {
   if (row(i++, y += d, "Colourways and titles", std::to_string(own) + " of " + std::to_string(fpv::ways().size()) + " open",
           false) == 2)
     return go(Screen::Rewards);
-  if (row(i++, y += d, "Back", "", false) == 2) return back();
+  if (backButton(i)) return back();
   nav(i);
   footer(sel >= first ? "Nothing here runs out. God mode and slow motion do not count."
          : p.swaps    ? "Enter: fly it.   Right: swap it for another one (" + std::to_string(p.swaps) + " left)."
@@ -593,7 +593,7 @@ void App::medalsScreen() {
     y += d;
   }
   const int last = i;
-  const bool out = row(i++, y + s * .4f, "Back", "", false) == 2;
+  const bool out = backButton(i);
   y += d * 1.6f;
   if (auto h = st.prog.hidden.find(map); h != st.prog.hidden.end() && !net) {
     auto f = st.prog.found.find(map);
@@ -638,7 +638,7 @@ void App::contractsScreen() {
     if (sel == i) cur = &c;
     i++, y += d;
   }
-  const bool out = row(i++, y + s * .4f, "Back", "", false) == 2;
+  const bool out = backButton(i);
   rowW = 72, rowValue = 24;
   nav(i);
   if (cur) {
@@ -695,7 +695,7 @@ const fpv::Way* App::worn() {  // the colourway of the chosen quad
   return nullptr;
 }
 void App::rewardsScreen() {
-  const float s = u(), d = s * 1.68f;
+  const float s = u(), d = s * 1.55f;
   float y = s * 7;
   auto& p = st.prog;
   title("COLOURWAYS AND TITLES");
@@ -741,7 +741,7 @@ void App::rewardsScreen() {
   if ((r = row(i++, y, "Trail", trail[at].second, trail.size() > 1)))
     p.trail = trail[held(at, r, (int)trail.size())].first, st.save();
   y += d;
-  const bool out = row(i++, y, "Back", "", false) == 2;
+  const bool out = backButton(i);
   static fpv::QuadParams q;
   static std::string key;
   auto c = cfg();
