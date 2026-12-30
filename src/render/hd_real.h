@@ -44,7 +44,7 @@ vec4 shine(vec3 wp,vec3 N,vec3 g,vec3 V,vec3 T,vec3 B,vec3 alb,vec3 n,float roug
  vec3 amb=ind*alb+rc*fr*cav;c+=amb;return vec4(c,lum(amb)/max(lum(c),1e-4));}
 )";
 inline const char* kRealF = R"(
-in vec3 wp;in vec2 uv;in vec2 lm;in vec4 ed;flat in vec3 vn;flat in vec3 vt;flat in vec3 vc;flat in float vl;out vec4 o;uniform vec3 rMean[13];
+in vec3 wp;in vec2 uv;in vec2 lm;in vec4 ed;flat in vec3 vn;flat in vec3 vt;flat in vec3 vc;flat in float vl;out vec4 o;uniform vec3 rMean[13];uniform float rAshlar;
 void main(){
  vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vt),B=cross(N,T);int li=int(vl);float L=vl;
  bool wall=abs(N.z)<.5;vec2 q=wall?vec2(wp.x+wp.y,wp.z):wp.xy;
@@ -73,10 +73,18 @@ void main(){
  if(li==4){ // no wall was laid from one load of bricks, and salt blooms where it stays damp
   float gr=lum(alb);alb=mix(alb,vec3(gr)*vec3(1.16,1.,.86),.26+.34*smoothstep(.35,.7,wide.r*.6+mid.g*.4));alb*=mix(.72,1.18,smoothstep(.25,.75,wide.b*.6+big.a*.4));
   float sa=smoothstep(.62,.86,big.g*.5+mid.b*.3+fine.r*.2)*rWear;alb=mix(alb,vec3(.42,.39,.35)*(.6+.6*ht),sa*.42);}
+ if(li==0&&wall&&rAshlar>.5){ // hewn blocks in courses, every one with its own colour, its own tilt and a worn joint
+  vec2 b=uv/vec2(.86,.40);float row=floor(b.y);b.x+=fract(row*.5)+.37*fract(sin(row*12.99)*437.5);vec2 id=vec2(floor(b.x),row),f=b-id;
+  float ha=fract(sin(dot(id,vec2(127.1,311.7)))*4375.85),hb=fract(ha*57.31),hc=fract(ha*913.7);float px=max(length(dx),length(dy)),fade=smoothstep(.20,.05,px);
+  vec2 e2=min(f,1.-f)*vec2(.86,.40)-(fine.rg-.5)*.012;float j=min(e2.x,e2.y),jo=smoothstep(.013,.005,j)*fade,ro=smoothstep(.035,.0,j)*fade;
+  alb=mix(alb,rMean[li]*min(want/rMean[li],vec3(3.)),.45);alb=mix(alb,vec3(lum(alb))*vec3(1.05,1.,.92),.55);
+  alb*=mix(1.,mix(.72,1.20,ha),max(fade,.25))*mix(vec3(1.),mix(vec3(.94,.99,1.05),vec3(1.10,.99,.86),hb),fade);
+  alb=mix(alb,vec3(.15,.135,.115)*(.5+ht),jo*.75);g=g*.7+vec2(ha-.5,hb-.5)*.16*fade;vec2 to=(f-.5)*2.;g+=sign(to)*step(e2.yx,e2.xy)*ro*.55;
+  if(hc>.93)alb*=mix(1.,1.28,fade);} // a stone that was replaced
  if(li==10&&wall){ // old masonry: rain, moss on the side without sun, stones from more than one quarry
   float run=texture(uNoise,vec2(q.x*.42,wp.z*.022)).b*.6+texture(uNoise,vec2(q.x*1.7,wp.z*.06+.5)).a*.4,mo=smoothstep(.50,.78,big.b*.45+mid.r*.35+.25*(1.-ht)+.10*step(dot(N,sun.xyz),0.));
   alb*=mix(vec3(.56,.53,.48),vec3(1.10),smoothstep(.28,.62,run+.14*(mid.a-.5)));alb*=mix(vec3(.90,.97,1.08),vec3(1.12,1.,.86),smoothstep(.32,.68,wide.r*.6+mid.g*.4));alb*=mix(.74,1.14,smoothstep(.3,.7,wide.b*.5+big.g*.5));
-  alb=mix(alb,vec3(.060,.072,.026)*(.5+1.1*ht),mo*.6);}
+  alb=mix(alb,vec3(.060,.072,.026)*(.5+1.1*ht),mo*.6);alb=mix(alb,vec3(lum(alb))*vec3(1.05,1.,.92),.35)*.80;}
  if(li!=6){float mx=max(alb.r,max(alb.g,alb.b)),mn=min(alb.r,min(alb.g,alb.b)),s0=(mx-mn)/max(mx,1e-4);if(s0>.38)alb=mx-(mx-alb)*((.38+(s0-.38)*.55)/s0);} // nothing outdoors is as colourful as paint in the tin
  float e=min(min(ed.x,ed.y),min(ed.z,ed.w));
  if(e<.20&&li!=6&&li!=7){ // chipped edges, lighter where fresh and never quite sharp
@@ -452,7 +460,7 @@ void realDraw() {
     glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, R.relief), glUniform1i(p.at("rN"), 1);
     p.tex("rL", 2, l), p.tex("rW", 3, way), p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
     glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
-    p.f("rWear", R.wear), p.f("rDado", R.dado);
+    p.f("rWear", R.wear), p.f("rDado", R.dado), p.f("rAshlar", S.world->hewn ? 1.f : 0.f);
   };
   common(R.wall, R.light.id, R.way.id);
   glEnable(GL_CULL_FACE);
@@ -476,7 +484,7 @@ void realFar() {
   glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, R.relief), glUniform1i(p.at("rN"), 1);
   p.tex("rL", 2, R.gLight.id), p.tex("rW", 3, R.gWay.id), p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
   glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
-  p.f("rWear", R.wear), p.f("rDado", R.dado);
+  p.f("rWear", R.wear), p.f("rDado", R.dado), p.f("rAshlar", S.world->hewn ? 1.f : 0.f);
   glUniform3fv(R.far_.at("rEdge"), 1, R.edge);
   R.far_.f("rLush", (float)S.world->lush);
   drawBufs(R.land, S.full, true, false);

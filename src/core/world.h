@@ -116,6 +116,7 @@ struct World {
   double groundLight = 100;  // the light picture of the ground reaches this far to each side
   double snowZ = 1e9;        // snow lies above this height
   double lush = 0;           // 0 dry grass, 1 green meadows
+  bool hewn = false;         // walls of stone are laid from blocks
   bool rocky = false;        // bare rock on steep ground, gravel at the water
   double soil = 0;          // bare earth this far around the middle
   bool photoTrees = false;  // its trees are photographs too, and woods stand around it

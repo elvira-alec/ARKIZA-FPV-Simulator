@@ -240,7 +240,7 @@ void freezeMap() {
     glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, R.relief), glUniform1i(p.at("rN"), 1);
     p.tex("rL", 2, l), p.tex("rW", 3, way), p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
     glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
-    p.f("rWear", R.wear), p.f("rDado", R.dado);
+    p.f("rWear", R.wear), p.f("rDado", R.dado), p.f("rAshlar", S.world->hewn ? 1.f : 0.f);
   };
   auto light = [&](V3 mid) {  // the shadow map of this neighbourhood
     S.eye = mid;
