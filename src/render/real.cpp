@@ -2,7 +2,6 @@
 namespace fpv {
 const char* const kRealNames[kReals] = {"concrete", "floor", "plaster", "office", "brick", "rust",
                                         "sheet",    "wood",  "tiles",   "roof",   "rubble"};
-const float kRealTile[kReals] = {3, 3, 3, 3, 2, 1.5f, 2, 1.5f, 1.6f, 3, 1.5f};
 static void axes(const World& w, const Face& F, V3& U, V3& W) {
   if (std::fabs(F.n.z) > .985) {  // floors follow their longest edge
     V3 e;
@@ -91,7 +90,7 @@ RealMesh realMesh(const World& w, const RealLayout& L) {
       for (double t : {.12, .5, .88}) air += !w.contact(A + e * t + o * .02 - F.n * .02, 1e-4, n, deep);
       if (air >= 2) out[k] = -o, off[k] = dot(o, A);
     }
-    const double tile = kRealTile[F.mat - rConcrete], U0 = std::floor(dot(mid, c.U) / tile) * tile,
+    const double tile = w.tile[F.mat - rConcrete], U0 = std::floor(dot(mid, c.U) / tile) * tile,
                  W0 = std::floor(dot(mid, c.W) / tile) * tile;
     auto put = [&](V3 p) {
       RealVtx x{};
@@ -123,6 +122,51 @@ double softNoise(double x, double y, uint32_t s) {
   auto h = [&](int a, int b) { return hash01(uint32_t(a), uint32_t(b), s); };
   return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
 }
+static double landHeight(const World& w, double x, double y, double s, double rim) {
+  auto hill = [&](double f, uint32_t k) { return softNoise(x * f + 71, y * f + 37, k); };
+  auto ease = [](double a, double b, double v) { return v = clampv((v - a) / (b - a), 0., 1.), v * v * (3 - 2 * v); };
+  double ridge = 0, k = .55, f = .0034;
+  for (int i = 0; i < 4; i++, k *= .5, f *= 2.1) ridge += k * (1 - std::fabs(2 * hill(f, 90 + i) - 1));
+  const double P = w.theme.peaks, near_ = ease(0, .12, s);
+  return rim * (1 - ease(.0, .35, s)) + near_ * (10 + 26 * std::min(1., P + .3)) * (hill(.011, 95) * .7 + hill(.027, 96) * .3 - .22) +
+         P * (ease(.18, .75, s) * 70 * hill(.0055, 97) + ease(.38, .95, s) * 330 * ridge * ridge);
+}
+V3 landAt(const World& w, double a, double s) {
+  const double t = a * 2 * kPi, c = std::cos(t), q = std::sin(t), h = w.terrain.half * .992, r0 = h / std::max(std::fabs(c), std::fabs(q)),
+               r = r0 + (1040 - r0) * (s * .35 + s * s * .65);
+  return {r * c, r * q, landHeight(w, r * c, r * q, s, w.ground(r0 * c, r0 * q) - .12)};
+}
+std::vector<LandVtx> landMesh(const World& w, int detail) {
+  const int N = detail ? 88 : 200, R = detail ? 13 : 26;
+  std::vector<LandVtx> g(size_t(N) * (R + 1));
+  auto P = [&](int i, int r) { return landAt(w, double((i + N) % N) / N, double(r) / R); };
+  auto ease = [](double a, double b, double v) { return v = clampv((v - a) / (b - a), 0., 1.), v * v * (3 - 2 * v); };
+  for (int r = 0; r <= R; r++)
+    for (int i = 0; i < N; i++) {
+      LandVtx& o = g[size_t(r) * N + i];
+      o.p = P(i, r);
+      V3 n = norm(cross(P(i + 1, r) - P(i - 1, r), P(i, std::min(R, r + 1)) - P(i, std::max(0, r - 1))));
+      o.n = n.z < 0 ? -n : n;
+      const double s = double(r) / R, x = o.p.x, y = o.p.y, q = softNoise(x * .021, y * .021, 98), q2 = softNoise(x * .006, y * .006, 99);
+      const double wood = ease(.03, .16, s) * ease(.36, .52, q * .6 + q2 * .5), rock = ease(105, 190, o.p.z + 60 * q) * ease(.99, .90, o.n.z),
+                   snow = ease(210, 265, o.p.z + 50 * (q - .5)) * ease(.45, .70, o.n.z);
+      const double field[3] = {.115 + .05 * q2, .125 + .03 * q, .050}, tree[3] = {.026, .040, .018}, stone[3] = {.17, .16, .145}, white[3] = {.72, .75, .80};
+      for (int k = 0; k < 3; k++) {
+        double c = field[k] + (tree[k] - field[k]) * wood;
+        c += (stone[k] - c) * rock, c += (white[k] - c) * snow;
+        o.c[k] = float(c);
+      }
+      o.wild = float(std::max(ease(.0, .10, s), wood));
+    }
+  std::vector<LandVtx> v;
+  for (int r = 0; r < R; r++)
+    for (int i = 0; i < N; i++) {
+      auto at = [&](int a, int b) { return g[size_t(r + b) * N + (i + a) % N]; };
+      const LandVtx q[4] = {at(0, 0), at(0, 1), at(1, 1), at(1, 0)};
+      for (int k : {0, 1, 2, 0, 2, 3}) v.push_back(q[k]);
+    }
+  return v;
+}
 std::vector<uint8_t> groundCover(const World& w, int n) {
   std::vector<uint8_t> o(size_t(n) * n * 4);
   auto box = [](double x, double y, double x0, double x1, double y0, double y1) {  // distance, inside is negative
@@ -133,6 +177,23 @@ std::vector<uint8_t> groundCover(const World& w, int n) {
     x = clampv((x - a) / (b - a), 0., 1.);
     return x * x * (3 - 2 * x);
   };
+  // Dirt tracks, as wide as they are, plus a soft edge.
+  std::vector<float> track(size_t(n) * n, 1e3f);
+  const double px = 2 * w.terrain.half / n;
+  for (auto& P : w.paths)
+    for (size_t k = 0; k + 3 < P.p.size(); k += 2) {
+      const V3 a = (P.p[k] + P.p[k + 1]) * .5, b = (P.p[k + 2] + P.p[k + 3]) * .5;
+      const double r = std::hypot(P.p[k].x - P.p[k + 1].x, P.p[k].y - P.p[k + 1].y) / 2, m = r + 4, ex = b.x - a.x, ey = b.y - a.y,
+                   l2 = std::max(ex * ex + ey * ey, 1e-9);
+      auto I = [&](double v) { return clampv(int((v + w.terrain.half) / px), 0, n - 1); };
+      for (int j = I(std::min(a.y, b.y) - m); j <= I(std::max(a.y, b.y) + m); j++)
+        for (int i = I(std::min(a.x, b.x) - m); i <= I(std::max(a.x, b.x) + m); i++) {
+          const double x = (i + .5) * px - w.terrain.half, y = (j + .5) * px - w.terrain.half,
+                       t = clampv(((x - a.x) * ex + (y - a.y) * ey) / l2, 0., 1.);
+          float& o = track[size_t(j) * n + i];
+          o = std::min(o, float(std::hypot(x - a.x - ex * t, y - a.y - ey * t) - r));
+        }
+    }
   for (int j = 0; j < n; j++)
     for (int i = 0; i < n; i++) {
       const double x = ((i + .5) / n * 2 - 1) * w.terrain.half, y = ((j + .5) / n * 2 - 1) * w.terrain.half;
@@ -141,8 +202,10 @@ std::vector<uint8_t> groundCover(const World& w, int n) {
       double yard = 1e3, house = 1e3;
       for (auto& r : w.paved) yard = std::min(yard, box(x, y, r.x0, r.x1, r.y0, r.y1));
       for (auto& r : w.built) house = std::min(house, box(x, y, r.x0, r.x1, r.y0, r.y1));
-      const double asphalt = step(.9, -.9, yard + (q - .5) * 4.2 + (r > .62 ? (r - .62) * 14 : 0)),
-                   gravel = std::max(step(5, .2, house + (q - .5) * 7), .75 * step(.60, .78, r + (q - .5) * .35)),
+      const double asphalt = std::max(step(.9, -.9, yard + (q - .5) * 4.2 + (r > .62 ? (r - .62) * 14 : 0)),
+                                      step(1.1, -.6, track[size_t(j) * n + i] + (q - .5) * 2.4)),
+                   bare = w.soil > 0 ? step(5, -5, std::max(std::fabs(x), std::fabs(y)) - w.soil + (r - .5) * 16 + (q - .5) * 12) * step(.80, .66, q * .45 + r * .55) : 0,
+                   gravel = w.built.empty() ? bare : std::max(step(5, .2, house + (q - .5) * 7), .75 * step(.60, .78, r + (q - .5) * .35)),
                    puddle = step(.66, .74, softNoise(x * .16 + 7, y * .16, 4) * .75 + q * .25) * step(3, -1, yard);
       uint8_t* p = &o[(size_t(j) * n + i) * 4];
       const double g = gravel * (1 - asphalt);

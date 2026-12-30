@@ -181,6 +181,38 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
         look(P.ground, P.groundWay, (x / kGroundLight * .5 + .5) * P.ground.w, (y / kGroundLight * .5 + .5) * P.ground.h);
     plant(p, kindOf(p, s, c[2] < 90), .7 + .6 * hash01(s, 8, 71), s, l);
   }
+  // Trees: the same place and height as in the map, seen from the side by a photograph.
+  auto tree = [&](V3 foot, double H, char kind, uint32_t s, const Light& l, int n) {
+    const double r = hash01(s, 21, 71);
+    const int c = kind == 'p' ? (r < .55 ? 8 : 9) : kind == 'b' ? 11 : kind == 'u' ? 12 : r < .6 ? 10 : 11;
+    if (c >= (int)cards.size()) return;
+    const Rect& R = cards[size_t(c)];
+    const double W = R.w / R.h * H / 2, a0 = hash01(s, 1, 71) * kPi;
+    for (int i = 0; i < n; i++) {
+      const double a = a0 + kPi * i / n;
+      const V3 u{std::cos(a) * W, std::sin(a) * W, 0}, h{0, 0, H};
+      const bool mirror = hash01(s, uint32_t(i) + 4, 71) < .5;
+      const float x0 = mirror ? R.u1 : R.u0, x1 = mirror ? R.u0 : R.u1;
+      const V3 q[4] = {foot - u, foot + u, foot + u + h, foot - u + h}, N = norm(V3{0, 0, 1} + w.theme.sun * .5);
+      for (int k : {0, 1, 2, 0, 2, 3}) put(q[k], N, k == 0 || k == 3 ? x0 : x1, k < 2 ? R.v1 : R.v0, l, k < 2 ? .35 : .75);
+    }
+  };
+  auto under = [&](V3 p) {
+    Light l = look(P.ground, P.groundWay, (p.x / kGroundLight * .5 + .5) * P.ground.w, (p.y / kGroundLight * .5 + .5) * P.ground.h);
+    l.sun = .55;  // leaves shade each other; the light picture shows the shadow of the tree itself
+    return l;
+  };
+  if (w.photoTrees) {
+    for (auto& t : w.plants)
+      if (t.kind != 'g') tree(t.pos - V3{0, 0, .15}, (t.hi.z - t.pos.z) * (t.kind == 'u' ? 1.2 : 1.12), t.kind, t.seed, under(t.pos), detail || t.kind == 'u' ? 2 : 3);
+    const int many = detail ? 260 : 900;  // the edge of the woods on the hills around
+    for (int i = 0, got = 0; i < many * 6 && got < many; i++) {
+      const uint32_t s = 700000u + uint32_t(i);
+      const V3 p = landAt(w, hash01(s, 1, 72), .012 + .27 * hash01(s, 2, 72));
+      if (softNoise(p.x * .021, p.y * .021, 98) * .6 + softNoise(p.x * .006, p.y * .006, 99) * .5 < .40 + .12 * hash01(s, 3, 72)) continue;
+      tree(p - V3{0, 0, .8}, 9 + 9 * hash01(s, 4, 72), hash01(s, 5, 72) < .72 ? 'p' : 'o', s, under({90, 90, 0}), 2), got++;
+    }
+  }
   uint32_t s = 900000;
   for (auto& g : w.weeds)
     for (int i = 0; i < (detail ? g.n / 2 : g.n); i++) {

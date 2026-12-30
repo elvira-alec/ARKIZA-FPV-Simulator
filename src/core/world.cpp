@@ -1,4 +1,5 @@
 #include "world.h"
+#include "photograph.h"
 #include <atomic>
 #include <fstream>
 #include <stdexcept>
@@ -303,11 +304,16 @@ static void buildTerrain(World& w, const json& j, const std::vector<Line>& lines
     for (int a = 0; a < t.n; a++) {
       double x = a * t.cell - t.half, y = b * t.cell - t.half, h = base + amp * fbm(x / scale, y / scale, seed);
       for (auto& f : feats) {
-        double r = f["r"], d = std::hypot(x - f["x"].get<double>(), (y - f["y"].get<double>()) * f.value("stretch", 1.0));
+        double r = f.value("r", 0.0), d = std::hypot(x - f.value("x", 0.0), (y - f.value("y", 0.0)) * f.value("stretch", 1.0));
         std::string ty = f["type"];
         if (ty == "hill" && d < r) {
           double k = 1 - d * d / (r * r);
           h += f["h"].get<double>() * k * k;
+        } else if (ty == "pit") {  // rectangle with sloping sides
+          const double a = std::max(std::max(f["x0"].get<double>() - x, x - f["x1"].get<double>()), 0.0),
+                       c = std::max(std::max(f["y0"].get<double>() - y, y - f["y1"].get<double>()), 0.0);
+          const double k = clampv(1 - std::hypot(a, c) / f["blend"].get<double>(), 0.0, 1.0);
+          h += (f["z"].get<double>() - h) * k;
         } else if (ty == "flat")
           h += (f["z"].get<double>() - h) * (1 - smooth((d - r) / f.value("blend", 15.0)));
         else if (ty == "mesa")
@@ -378,6 +384,9 @@ World World::load(const std::string& path) {
     w.waterZ = j.value("water_z", -1e9);
     if (j.contains("photographs"))
       w.light = path.substr(0, path.find_last_of("/\\") + 1) + "../" + j["photographs"].get<std::string>();
+    w.wear = j.value("wear", 1.0), w.soil = j.value("soil_m", 0.0), w.photoTrees = j.value("woods", false), w.dado = j.value("dado", true), w.earth = j.value("earth", false);
+    if (j.contains("tile_m"))
+      for (int i = 0; i < 13; i++) w.tile[i] = j["tile_m"][i];
     if (j.contains("theme")) {
       auto& t = j["theme"];
       auto c = [&](const char* k, Color3& o) {
@@ -567,6 +576,18 @@ World World::load(const std::string& path) {
         if (!small) keep.push_back({x, y, gap * 0.5});
         done++;
       }
+    }
+    if (j.contains("skins")) {
+      static const char* const names[] = {"concrete", "floor", "plaster", "office", "brick", "rust", "sheet", "wood", "tiles", "roof", "rubble"};
+      const json& q = j["skins"];
+      Skins k;
+      auto pick = [&](const char* n, Real& o) {
+        for (int i = 0; i < rEnd - rConcrete; i++)
+          if (q.value(n, "") == names[i]) o = Real(rConcrete + i);
+      };
+      pick("masonry", k.masonry), pick("tiles", k.tiles), pick("path", k.path);
+      k.corrugated = q.value("corrugated", true), k.colour = q.value("colour", k.colour), k.bright = q.value("bright", k.bright);
+      photograph(w, k);
     }
   } catch (json::exception& e) { throw std::runtime_error(path + ": " + e.what()); }
   w.buildGrid();

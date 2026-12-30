@@ -109,6 +109,12 @@ struct World {
   std::vector<Decal> decals;
   std::vector<Weeds> weeds;  // besides those that grow on the ground by themselves
   std::string light;  // folder with the pictures of a photographic map, empty on all others
+  double wear = 1;    // of a photographic map: 1 = left to rot for decades, 0 = new
+  bool earth = false; // bare soil instead of asphalt gives the ground its grain on weak computers
+  double soil = 0;          // bare earth this far around the middle
+  bool photoTrees = false;  // its trees are photographs too, and woods stand around it
+  bool dado = true;   // its office walls are painted green up to the elbow
+  float tile[13] = {3, 3, 3, 3, 2, 1.5f, 2, 1.5f, 1.6f, 3, 1.5f, 4, 2.6f};  // metres per repeat of each of its pictures
   uint32_t uid = 0;  // changes with every load, so renderers know when to rebuild
   Terrain terrain;
   std::vector<V3> verts;

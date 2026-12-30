@@ -1857,7 +1857,7 @@ struct App {
       auto& e = db.escs.at(c.esc);
       about = TextFormat("%.0f A per motor, %dS to %dS, %.1f g.", e.ampPerMotor, e.cellsMin, e.cellsMax, e.mass * 1000);
     }
-    footer(about.empty() ? "Changing a stock quad makes a copy of your own." : about + " Only parts that fit are offered.");
+    footer(about.empty() ? "Changing a stock quad makes a copy of your own." : about);
   }
   static std::string ratesDir() { return (fs::path(configPath()).parent_path() / "rates").string(); }
   void importRates(const std::string& text, const std::string& from) {

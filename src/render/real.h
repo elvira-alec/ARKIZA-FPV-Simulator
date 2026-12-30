@@ -42,8 +42,16 @@ struct Picture {
   explicit operator bool() const { return w > 0; }
 };
 Picture loadPicture(const std::string& path, int shrink = 1);  // JPEG; empty when it is not there
+// The land around a photographic map: fields, woods, and mountains where the theme wants them. a goes round once from 0 to 1, s runs
+// from the rim of the terrain (0) to the farthest peaks (1).
+V3 landAt(const World&, double a, double s);
+struct LandVtx {
+  V3 p, n;
+  float c[3];  // linear; {1, 1, 1} is the grass of the map itself
+  float wild;  // 0: the grass of the map, 1: only the colour counts
+};
+std::vector<LandVtx> landMesh(const World&, int detail);  // triangles
 std::vector<uint8_t> groundCover(const World&, int n);         // RGBA: asphalt, gravel, grass, puddles; n by n, whole terrain
 double softNoise(double x, double y, uint32_t seed);  // 0 to 1, smooth
 extern const char* const kRealNames[kReals];
-extern const float kRealTile[kReals];  // metres per repeat of the picture
 }  // namespace fpv

@@ -18,7 +18,7 @@ static struct {
     unsigned vao = 0, vbo = 0;
     int n = 0;
   } walls, floor, dome, things;
-  int first[kReals + 1] = {};
+  int first[kReals + 1] = {}, near_ = 0;  // corners of the map itself, the land around follows
   float haze[3] = {};
   double open = 1, want = 1, look = 0, last = 0;
 } gR;
@@ -145,14 +145,14 @@ void lowBuild(const World& w) {
           const V3 p = c.at(w, c.x + x, c.y + y);
           if (wall) {
             const double u = p.x + p.y, n = softNoise(u * 2.1, p.z * .11, 61) * .65 + softNoise(u * 5.5, p.z * .25, 62) * .35;
-            k = .55 + .5 * clampv((n - .25) / .4, 0., 1.);
+            k = 1 - w.wear * (.45 - .5 * clampv((n - .25) / .4, 0., 1.));
           } else
-            k = .68 +
-                .42 * clampv((softNoise(p.x * .6, p.y * .6, 63) * .6 + softNoise(p.x * 1.9, p.y * 1.9, 64) * .4 - .25) / .45, 0.,
+            k = 1 - .32 * w.wear +
+                .42 * w.wear * clampv((softNoise(p.x * .6, p.y * .6, 63) * .6 + softNoise(p.x * 1.9, p.y * 1.9, 64) * .4 - .25) / .45, 0.,
                              1.);
         }
         const double st = std::fmod(c.at(w, c.x + x, c.y + y).z - .15, 3.3);
-        const bool dado = m == rOffice && wall && st < 1.34;  // the painted lower half of office walls
+        const bool dado = w.dado && m == rOffice && wall && st < 1.34;  // the painted lower half of office walls
         const double tint[3] = {.45, .62, .56};
         for (int q = 0; q < 3; q++) o[q] = pack((e[q] + sunK[q] * s) * k * (dado ? tint[q] : 1));
       }
@@ -176,7 +176,7 @@ void lowBuild(const World& w) {
     if (!p) return;
     gR.tex[i] = lowTexture(p, true, true);
   }
-  const Picture as = load("asphalt", 11, 512), gr = load("grass", 12, 256);
+  const Picture soil = w.earth ? load("rubble", 10, 512) : Picture{}, as = load("asphalt", 11, 512), gr = load("grass", 12, 256);
   if (!as || !gr) return;
   gR.light = lowTexture(lp, false, false);
   const RealMesh m = realMesh(w, L);
@@ -192,7 +192,7 @@ void lowBuild(const World& w) {
     const RealVtx& a = m.v[i];
     const int k = a.m[0];
     auto c = [&](int q) { return toLight(a.c[q]) / mean[k][q] / 4 * 255; };  // the shader multiplies by four again
-    put(v[i], {a.p[0], a.p[1], a.p[2]}, a.uv[0] / kRealTile[k], a.uv[1] / kRealTile[k], a.lm[0], a.lm[1], c(0), c(1), c(2));
+    put(v[i], {a.p[0], a.p[1], a.p[2]}, a.uv[0] / w.tile[k], a.uv[1] / w.tile[k], a.lm[0], a.lm[1], c(0), c(1), c(2));
   }
   lowUpload(gR.walls, v);
   // The ground: colour of what covers it and its light in one picture, the grain of asphalt over it.
@@ -201,6 +201,9 @@ void lowBuild(const World& w) {
   Picture base;
   base.w = base.h = G, base.px.resize(size_t(G) * G * 3);
   const Picture gv = load("rubble", 10, 256);
+  double open[3] = {};
+  for (int x = 0; x < gl.w; x++)
+    for (int q = 0; q < 3; q++) open[q] += cube[gl.px[(size_t(gl.h / 25) * gl.w + x) * 3 + q]] / gl.w;
   const double half = w.terrain.half;
   for (int y = 0; y < G; y++)
     for (int x = 0; x < G; x++) {
@@ -211,17 +214,38 @@ void lowBuild(const World& w) {
       const size_t g = (size_t(ly) * gl.w + lx) * 3;
       V3 n;
       w.terrain.height(X, Y, &n);
-      const double s = sunShare(gw.px[g + 2]) * std::max(0., dot(n, w.theme.sun)), damp = 1 - .4 * k[3] / 255.;
+      const double out = clampv((std::max(std::fabs(X), std::fabs(Y)) - 88) / 10, 0., 1.);  // beyond the light picture: open land
+      const double s = (sunShare(gw.px[g + 2]) * (1 - out) + out) * std::max(0., dot(n, w.theme.sun)), damp = 1 - .4 * k[3] / 255.;
       auto at = [&](const Picture& p, int q) { return toLight(p.px[(size_t(y * 3 % p.h) * p.w + x * 3 % p.w) * 3 + q]); };
       const double big = softNoise(X * .07, Y * .07, 65), fine = softNoise(X * .8, Y * .8, 66), a[3] = {.70, .68, .56};
       for (int q = 0; q < 3; q++) {
         const double c = k[0] / 255. * mean[11][q] * (.8 + .35 * big) + k[1] / 255. * at(gv, q) +
                          k[2] / 255. * at(gr, q) * a[q] * (.6 + .7 * big) * (.75 + .5 * fine);
-        base.px[(size_t(y) * G + x) * 3 + q] = pack((cube[gl.px[g + q]] + sunK[q] * s) * c * damp * 4);
+        base.px[(size_t(y) * G + x) * 3 + q] = pack((cube[gl.px[g + q]] * (1 - out) + open[q] * out + sunK[q] * s) * c * damp * 4);
       }
     }
+  // Far away the last row is drawn out to the horizon, so it must have one colour.
+  {
+    double sum[3] = {};
+    for (int i = 0; i < G; i++)
+      for (int q = 0; q < 3; q++)
+        sum[q] += (base.px[size_t(i) * 3 + q] + base.px[(size_t(G - 1) * G + i) * 3 + q] + base.px[size_t(i) * G * 3 + q] +
+                   base.px[(size_t(i) * G + G - 1) * 3 + q]) / (4. * G);
+    const int rim = G / 12;
+    for (int y = 0; y < G; y++)
+      for (int x = 0; x < G; x++) {
+        const int d = std::min(std::min(x, y), std::min(G - 1 - x, G - 1 - y));
+        if (d >= rim) continue;
+        const double k = d < 3 ? 0 : double(d) / rim;
+        for (int q = 0; q < 3; q++) {
+          uint8_t& o = base.px[(size_t(y) * G + x) * 3 + q];
+          o = uint8_t(sum[q] + (o - sum[q]) * k + .5);
+        }
+      }
+  }
   gR.ground = lowTexture(base, false, true);
-  gR.detail = lowTexture(as, true, true);
+  const int grain = w.earth ? 10 : 11;
+  gR.detail = lowTexture(w.earth ? soil : as, true, true);
   const double haze[3] = {.62, .70, .76};
   double hz[3] = {}, cnt = 0;
   for (int y = int(sky.h * .84); y < int(sky.h * .88); y++)
@@ -236,8 +260,8 @@ void lowBuild(const World& w) {
   auto G4 = [&](V3 a, V3 b, V3 c, V3 d) {
     for (V3 p : {a, b, c, a, c, d}) {
       LowVtx o;
-      put(o, p, p.x / 4, p.y / 4, p.x / half * .5 + .5, p.y / half * .5 + .5, 63.75 / 4 / mean[11][0], 63.75 / 4 / mean[11][1],
-          63.75 / 4 / mean[11][2]);
+      put(o, p, p.x / w.tile[grain], p.y / w.tile[grain], p.x / half * .5 + .5, p.y / half * .5 + .5, 63.75 / 4 / mean[grain][0], 63.75 / 4 / mean[grain][1],
+          63.75 / 4 / mean[grain][2]);
       fl.push_back(o);
     }
   };
@@ -246,18 +270,23 @@ void lowBuild(const World& w) {
       auto P = [&](int a, int b) { return V3{(i + a) * t.cell - t.half, (j + b) * t.cell - t.half, t.at(i + a, j + b)}; };
       G4(P(0, 0), P(1, 0), P(1, 1), P(0, 1));
     }
-  const double F = 1500, zf = t.at(0, 0) - .05;
-  auto Z = [&](double x, double y) {
-    return V3{x, y, std::max(std::fabs(x), std::fabs(y)) > half + 1 ? zf : w.ground(x, y) - .02};
-  };
-  for (int i = 0; i < 20; i++) {
-    const double a = -half + 2 * half * i / 20, b = -half + 2 * half * (i + 1) / 20;
-    G4(Z(a, half), Z(b, half), Z(b, F), Z(a, F)), G4(Z(a, -F), Z(b, -F), Z(b, -half), Z(a, -half));
-    G4(Z(half, a), Z(F, a), Z(F, b), Z(half, b)), G4(Z(-F, a), Z(-half, a), Z(-half, b), Z(-F, b));
+  {  // the land around, with its light in its colours; its light picture is one point of the rim
+    V3 rim;  // light of the ground picture there
+    const uint8_t* o = &base.px[0];
+    for (int q = 0; q < 3; q++) rim[q] = std::max(std::pow(o[q] / 255., 3) * kLowLight, 1e-3);
+    gR.near_ = (int)fl.size();
+    for (auto& a : landMesh(w, 1)) {
+      LowVtx v2;
+      double c[3];
+      const double nl = std::max(0., dot(a.n, w.theme.sun)), flat = std::max(.1, w.theme.sun.z);
+      for (int q = 0; q < 3; q++) {
+        const double own = rim[q] * (.45 + .55 * nl / flat), wild = a.c[q] * (open[q] + sunK[q] * nl) * 4;
+        c[q] = (own + (wild - own) * a.wild) / rim[q] * 63.75 / 4 / mean[grain][q];
+      }
+      put(v2, a.p, a.p.x / w.tile[grain], a.p.y / w.tile[grain], .0005, .0005, c[0], c[1], c[2]);
+      fl.push_back(v2);
+    }
   }
-  for (double x : {-F, half})
-    for (double y : {-F, half})
-      G4(Z(x, y), Z(x < 0 ? -half : F, y), Z(x < 0 ? -half : F, y < 0 ? -half : F), Z(x, y < 0 ? -half : F));
   lowUpload(gR.floor, fl);
   std::vector<LowVtx> d;
   const double turn = w.theme.skySun / 360 + std::atan2(w.theme.sun.y, w.theme.sun.x) / (2 * kPi);
@@ -325,7 +354,9 @@ void lowDraw(const World& w) {
   set(gEye, w.theme.fogDist, 4 * kLowLight, .92);
   rlEnableBackfaceCulling();
   for (int i = 0; i < kReals; i++) draw(gR.walls, gR.first[i], gR.first[i + 1] - gR.first[i], gR.tex[i], gR.light);
-  draw(gR.floor, 0, gR.floor.n, gR.detail, gR.ground);
+  draw(gR.floor, 0, gR.near_, gR.detail, gR.ground);
+  set(gEye, w.theme.fogDist * 1.7, 4 * kLowLight, .85);  // mountains stay in sight through the haze
+  draw(gR.floor, gR.near_, gR.floor.n - gR.near_, gR.detail, gR.ground);
   rlDisableBackfaceCulling();
   if (gR.thingTex && gR.things.n) {
     rlEnableShader(gR.thing);
