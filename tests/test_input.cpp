@@ -49,7 +49,7 @@ int main() {
       std::vector<double> x, y;
       a.each("", [&](const char*, auto& v) { x.push_back(v); });
       b.each("", [&](const char*, auto& v) { y.push_back(v); });
-      return x == y && x.size() == 38;
+      return x == y && x.size() == 39;
     };
     Look l;
     for (int k : {kLow, kUltra, kExtreme, kExtremePlus, kMedium, kHigh}) {

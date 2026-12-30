@@ -2679,7 +2679,7 @@ struct App {
          level("Ambient occlusion", h.ao, {"off", "low", "medium", "high", "full size"}, "Darker corners and contact shadows."),
          level("Volumetric light", h.rays, {"off", "low", "medium", "high", "extreme"},
                "Shafts of sunlight in the air. Needs shadows."),
-         num("Ground mist and dust", h.mist, {0, 20, 40, 60, 80, 100}, "%", "Thin haze near the ground and in halls. Needs volumetric light."),
+         num("Ground mist and dust", h.mist, {0, 25, 50, 75, 100}, "%", "Thin haze near the ground and in halls. Needs volumetric light."),
          sw("Cloud shadows", h.cloudShadows, "Drift over the land. Only with ray tracing."),
          sw("Subsurface scattering", h.sss, "Leaves and grass glow when the sun is behind them.")},
         &App::applyVideo);
@@ -2691,6 +2691,7 @@ struct App {
         {sw("Procedural textures", h.textures, ""),
          num("Texture detail", h.texSize, {256, 512, 1024, 2048}, " px", "2048 needs about 1 GB of video memory."),
          level("Displacement", h.displacement, {"off", "normal", "fine", "finest", "finest, own shadows"}, "Stones and joints with real depth."),
+         num("Wet ground", h.rain, {0, 25, 50, 75, 100}, "%", "Puddles and damp stone after the rain. Only on photographic maps with ray traced mirrors."),
          level("Fine detail", h.fine, {"off", "grass", "crisp", "finest"},
                "Thin grass blades and rock far away, then sharp sun shadows and steady edges, then grain close up."),
          sw("Texture splatting", h.splat, "Grass, earth, rock and paths blend into each other."),

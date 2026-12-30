@@ -25,7 +25,7 @@ float ground(vec2 p){ // the same two triangles per cell as the collision
 float cloudCover(vec2 p){vec2 w=eye.w*vec2(.0011,.0006);
  float n=texture(uNoise,p*.00042+w).r*.62+texture(uNoise,p*.0013+w*1.7).g*.27+texture(uNoise,p*.0047-w).b*.11;return smoothstep(.57+.085*o4.x,.92,n);}
 float cloudShade(vec3 wp){if(o3.w<.5)return 1.;vec2 p=wp.xy+sun.xy/max(sun.z,.2)*(420.-wp.z);return 1.-.62*cloudCover(p);}
-#ifdef TRACED // which pass finishes the light: o5 = shadows of plants and ground alone, mist, nearby light, mirrors
+#ifdef TRACED // which pass finishes the light: o5 = shadows of plants and ground alone, mist, rain, mirrors
 vec2 oct(vec3 n){n/=abs(n.x)+abs(n.y)+abs(n.z);return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);}
 void tell(vec3 n,vec3 g,vec3 lit,float rough,float share,float E){oN=vec4(oct(n),oct(g));oS=lit;oM=vec4(rough,sqrt(sat(share)),pow(sat(E*.25),1./3.),0.);}
 #endif
@@ -399,7 +399,13 @@ vec3 grade(vec3 x){ // richer than life, like good drone footage: depth, warm su
  float top=max(x.r,max(x.g,x.b));if(top>.86)x*=(.86+.14*(1.-exp(-(top-.86)/.14)))/top;return clamp(x,0.,1.);}
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){vec4 c=texture(uCol,t);float z=texture(uDep,t).r;vec4 q=ivp*vec4(vec3(t,z)*2.-1.,1.);vec3 p=q.xyz/q.w;float d=length(p);
- float ao=mix(1.,texture(uAo,t).r,k.x);c.rgb*=mix(1.,ao,mix(.25,1.,c.a));
+
+#ifdef TRACED
+ float ao=mix(1.,texture(uAo,t).r,k.x*(texture(gM,t).z>0.?1.:1.7)); // no rays between the blades of grass
+#else
+ float ao=mix(1.,texture(uAo,t).r,k.x);
+#endif
+c.rgb*=mix(1.,ao,mix(.25,1.,c.a));
  if(contact>.5&&z<.99999&&d<70.&&c.a<.85)c.rgb*=mix(1.,mix(touch(p,d),1.,smoothstep(45.,70.,d)),1.-c.a);
  if(z<.99999){vec3 v=p/d;float l=d/clip.y;float f=(1.-exp(-l*l))*mix(.90,.74,o4.z*step(.5,o4.w));vec3 h=normalize(vec3(v.xy,max(v.z,.04)));c.rgb=mix(c.rgb,skyBase(h),f);}
  

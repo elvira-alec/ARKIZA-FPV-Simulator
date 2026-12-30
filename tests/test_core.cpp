@@ -6,6 +6,7 @@
 #include <fstream>
 #include "photograph.h"
 #include "../src/client/trial.h"
+#include "../src/render/bvh.h"
 #include "../src/render/real.h"
 #include "physics.h"
 using namespace fpv;
@@ -826,6 +827,44 @@ int main(int argc, char** argv) {
         printf("%s %.1f: Betaflight %.0f, formula %.0f deg/s\n", kRatesTypeName[t], stick, sum, want);
       }
     }
+  }
+  {  // rays: the tree of boxes finds exactly what trying every triangle finds, with a fraction of the work
+    std::vector<bvh::Tri> v;
+    std::vector<uint32_t> near_, rest;
+    uint32_t n = 0;
+    auto r = [&] { return (float)hash01(++n, 1, 77); };
+    for (int i = 0; i < 6000; i++) {
+      bvh::Tri t{};
+      const float c[3] = {r() * 200 - 100, r() * 200 - 100, r() * 30}, big = i % 50 ? 2 : 60;
+      for (auto& p : t.p)
+        for (int k = 0; k < 3; k++) p[k] = c[k] + (r() - .5f) * big;
+      (i % 3 ? near_ : rest).push_back((uint32_t)v.size()), v.push_back(t);
+    }
+    for (int i = 0; i < 300; i++) near_.push_back((uint32_t)v.size()), v.push_back(v[0]);  // many in the same place
+    std::atomic<bool> stop{false};
+    const bvh::Tree t = bvh::build(v, near_, rest, stop);
+    int visits = 0, wrong = 0, hits = 0;
+    const int rays = 2000;
+    for (int i = 0; i < rays; i++) {
+      const float o[3] = {r() * 220 - 110, r() * 220 - 110, r() * 40 - 5}, d[3] = {i % 40 ? r() - .5f : 0, r() - .5f, i % 60 ? r() - .5f : 0};
+      for (int k = 0; k < 2; k++) {
+        float want = 1e9f;  // one triangle after the other
+        for (uint32_t q : k ? rest : near_) {
+          bvh::Tree one;
+          one.tri = {v[q].p[0][0], v[q].p[0][1], v[q].p[0][2], 0};
+          for (int e = 1; e < 3; e++)
+            for (int a = 0; a < 4; a++) one.tri.push_back(a < 3 ? v[q].p[e][a] - v[q].p[0][a] : 0);
+          for (int a = 0; a < 3; a++) one.lo[a] = 0, one.step[a] = 1;
+          want = std::min(want, bvh::cast(one, int(0x80000000u), o, d, want));
+        }
+        const float got = bvh::cast(t, t.root[k], o, d, 1e9f, k ? nullptr : &visits);
+        wrong += std::fabs(got - want) > 1e-4f * want, hits += want < 1e9f;
+      }
+    }
+    CHECK(!wrong && hits > rays / 4 && visits < rays * 200 && t.depth <= bvh::kDeep, "%d wrong, %d hits, %d nodes, depth %d", wrong, hits, visits, t.depth);
+    CHECK(t.tri.size() / 12 == v.size() && t.attr.size() / 8 == v.size(), "triangles");
+    const bvh::Tree none = bvh::build({}, {}, {}, stop);
+    CHECK(none.root[0] < 0 && none.root[1] < 0, "empty");
   }
   printf("%d checks, %d failures\n", checks, fails);
   return fails ? 1 : 0;

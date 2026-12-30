@@ -1104,7 +1104,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   if (realMap(world)) fr.o4[0] = 1, fr.o4[1] = S.o.fine ? 1.95f : 1.75f, fr.o4[2] = 1, fr.o3[3] = 0;
   S.dt = dt;
   S.traced = traceBegin(world, w, h);
-  if (S.traced) set(fr.o5, S.o.rayShadows ? 2 : 0, S.o.mist * .01, S.o.rayLight, S.o.rayMirrors), fr.o3[3] = S.o.cloudShadows;
+  if (S.traced) set(fr.o5, S.o.rayShadows ? 2 : 0, S.o.mist * .01, S.o.rayMirrors ? S.o.rain * .01 : 0, S.o.rayMirrors), fr.o3[3] = S.o.cloudShadows;
   else set(fr.o5, 0, 0, 0, 0);
   S.active = true;
   return true;

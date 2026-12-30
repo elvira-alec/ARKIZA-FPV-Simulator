@@ -159,7 +159,7 @@ inline Tree build(const std::vector<Tri>& v, const std::vector<uint32_t>& first,
 }
 // The same walk as in the shader, for the test. Returns the distance, or most. visits counts the nodes.
 inline float cast(const Tree& t, int root, const float* o, const float* d, float most, int* visits = nullptr) {
-  if (root < 0) return most;
+  if (root == -1) return most;
   float qo[3], id[3];
   for (int k = 0; k < 3; k++) {
     const float e = std::fabs(d[k]) < 1e-6f ? 1e-6f : d[k];

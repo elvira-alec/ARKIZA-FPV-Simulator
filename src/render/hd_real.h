@@ -42,6 +42,7 @@ vec2 dig(vec2 u,float L,vec3 v,float dep,float d,vec2 dx,vec2 dy){ // relief: ma
  for(float i=0.;i<n;i++){k=textureGrad(rN,vec3(q,L),dx,dy).b;if(k>=h)break;ph=h;pk=k;q+=st;h-=dh;}
  float a=k-h,b=ph-pk;return a<0.?q:q-st*clamp(a/max(a+b,1e-3),0.,1.);}
 #ifdef TRACED
+float pools(vec2 p,float ht){return texture(uNoise,p*.045+.6).g*.62+texture(uNoise,p*.17+.1).r*.26-ht*.20;} // water after the rain fills the joints first
 float own(vec2 u,float L,vec3 l,float dep,float h,float d,vec2 dx,vec2 dy){ // from the bottom of a joint towards the sun: does the next stone hide it
  float f=sat((20.-d)/8.)*step(57.,o1.y);if(f<=0.||l.z<.04)return 1.;vec2 st=l.xy/l.z*dep*(1.-h);st*=min(1.,.09/max(length(st),1e-5));float s=0.,j=igt(gl_FragCoord.xy);
  for(int i=0;i<10;i++){float k=(float(i)+j+.3)/10.;s=max(s,(textureGrad(rN,vec3(u+st*k,L),dx,dy).b-h-(1.-h)*k-.03)*(1.-k*.6));}return 1.-f*sat(s*7.);}
@@ -90,6 +91,10 @@ void main(){
   float r=smoothstep(.03,0.,e)*sat(1.3-d*.06);vec3 out_=normalize(V-N*dot(V,N)+1e-4);g+=vec2(dot(out_,T),dot(out_,B))*r*.5;}
  if(o4.x>.5&&li==1&&!wall&&N.z>0.){ // puddles, where the roof lets the rain in
   float p=texture(uNoise,wp.xy*.052+.21).r*.7+mid.r*.25-ht*.10;wet=smoothstep(.505,.55,p);}
+#ifdef TRACED
+ if(o5.z>0.&&N.z>.2&&li!=5&&li!=6&&li!=7){float sky=sat(lum(lit3(texture(rL,lm).rgb))*2.-.5)*o5.z,po=N.z>.98?smoothstep(.50-.22*o5.z,.56-.22*o5.z,pools(wp.xy,ht))*step(.01,sky):0.;
+  alb*=mix(1.,.72,sky);rough=mix(rough,min(rough,.50),sky);wet=max(wet,po);}
+#endif
  if((li==9||li==0)&&N.z>.6){float mo=smoothstep(.62,.95,N.z)*smoothstep(.56,.76,big.b*.6+mid.r*.45)*texture(rW,lm).b*rWear;alb=mix(alb,vec3(.060,.078,.022)*(.6+ht),mo*.7);}
  alb*=mix(1.,.55,wet);rough=mix(rough,.07,smoothstep(.4,1.,wet));g*=1.-smoothstep(.5,1.,wet);f0=mix(f0,.03,wet);
  g=clamp(g,vec2(-.95),vec2(.95));vec3 gn=normalize(vec3(g,1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
@@ -138,6 +143,9 @@ void main(){
  vec3 green=mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid.g);alb*=mix(mix(vec3(.72),vec3(1.10),smoothstep(.3,.7,big.g*.5+mid.b*.5)),green,k.b);
  snow=smoothstep(.3,.7,snow+.35*(mid.g-.5)+.3*(big.b-.5)-ht*.15*(1.-snow));alb=mix(alb,vec3(.70,.74,.80)*mix(.9,1.05,mid.r),snow);g*=1.-.75*snow;rough=mix(rough,.6,snow);
  float wet=smoothstep(.45,.62,k.a+.25*(mid.r-.5)-ht*.12*(1.-k.a))*sat(1.-k.b*2.);float damp=smoothstep(.05,.5,k.a);
+#ifdef TRACED
+ if(o5.z>0.){float hard=sat(1.-k.b*1.6)*(1.-snow)*sat(N.z*20.-18.6);wet=max(wet,hard*mix(.55,1.,k.x)*smoothstep(.50-.22*o5.z,.56-.22*o5.z,pools(p,ht)));damp=max(damp,hard*o5.z);rough=mix(rough,min(rough,.48),hard*o5.z);}
+#endif
  alb*=mix(1.,.55,damp);rough=mix(rough,.05,wet);g*=1.-wet;
  vec3 gn=normalize(vec3(clamp(g,-.9,.9),1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
  vec2 l=p/rGl*.5+.5;float out_=smoothstep(rGl-8.,rGl-1.,max(abs(p.x),abs(p.y)));vec3 E=texture(rL,clamp(l,.004,.996)).rgb;E=lit3(E);vec3 W=texture(rW,clamp(l,.004,.996)).rgb;
@@ -159,6 +167,7 @@ void main(){vec2 o=tile.xy+iP.xy;vec4 s=textureLod(rCover,o/terr.x*.5+.5,0.);flo
  float t=eye.w;vec2 gu,w=vec2(sin(t*1.7+o.x*.35+o.y*.2),cos(t*1.3+o.y*.4))*.5+.35*((gu=textureLod(uNoise,o*.02+t*.04,0.).rg)*2.-1.);
  p.xy+=w*o3.y*.14*aUv.y*aUv.y*(.4+tall);
 #ifdef WASH
+ float cl=textureLod(uNoise,o*.23+.31,0.).b,cs=textureLod(uNoise,o*.71,0.).r;p.z*=mix(.45,1.60,smoothstep(.25,.80,cl*.7+cs*.3)); // tufts and hollows
  vec2 wq=o-wash.xy;float wl=length(wq),wk=wash.w*exp(-wl*wl*.45)*exp(-max(wash.z-z,0.)*.55)*aUv.y;p.xy+=wq/max(wl,.05)*wk*(.20+.05*sin(t*31.+o.x*9.)+.04*sin(t*23.+o.y*7.));p.z*=1.-.55*wk;
 #endif
  wp=vec3(o,z-.02)+p;vn=normalize(vec3(mat2(c,sn,-sn,c)*aN.xy,.9));uv=vec3(aUv.xy,1.);
@@ -178,8 +187,11 @@ void main(){vec4 A=texture(uA,vec3(uv.xy,20.));vec2 fx=fwidth(uv.xy)*float(textu
  vec3 alb=vc*mix(.55,1.9,A.r);alb=mix(alb,vec3(lum(alb))*vec3(1.6,1.32,.80),A.g*mix(.85,.40,abs(rLush)));float deep=mix(mix(.28,1.12,smoothstep(0.,.75,up)),1.,sat(d/60.));
  vec3 n=normalize(vec3(vn.xy*(dot(vn,V)<0.?-.55:.55),1.));float nl=sat(dot(n,sun.xyz)*.8+.12),th=pow(sat(-dot(V,sun.xyz)),3.)*up;
  vec3 amb=ve.rgb*alb*deep,S=sunCol.rgb*b*mix(deep,1.,.3);vec3 c=amb+alb*S*nl+sqrt(alb)*alb*vec3(1.5,1.6,.7)*S*th*1.4;
-#ifdef TRACED
- tell(vec3(0,0,1),vec3(0,0,1),c-amb,1.,0.,0.);c=amb;o=vec4(c,1.);return;
+#ifdef TRACED // deep shade between the blades, light that shines through them and a gleam on their tips
+ deep=mix(mix(.10,1.30,smoothstep(.02,.70,up)),1.,.75*sat(d/70.));S=sunCol.rgb*b*mix(deep,1.,.12);amb=ve.rgb*alb*mix(deep,deep*deep,.35);
+ float gl=pow(sat(dot(normalize(vec3(vn.xy*.35,1.)),normalize(V+sun.xyz))),24.)*up*up*sat(1.4-d/40.);
+ vec3 lit=alb*S*nl+sqrt(alb)*alb*vec3(1.55,1.7,.55)*S*th*2.3+S*gl*.035;
+ tell(vec3(0,0,1),vec3(0,0,1),lit,1.,0.,0.);o=vec4(amb,1.);return;
 #endif
  o=vec4(c,lum(amb)/max(lum(c),1e-4));}
 )";

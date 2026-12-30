@@ -139,7 +139,7 @@ void main(){ivec2 p=min(ivec2(gl_FragCoord.xy)*2+ivec2(int(turn_)&1,(int(turn_)>
 // Mirrors: rough surfaces scatter the ray, water knows its plants from a picture taken from below.
 inline const char* kMirrorF = R"(
 layout(location=0) out vec4 o;uniform sampler2D uRef;uniform float size_;
-void main(){ivec2 p=min(ivec2(gl_FragCoord.xy*size_),ivec2(res.xy)-1);o=vec4(0.);vec4 m=texelFetch(gM,p,0);if(m.y<.05)discard;float z=texelFetch(uDep,p,0).r;if(z>=.99999)discard;
+void main(){ivec2 p=min(ivec2(gl_FragCoord.xy*size_),ivec2(res.xy)-1);o=vec4(0.);vec4 m=texelFetch(gM,p,0);if(m.y<.05)discard;float z=texelFetch(uDep,p,0).r;if(z>=.99999&&m.w<.9)discard;
  vec3 v=place(p,z);vec4 q=texelFetch(gN,p,0);vec3 n=oct3(q.xy),g=oct3(q.zw),V=-normalize(v),h=n;float d=length(v),ro=m.x;
  if(ro>.09){vec2 x=dice(gl_FragCoord.xy,2.);x.y*=.92;float a=ro*ro,c=sqrt((1.-x.y)/(1.+(a*a-1.)*x.y)),s=sqrt(max(1.-c*c,0.)),f=x.x*6.2832;vec3 X=normalize(cross(abs(n.z)<.9?vec3(0,0,1):vec3(1,0,0),n));h=X*cos(f)*s+cross(n,X)*sin(f)*s+n*c;}
  vec3 r=reflect(-V,h);float up=dot(r,g);if(up<.015)r=normalize(r+g*(.03-up));vec3 s=eye.xyz+v+g*(.004+d*d*3e-6);
@@ -157,7 +157,7 @@ void main(){ivec2 p=min(ivec2(gl_FragCoord.xy*size_),ivec2(res.xy)-1);o=vec4(0.)
 // where the thing in it seems to be. What does not fit the surroundings any more is thrown away, so nothing drags behind.
 inline const char* kKeepF = R"(
 in vec2 t;layout(location=0) out vec4 o;uniform sampler2D uDep,gM,uNew,uHist;uniform vec4 k; // full pixels per pixel, share of the new picture, mirrors, history there
-void main(){ivec2 p=ivec2(gl_FragCoord.xy),e=textureSize(uNew,0)-1,f=min(ivec2(gl_FragCoord.xy*k.x),ivec2(res.xy)-1);vec4 c=texelFetch(uNew,p,0);float z=texelFetch(uDep,f,0).r;if(z>=.99999){o=vec4(c.rgb,0.);return;}
+void main(){ivec2 p=ivec2(gl_FragCoord.xy),e=textureSize(uNew,0)-1,f=min(ivec2(gl_FragCoord.xy*k.x),ivec2(res.xy)-1);vec4 c=texelFetch(uNew,p,0);float z=texelFetch(uDep,f,0).r;if(z>=.99999&&texelFetch(gM,f,0).w<.9){o=vec4(c.rgb,0.);return;}
  vec4 q=ivp*vec4((vec2(f)+.5)*res.zw*2.-1.,z*2.-1.,1.);vec3 v=q.xyz/q.w,to=v+eye.xyz-peye.xyz;float d=length(to),ro=texelFetch(gM,f,0).x,sh=k.y;if(k.z>.5){to+=normalize(v)*min(c.a,800.)*(1.-sat(ro*2.));sh=mix(.45,k.y,sat(ro*4.));}
  vec3 a=c.rgb,b=a*a;float n=1.;for(int i=0;i<8;i++){int j=i<4?i:i+1;vec4 s=texelFetch(uNew,clamp(p+ivec2(j%3-1,j/3-1),ivec2(0),e),0);if(k.z>.5&&s.a<=0.)continue;a+=s.rgb;b+=s.rgb*s.rgb;n+=1.;}
  a/=n;b=sqrt(max(b/n-a*a,0.));vec4 r=pvp*vec4(to,1.);vec2 h=r.xy/r.w*.5+.5;o=vec4(c.rgb,length(v));

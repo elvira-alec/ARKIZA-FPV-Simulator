@@ -19,6 +19,7 @@ struct HdOptions {
   bool rayShadows = false, rayLight = false;  // traced through the triangles of the world: sun shadows; nearby light and occlusion
   int rayMirrors = 0;                         // 0 off, 1 half size, 2 full size
   int mist = 0;                               // percent, on the ground and in halls
+  int rain = 0;                               // percent of it that still stands on the ground, needs ray traced mirrors
   bool cloudShadows = false;                  // drifting over the land
   double range = 1;
   bool traced() const { return rayShadows || rayLight || rayMirrors > 0; }
@@ -40,7 +41,7 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
     o.photo = true, o.shadows = 4, o.rays = 3, o.particles = 4, o.fine = 3, o.sharpen = 40,
     o.lens = 15;  // looks real for a step more than ultra
   if (l >= 6)
-    o.rayShadows = o.rayLight = o.cloudShadows = true, o.rayMirrors = 2, o.mist = 40, o.displacement = 4, o.grass = 6, o.rays = 4,
+    o.rayShadows = o.rayLight = o.cloudShadows = true, o.rayMirrors = 2, o.mist = 25, o.rain = 50, o.displacement = 4, o.grass = 6, o.rays = 4,
     o.trees = 3, o.clouds = 3, o.blur = 15;
   return o;
 }
