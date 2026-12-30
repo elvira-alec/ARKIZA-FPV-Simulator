@@ -12,6 +12,7 @@ option(FPV_NATIVE "Tune for the build machine" OFF)
 if(NOT MSVC)
   add_compile_options(-Wall -Wextra -Wno-missing-field-initializers)
 endif()
+add_compile_options(-ffp-contract=off) # every processor must work out the very same map, and the baked light must fit it
 if(FPV_NATIVE)
   add_compile_options(-march=native)
 endif()
