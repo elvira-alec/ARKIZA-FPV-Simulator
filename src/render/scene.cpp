@@ -90,7 +90,23 @@ const Paint kPaint[kPaints] = {{"as sold", {}},
                                {"clear orange", {255, 122, 30}, 140},
                                {"clear green", {60, 220, 110}, 135},
                                {"clear blue", {40, 120, 255}, 140},
-                               {"clear purple", {140, 70, 240}, 140}};
+                               {"clear purple", {140, 70, 240}, 140},
+                               {"champagne", {222, 198, 158}, 255, 1},  // from here on kFreePaints
+                               {"copper", {198, 110, 66}, 255, 1},
+                               {"gunmetal", {86, 94, 108}, 255, 1},
+                               {"mint", {146, 226, 194}},
+                               {"petrol", {16, 96, 108}},
+                               {"sand", {214, 188, 146}},
+                               {"burgundy", {116, 20, 42}},
+                               {"ice", {192, 226, 242}},
+                               {"signal stripes", {252, 132, 20}, 255, 2},
+                               {"wasp stripes", {248, 204, 28}, 255, 2},
+                               {"royal stripes", {50, 104, 226}, 255, 2},
+                               {"solid gold", {255, 190, 60}, 255, 1},
+                               {"clear mint", {110, 240, 190}, 140},
+                               {"clear gold", {255, 200, 70}, 145},
+                               {"olive", {102, 110, 60}},
+                               {"coral", {255, 116, 100}}};
 static RenderOptions gOpt;
 void setRenderOptions(const RenderOptions& o) { gOpt = o; }
 const RenderOptions& renderOptions() { return gOpt; }
@@ -848,7 +864,10 @@ return 0.03;
 #endif
 }
 void main(){
- if(box.z>1.5){ // dot with a dark rim, readable against the sky as well
+ if(box.z>2.5){ // a ball of light
+  float r=length(t),a=exp(-r*r*5.0)*smoothstep(1.0,0.6,r);
+  COL=vec4(mix(c.rgb,vec3(1.0),a*a*0.6),c.a*a);
+ }else if(box.z>1.5){ // dot with a dark rim, readable against the sky as well
   float r=length(t),w=wide(r),a=1.0-smoothstep(1.0-w,1.0,r),b=1.0-smoothstep(0.72-w,0.72+w,r);
   COL=vec4(c.rgb*b,c.a*a*mix(0.45,1.0,b));
  }else if(box.z<0.5){ // arrow: a rounded chevron, bright at the tip and fading along its wings
@@ -923,6 +942,17 @@ void drawBeacons(const std::vector<V3>& at, double pixel) {
   }
   glowDone();
   rlEnableDepthTest();
+}
+void drawGlows(const std::vector<Glow>& v) {
+  if (v.empty()) return;
+  glowShader(1, 1, 3, 0);
+  for (auto& g : v) {
+    const V3 e = g.p - gEye;
+    V3 x = cross(e, V3{0, 0, 1});
+    x = len(x) > 1e-3 ? norm(x) : V3{1, 0, 0};
+    glowQuad(g.p, x * g.size, norm(cross(x, e)) * g.size, 1, 1, g.c, g.a);
+  }
+  glowDone();
 }
 // Chevrons drifting along the flying line, always turned so that the pilot can read them. They run
 // on through the checkpoint, fainter, to show where the course goes next. gate: length of the first leg.
@@ -1064,6 +1094,7 @@ void main(){vec3 N=normalize(n),V=normalize(-d);if(dot(N,V)<0.0)N=-N;vec3 b=c.rg
 float fade=clamp(1.6-dist/scale,0.0,1.0);
 if(m.z>0.15&&m.z<0.35){vec2 q=t/1.5;float k=mod(floor(q.x)+floor(q.y),4.0);float w=k<2.0?1.0:0.0;vec2 e=fract(q)-0.5;
 float r=w>0.5?e.y:e.x;float s=w>0.5?abs(V.x+N.x*0.3):abs(V.y+N.y*0.3);b*=mix(1.0,(0.62+0.75*w)*(1.25-1.8*r*r)*(0.75+0.7*s),fade);g*=mix(1.0,0.9+0.1*w,fade);}
+else if(m.z>0.35&&m.z<0.4){float s=abs(fract((t.x+t.y)/22.0)-0.5)*22.0;b*=mix(1.0,mix(0.07,1.0,smoothstep(5.0,5.4,s)),fade);}
 else if(m.z>0.4&&m.z<0.6){float s=sin(t.x*3.0+t.y*2.0)*sin(t.y*3.0-t.x*2.0);b*=1.0+0.35*s*fade;}
 else if(m.z>0.7){b*=1.0+0.10*sin(d.z*9000.0)*fade;}
 vec3 R=reflect(-V,N);float nl=max(dot(N,sun),0.0),nv=max(dot(N,V),0.0),rl=max(dot(R,sun),0.0);

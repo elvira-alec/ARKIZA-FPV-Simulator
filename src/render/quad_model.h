@@ -228,7 +228,7 @@ struct QuadModel {
       hub;                                  // arm: RR, FR, RL, FL, each with its motor on +x; blade: counter-clockwise, clockwise
   double armTop = 0, bellZ = 0, propZ = 0;  // heights above the frame centre
 };
-const uint8_t kPatCarbon = 60, kPatWeave = 130, kPatBrushed = 200;  // values of m[2], see the shader
+const uint8_t kPatCarbon = 60, kPatWeave = 130, kPatBrushed = 200, kPatStripes = 95;  // values of m[2], see the shader
 const Color3 kCarbon{34, 36, 40}, kSteelC{176, 180, 188}, kBlackAl{30, 31, 35}, kGold{214, 162, 74}, kCopper{196, 104, 52},
     kPcb{18, 26, 24};
 
@@ -237,6 +237,7 @@ inline void skin(ModelMesh& m, const QuadParams& p, int part, Color3 sold, int a
                  bool plastic = true) {
   const Paint& k = kPaint[clampv(p.config.paint[part], 0, kPaints - 1)];
   const bool own = p.config.paint[part] > 0;
+  if (own && k.finish) return m.mat(k.c, k.finish == 1 ? 215 : 150, k.finish == 1 ? 210 : 0, k.finish == 1 ? pat : kPatStripes);
   m.mat(own ? k.c : sold, gl, me, pat, !plastic ? 255 : own ? k.alpha : alpha);
 }
 // Baked shadows: how much of the sky each corner of the model sees, found by walking through a coarse block model of it.
@@ -480,15 +481,14 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
   auto flat = [](double z) { return [z](V3 a) { return V3{a.x, a.y, a.z + z}; }; };
   auto& b = q.body;
   const int cg = 150;
-  const Color3 frame = painted(p.config, 0, kCarbon);
   auto trim = [&](Color3 k) { return painted(p.config, 1, k); };
   auto rubber = [&](Color3 k) { return painted(p.config, 5, k); };
-  b.mat(frame, cg, 0, kPatCarbon);
+  skin(b, p, 0, kCarbon, 255, cg, 0, kPatCarbon, false);
   b.plate(kPlateFront, .002, false, flat(-.005));
   b.plate(kPlateRear, .002, false, flat(.003));
   b.plate(kPlateTop, .002, false, flat(.027));
   for (int s = -1; s <= 1; s += 2) {  // camera side plates stand on edge
-    b.mat(frame, cg, 0, kPatCarbon);
+    skin(b, p, 0, kCarbon, 255, cg, 0, kPatCarbon, false);
     b.plate(kPlateSide, .002, false, [s](V3 a) { return V3{a.x, s * .0111 + a.z - .001, a.y}; });
   }
   auto post = [&](double x, double y, double z0, double h) {  // knurled aluminium standoff with screws
@@ -555,7 +555,7 @@ inline void buildFreestyle5(QuadModel& q, const QuadParams& p) {
     auto& m = q.arm[i];
     const bool turned = i == 0 || i == 3;
     int s = turned ? -1 : 1;
-    m.mat(frame, cg, 0, kPatCarbon);
+    skin(m, p, 0, kCarbon, 255, cg, 0, kPatCarbon, false);
     m.plate(kPlateArm, .006, turned, flat(-.003), .0004);
     motorBase(m, {D, 0, .003}, p.motor.statorD / 1000, p.motor.statorH / 1000, false);
     m.mat({22, 22, 25}, 60, 0, kPatWeave);  // sleeved motor wires
