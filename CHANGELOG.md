@@ -2,6 +2,11 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.23
+
+- Old Town 2: every second house stands open. Fly in through a window, through the rooms and out to the yard, up the stairwells, through loft doors under the gables, or drop into an attic through a roof window. Lanes and bridges between the houses, an open council hall and hotel lobby.
+- Two new tracks there: Open Windows, and Attic Dive with two split S through roof windows.
+
 ## 1.0.22
 
 - New map: Construction Site 2. The same site, the same size and the same tracks, with photographed surfaces and real light.

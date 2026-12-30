@@ -47,7 +47,7 @@ RealLayout realLayout(const World& w) {
           seen = !w.contact(p, 2.113e-3, n, deep);
         }
       if (!seen) continue;
-      const double dens = 6.5;
+      const double dens = w.lightDense;
       const int tu = std::max(1, (int)std::ceil((a1 - a0) * dens - .0137)),
                 tw = std::max(1, (int)std::ceil((b1 - b0) * dens - .0137));
       c.u0 = a0, c.w0 = b0, c.du = (a1 - a0) / tu, c.dw = (b1 - b0) / tw;

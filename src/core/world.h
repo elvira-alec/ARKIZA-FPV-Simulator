@@ -111,6 +111,7 @@ struct World {
   std::string light;  // folder with the pictures of a photographic map, empty on all others
   double wear = 1;    // of a photographic map: 1 = left to rot for decades, 0 = new
   bool earth = false; // bare soil instead of asphalt gives the ground its grain on weak computers
+  double lightDense = 6.5;  // spots of baked light per metre
   double soil = 0;          // bare earth this far around the middle
   bool photoTrees = false;  // its trees are photographs too, and woods stand around it
   bool dado = true;   // its office walls are painted green up to the elbow

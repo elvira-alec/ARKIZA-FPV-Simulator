@@ -24,6 +24,7 @@ struct Town : Works {
   void walls();
   void square();
   void house(bool alongX, double line, int out, double a, double e, double depth, int style, int floors, uint32_t id);
+  void openHouse(bool alongX, double line, int out, double a, double e, double depth, int style, int floors, uint32_t id);
   void terrace(bool alongX, double line, int out, double from, double to, double depth, int low, int high, uint32_t seed);
   void lamp(double x, double y, double h = 4.2) {
     block({x - .16, y - .16, -.2}, {x + .16, y + .16, .5}, tIron), rod({x, y, .4}, {x, y, h}, .045, tIron, 6);
@@ -144,18 +145,184 @@ void Town::house(bool ax, double line, int out, double a, double e, double D, in
   B1(cu - .35, cu + .35, D * .5 - .3, D * .5 + .3, T, std::max(cz + 1.2, T + D * .5 + 1.0), tBrickD);
   B1(cu - .42, cu + .42, D * .5 - .37, D * .5 + .37, std::max(cz + 1.2, T + D * .5 + 1.0), std::max(cz + 1.2, T + D * .5 + 1.0) + .12, tStoneD);
 }
+// A house without panes: every room can be flown through from the street to the yard, stairwells join the floors, and wide roof
+// windows lead down into the attic. Same outside as house(), so that both kinds mix in one row.
+void Town::openHouse(bool ax, double line, int out, double a, double e, double D, int style, int n, uint32_t id) {
+  auto h = [&](int k) { return hash01(id, uint32_t(k), 77); };
+  auto P = [&](double u, double v, double z) { return ax ? V3{u, line - out * v, z} : V3{line - out * v, u, z}; };
+  auto B = [&](double u0, double u1, double v0, double v1, double z0, double z1, Skin s, Skin top, Skin low) {
+    const V3 p = P(u0, v0, z0), q = P(u1, v1, z1);
+    block({std::min(p.x, q.x), std::min(p.y, q.y), z0}, {std::max(p.x, q.x), std::max(p.y, q.y), z1}, s, top, low);
+  };
+  auto B1 = [&](double u0, double u1, double v0, double v1, double z0, double z1, Skin s) { B(u0, u1, v0, v1, z0, z1, s, s, s); };
+  const double W = e - a, m = (a + e) / 2, G = 3.4 + .5 * h(1), F = 2.95 + .3 * h(2), T = G + F * (n - 1), th = .3;
+  const Skin body = style == 1 ? (h(3) < .6 ? tBrick : tBrickD) : style == 4 ? tStone : tWalls[int(h(3) * 9.99)], foot = h(4) < .4 ? tStoneD : h(4) < .7 ? body : shade(body, .8),
+             tile = h(5) < .68 ? (h(5) < .4 ? tRed : tRedD) : tSlate, shut = tCloth[int(h(6) * 4.99)], paper = shade(tWalls[int(h(14) * 9.99)], .95), rim = style == 1 || style == 4 ? tStone : tTrim;
+  const double j = style == 2 ? .35 : 0;
+  // Wall along the street at depth v (its outer face when seen from side o: -1 street, 1 yard).
+  auto face = [&](double v, int o, double z0, double z1, Skin s, Skin in, const std::vector<Cut>& cuts) {
+    const double c = line - out * (v - o * th / 2);
+    const bool high = out * o < 0;  // the outside looks towards larger coordinates
+    wall(ax, c, a + th, e - th, z0, z1, th, high ? in : s, high ? s : in, cuts, rim);
+  };
+  const int bays = std::max(2, (int)std::lround(W / 3.3)), thru = int(h(8) * bays * .999);
+  const double du = (W - 2 * th) / bays, hw = std::min(.95, du / 2 - .32);
+  auto mid = [&](int i) { return a + th + du * (i + .5); };
+  for (double u : {a, e - th}) B(u, u + th, -j, D, G, T, u < m ? body : body, tile, body), B1(u, u + th, 0, D, -.6, G, foot);
+  // The inside of the walls between two houses is papered.
+  for (int s : {0, 1}) B1(s ? e - th - .03 : a + th, s ? e - th : a + th + .03, th - j, D - th, .12, T, paper);
+  B(a + th, e - th, 0, D, -.6, .12, foot, h(15) < .5 ? tPave : tWood, foot);
+  const double stair = thru * 2 < bays ? e - th - 2.5 : a + th;  // stairwell on the side away from the line through the house
+  for (int k = 0; k < n; k++) {
+    const double z = k ? G + F * (k - 1) + .22 : .12, zt = k < n - 1 || true ? G + F * k : T, z0 = k ? z + .5 : .12, z1 = k ? z + 2.5 : 2.75, f = k ? -j : 0;
+    std::vector<Cut> front, back, door;
+    for (int i = 0; i < bays; i++) {
+      const double c = mid(i);
+      const bool open = i == thru || hash01(id, uint32_t(k * 8 + i), 78) < .62, sill = !k && i != thru;
+      const double q0 = sill ? .95 : z0;
+      if (open) front.push_back({c - hw, c + hw, q0, z1});
+      if (open || h(20 + i) < .4) back.push_back({c - hw, c + hw, q0, z1});
+      for (int s : {-1, 1}) B1(c + s * (hw + .06) - .06, c + s * (hw + .06) + .06, f - .06, f + .02, q0, z1, rim);
+      B1(c - hw - .12, c + hw + .12, f - .08, f + .02, z1, z1 + .16, rim);
+      if (k || sill) B1(c - hw - .2, c + hw + .2, f - .16, f + .02, q0 - .1, q0, style == 2 ? tBeam : tStoneD);
+      if (!open) {
+        B1(c - hw, c + hw, f - .05, f + th + .02, q0, z1, tGlass);
+        for (double w : {-.03, hw * .5 - .03, -hw * .5 - .03}) B1(c + w, c + w + .06, f - .08, f, q0, z1, rim);
+        B1(c - hw, c + hw, f - .08, f, z1 - .55, z1 - .49, rim);
+      } else if (k)  // leaves of the window, folded back against the wall
+        for (int s : {-1, 1}) {
+          const double w = std::min(hw * .5, du / 2 - hw - .1);
+          if (w > .12) B1(c + s * (hw + .14 + w / 2) - w / 2, c + s * (hw + .14 + w / 2) + w / 2, f - .1, f - .04, q0, z1, shut);
+        }
+    }
+    face(f, -1, k ? G + F * (k - 1) : -.6, zt, k ? body : foot, tInside, front), face(D, 1, k ? G + F * (k - 1) : -.6, zt, k ? body : foot, tInside, back);
+    // A wall between the front and the back room, its door in the line from window to window.
+    const double c = mid(thru), v = D * .52;
+    wall(ax, line - out * v, a + th, e - th, z, zt, .16, paper, tInside, {{c - .95, c + .95, z, z + 2.4}}, tBeam);
+    // Floor above, with the stairwell in the front or in the back room.
+    const bool attic = k == n - 1, fore = k % 2 == 0;
+    const double v0 = fore ? 1.5 : D - 4.1, v1 = v0 + 2.6, s0 = attic ? std::max(a + th + .3, m - 1.3) : stair, s1 = attic ? std::min(e - th - .3, m + 1.3) : stair + 2.5;
+    const double w0 = attic ? 2.1 : v0, w1 = attic ? 4.9 : v1;
+    const V3 A = P(a + th, th - j, 0), E = P(e - th, D - th, 0), H0 = P(s0, w0, 0), H1 = P(s1, w1, 0);
+    slab(std::min(A.x, E.x), std::max(A.x, E.x), std::min(A.y, E.y), std::max(A.y, E.y), zt, zt + .22, {{std::min(H0.x, H1.x), std::max(H0.x, H1.x), std::min(H0.y, H1.y), std::max(H0.y, H1.y)}}, tWood, tBoard, tBeam);
+    if (!attic) {  // steep stairs along the wall
+      const bool right = stair > m;
+      const double u = right ? e - th - .4 : a + th + .4;
+      const V3 p = P(u, v0 + .1, z), q = P(u, v1 - .1, zt + .15);
+      const double L = len(q - p), yaw = std::atan2(q.y - p.y, q.x - p.x), up = std::asin((q.z - p.z) / L);
+      turned((p + q) * .5, {L, .7, .09}, tBeam, Quat::axis({0, 0, 1}, yaw) * Quat::axis({0, 1, 0}, -up));
+    }
+    // One or two pieces of furniture, out of the line.
+    for (int r = 0; r < 2; r++) {
+      const double q = hash01(id, uint32_t(k * 2 + r), 79), v = r ? D * .52 + .3 : D * .52 - 2.3;
+      const bool right = thru * 2 < bays;
+      auto U = [&](double x0, double x1, double v0, double v1, double z0, double z1, Skin s) { right ? B1(e - th - .05 - x1, e - th - .05 - x0, v + v0, v + v1, z + z0, z + z1, s) : B1(a + th + .05 + x0, a + th + .05 + x1, v + v0, v + v1, z + z0, z + z1, s); };
+      if (r != int(fore) && bays == 2 && !attic) continue;
+      if (q < .3)
+        U(0, .6, .1, 1.5, 0, 2, tDoor), U(.58, .63, .77, .83, .1, 1.9, tBeam);
+      else if (q < .6)
+        U(0, 1.1, 0, 2, .15, .5, tCloth[int(q * 40) % 5]), U(0, 1.15, 0, .08, 0, 1, tDoor), U(.1, 1, .12, .5, .5, .62, tWhite);
+      else if (q < .85)
+        U(.2, 1.1, .2, 1.7, .68, .75, tWood), U(.25, .33, .25, 1.65, 0, .68, tWood), U(.97, 1.05, .25, 1.65, 0, .68, tWood);
+      else
+        U(0, .4, 0, 1.8, 0, 1.9, tBeam), U(.38, .44, .1, 1.7, .5, .85, tCloth[1]), U(.38, .44, .1, 1.7, 1.1, 1.5, tCloth[0]);
+    }
+    if (style == 2 && k) {  // timber frame
+      const double zf = G + F * (k - 1), y = -j;
+      for (double q : {zf, zf + F - .16}) B1(a, e, y - .05, y + .04, q, q + .18, tBeam);
+      for (int i = 0; i <= bays; i++) B1(std::max(a, mid(i) - du / 2 - .1), std::min(e, mid(i) - du / 2 + .1), y - .055, y + .04, zf, zf + F, tBeam);
+    }
+  }
+  if (style != 2) B1(a, e, -.10, .02, G - .12, G + .1, tTrim);
+  // Roof: boards and tiles with wide windows that look up.
+  const double o = .35, y0 = -j - o, y1 = D + o, t = .2;
+  // A sloping field from the eaves p to the ridge q, each {across, height}, with a hole from s0 to s1 (share of the way up) and
+  // from l0 to l1 along the ridge.
+  auto slope = [&](bool street, std::pair<double, double> p, std::pair<double, double> q, double f0, double f1, double s0, double s1, double l0, double l1) {
+    auto X = [&](double s, double l, double lift) {
+      const double c = p.first + (q.first - p.first) * s, z = p.second + (q.second - p.second) * s + lift;
+      return street ? P(l, c, z) : P(c, l, z);
+    };
+    auto field = [&](double s, double r, double l, double k, double z0, double z1, Skin in, Skin top) {
+      prism({X(s, l, z0), X(r, l, z0), X(r, l, z1), X(s, l, z1)}, {X(s, k, z0), X(r, k, z0), X(r, k, z1), X(s, k, z1)}, in, top);
+    };
+    field(0, s0, f0, f1, -t, 0, tBoard, tile), field(s1, 1, f0, f1, -t, 0, tBoard, tile), field(s0, s1, f0, l0, -t, 0, tBoard, tile), field(s0, s1, l1, f1, -t, 0, tBoard, tile);
+    const double r = .1 / std::hypot(q.first - p.first, q.second - p.second);
+    field(s0 - r, s0 + r * .2, l0 - .1, l1 + .1, -t - .03, .12, tZinc, tZinc), field(s1 - r * .2, s1 + r, l0 - .1, l1 + .1, -t - .03, .12, tZinc, tZinc);
+    field(s0, s1, l0 - .1, l0 + .02, -t - .03, .12, tZinc, tZinc), field(s0, s1, l1 - .02, l1 + .1, -t - .03, .12, tZinc, tZinc);
+  };
+  // Triangular wall across the roof with a loft door. at: position of the outer face, d: thickness towards the inside.
+  auto gable = [&](bool street, double at, double d, double g0, double g1, double z, double H, double door, Skin s) {
+    auto X = [&](double c, double q, double y) { return street ? P(c, q, y) : P(q, c, y); };
+    auto piece = [&](std::vector<std::pair<double, double>> k) {
+      std::vector<V3> u, v;
+      for (auto& [c, y] : k) u.push_back(X(c, at, y)), v.push_back(X(c, at + d, y));
+      prism(u, v, s, s);
+    };
+    const double c = (g0 + g1) / 2, w = (g1 - g0) / 2;
+    if (door <= 0) return piece({{g0, z}, {g1, z}, {c, z + H}});
+    const double r = z + H * (1 - door / w), z0 = z + .5, z1 = std::min(z + 2.6, r - .1);
+    piece({{g0, z}, {c - door, z}, {c - door, r}}), piece({{g1, z}, {c + door, z}, {c + door, r}});
+    piece({{c - door, z}, {c + door, z}, {c + door, z0}, {c - door, z0}}), piece({{c - door, z1}, {c + door, z1}, {c + door, r}, {c, z + H}, {c - door, r}});
+  };
+  if (style == 1 || style == 3) {  // stepped or curved gable to the street, loft doors at both ends
+    const double H = W * (style == 1 ? .85 : .72), L = std::hypot(W / 2, H), s0 = .30, s1 = std::min(.86, s0 + 2.1 / L);
+    const int st = std::max(3, (int)std::lround(W / 1.7));
+    for (int i = 0; i < st; i++) {
+      const double w = (W / 2 * (1 - double(i) / st) + (i ? .12 : 0)) * (i && style == 3 ? .82 : 1), z0 = T + H * i / st, z1 = T + H * (i + 1) / st + (style == 1 ? .35 : .15);
+      const double lo = i ? z0 + (style == 1 ? .35 : .15) : z0;
+      wall(ax, line - out * .17, m - w, m + w, lo, z1, .34, out > 0 ? tInside : body, out > 0 ? body : tInside, {{m - .95, m + .95, T + .5, T + 2.6}}, rim);
+      if (z1 < T + .5 || z1 > T + 2.6)
+        B1(m - w - .06, m + w + .06, -.06, .4, z1, z1 + .1, rim);
+      else
+        for (int s : {-1, 1}) B1(s < 0 ? m - w - .06 : m + .95, s < 0 ? m - .95 : m + w + .06, -.06, .4, z1, z1 + .1, rim);
+    }
+    B1(m - .07, m + .07, -1.1, .1, T + 2.75, T + 2.92, tBeam), rod(P(m, -.95, T + 1.9), P(m, -.95, T + 2.76), .02, tIron);
+    gable(true, D, -.3, a, e, T, H - .1, .95, body);
+    const double l0 = D * .42;
+    slope(false, {a, T}, {m, T + H}, .3, D, s0, s1, l0, l0 + 2.2), slope(false, {e, T}, {m, T + H}, .3, D, s0, s1, l0, l0 + 2.2);
+  } else {
+    const double H = (D / 2 + o) * (style == 2 ? 1.05 : .82), c = (y0 + y1) / 2, L = std::hypot(c - y0, H), g = std::min(1.2, W / 2 - 1);
+    const double s0 = (1.9 - y0) / (c - y0), s1 = std::min(.9, s0 + 2.4 / L), q = clampv(mid(bays - 1 - thru), a + g + .5, e - g - .5);
+    slope(true, {y0, T - .05 + t}, {c, T + H + t}, a, e, s0, s1, m - g, m + g), slope(true, {y1, T - .05 + t}, {c, T + H + t}, a, e, s0, s1, q - g, q + g);
+    for (double u : {a, e - th}) gable(false, u, th, y0 + .1, y1 - .1, T - .02, H - .02, 0, body);
+    B1(a, e, y0 - .02, y0 + .12, T - .16, T + .02, tZinc);
+  }
+  const double cu = h(13) < .5 ? a + .66 : e - .66, top = std::max(T + W * .5 + 1.2, T + D * .5 + 1.0);
+  B1(cu - .35, cu + .35, D * .52 - .3, D * .52 + .3, T + .2, top, tBrickD), B1(cu - .42, cu + .42, D * .52 - .37, D * .52 + .37, top, top + .12, tStoneD);
+#ifdef TOWN_LIST
+  const V3 w = P(mid(thru), 0, 0), r = P(m, 3.1, 0), y = P(mid(thru), D, 0);
+  printf("%u style %d floors %d u %.1f..%.1f D %.1f G %.2f F %.2f T %.2f | line front %.1f,%.1f back %.1f,%.1f | roof window over %.1f,%.1f\n", id, style, n, a, e, D, G, F, T, w.x, w.y, y.x, y.y, r.x, r.y);
+#endif
+}
 void Town::terrace(bool ax, double line, int out, double from, double to, double D, int low, int high, uint32_t seed) {
   double u = from;
-  int last = -1, lastN = -1;
+  int last = -1, lastN = -1, shut = 0;
   for (uint32_t i = 0; to - u > .5; i++) {
     double w = 5.6 + 5.2 * hash01(seed, i, 5);
+    if (i && to - u > 16 && hash01(seed, i, 10) < .3) {  // a lane to the yards, some of them under a bridge between the houses
+      if (hash01(seed, i, 11) < .6) {
+        const double v0 = line - out * 3, v1 = line - out * 6, z = 4.6;
+        auto R = [&](double p, double q, double c0, double c1, double z0, double z1, Skin s) { ax ? block({p, std::min(c0, c1), z0}, {q, std::max(c0, c1), z1}, s) : block({std::min(c0, c1), p, z0}, {std::max(c0, c1), q, z1}, s); };
+        R(u, u + 3.4, v0, v1, z, z + .3, tBeam), R(u, u + 3.4, v0, v0 - out * .15, z + .3, z + 1.3, tWood), R(u, u + 3.4, v1, v1 + out * .15, z + .3, z + 1.3, tWood);
+        R(u, u + 3.4, v0 + out * .3, v1 - out * .3, z + 3, z + 3.15, tRed);
+      }
+      u += 3.4;
+    }
     if (to - u - w < 5.4) w = to - u > 11.5 ? (to - u) / 2 : to - u;
     int st = int(hash01(seed, i, 6) * 5.999), n = low + int(hash01(seed, i, 7) * (high - low + .999));
     if (st == last) st = (st + 1 + int(hash01(seed, i, 8) * 3.99)) % 6;
     if (n == lastN) n = n < high ? n + 1 : std::max(low, n - 1);
     if (w > 9 && (st == 1 || st == 3)) st = 5;  // no gable carries that width
     if (st == 2) n = std::min(n, 4);
-    house(ax, line, out, u, u + w, D - 1.6 * hash01(seed, i, 9), st, n, seed * 100 + i);
+    // About every second house stands open, never three closed ones in a row.
+    if (hash01(seed, i, 12) < .5 || shut == 2) {
+      if (st == 5) st = w > 9 ? int(2 * hash01(seed, i, 13) * .999) * 2 + 2 : int(5 * hash01(seed, i, 13) * .999);
+      if (st == last) st = st == 4 ? 0 : st == 0 ? 2 : 4;
+      if (st == 2) n = std::min(n, 4);
+      openHouse(ax, line, out, u, u + w, D - 1.6 * hash01(seed, i, 9), st, n, seed * 100 + i), shut = 0;
+    } else
+      house(ax, line, out, u, u + w, D - 1.6 * hash01(seed, i, 9), st, n, seed * 100 + i), shut++;
     last = st, lastN = n, u += w;
   }
 }
@@ -367,14 +534,30 @@ void Town::cityHall() {
   wall(false, x0 + .3, y0 + .6, y1 - .6, -.4, H1, .6, tStone, tInside, {{-4.2, .2, g, 4.2}, {-13, -11, 1.4, 3.8}, {-9, -7, 1.4, 3.8}, {4, 6, 1.4, 3.8}, {8, 10, 1.4, 3.8}}, tStone);
   for (double y : {-4.6, .6}) wall(true, y, x0 + .6, x1 - 5.2, g, H1, .3, tInside, tInside, {{-38, -35, g, 3}});
   block({x0, y0, H1}, {x1, y1, H1 + .35}, tTrim, tStone, tInside);
-  block({x0, y0, H1 + .35}, {x1, y1, T}, s);
+  {  // the council hall behind open windows, two floors high
+    std::vector<Cut> k, w;
+    for (int f : {0, 1})
+      for (int i = 0; i < 7; i += 2) {
+        const double y = y0 + 2 + 4. * i, z = H1 + .35 + F * f + .9;
+        k.push_back({y - .8, y + .8, z, z + 2.25});
+      }
+    for (int i : {0, 3}) w.push_back({x0 + 1.2 + 4. * i, x0 + 2.8 + 4. * i, H1 + 1.25, H1 + 3.45});
+    wall(false, x0 + .3, y0, y1, H1 + .35, T, .6, s, tInside, k, tStone), wall(false, x1 - .3, y0, y1, H1 + .35, T, .6, tInside, s, k, tStone);
+    wall(true, y0 + .3, x0 + .6, x1 - .6, H1 + .35, T, .6, s, tInside, w, tStone), wall(true, y1 - .3, x0 + .6, x1 - .6, H1 + .35, T, .6, tInside, s, w, tStone);
+    for (double y : {-9., -2., 5.}) block({x0 + .6, y - .2, T - .5}, {x1 - .6, y + .2, T}, tBeam);
+    for (int i = 0; i < 8; i++)
+      for (int d : {-1, 1}) block({-36. + d * 3.2 - .25, -9.4 + 1.6 * i, H1 + .35}, {-36. + d * 3.2 + .25, -8.2 + 1.6 * i, H1 + .85}, tDoor);
+    block({-37.2, -10, H1 + 1.05}, {-34.8, 4.6, H1 + 1.13}, tWood), block({-36.8, -9.6, H1 + .35}, {-35.2, 4.2, H1 + 1.05}, tDoor);
+  }
   for (int k = 0; k < 2; k++)
     for (int i = 0; i < 7; i++) {
       const double y = y0 + 2 + 4. * i, z = H1 + .35 + F * k + .9;
       for (int d : {-1, 1}) {
         const double x = d > 0 ? x1 : x0;
         auto X = [&](double a, double e, double w, double z0, double z1, Skin c) { block({d > 0 ? x + a : x - e, y - w, z0}, {d > 0 ? x + e : x - a, y + w, z1}, c); };
-        X(-.02, .08, .95, z - .12, z + 2.5, tStone), X(0, .11, .72, z, z + 2.25, tGlass), X(0, .15, .05, z, z + 2.25, tStone), X(0, .15, .72, z + 1.4, z + 1.5, tStone), X(0, .28, 1.1, z - .3, z - .12, tStone);
+        if (i % 2)
+          X(-.02, .08, .95, z - .12, z + 2.5, tStone), X(0, .11, .72, z, z + 2.25, tGlass), X(0, .15, .05, z, z + 2.25, tStone), X(0, .15, .72, z + 1.4, z + 1.5, tStone);
+        X(0, .28, 1.1, z - .3, z - .12, tStone);
         if (!k) X(0, .3, 1.05, z + 2.5, z + 2.7, tStone);
       }
     }
@@ -382,6 +565,7 @@ void Town::cityHall() {
     for (int k = 0; k < 2; k++)
       for (int i = 0; i < 4; i++) {
         const double x = x0 + 2 + 4. * i, z = H1 + .35 + F * k + .9, y = d > 0 ? y1 : y0;
+        if (!k && i % 3 == 0) continue;  // open
         block({x - .9, d > 0 ? y : y - .08, z - .12}, {x + .9, d > 0 ? y + .08 : y, z + 2.4}, tStone), block({x - .7, d > 0 ? y : y - .11, z}, {x + .7, d > 0 ? y + .11 : y, z + 2.2}, tGlass);
       }
   block({x0 - .4, y0 - .4, T}, {x1 + .4, y1 + .4, T + .35}, tStone);
@@ -489,7 +673,14 @@ void Town::hotel() {
   const int n = 5;
   const double G = 4.6, F = 3.5, T = G + F * n;
   const Skin s{rPlaster, {214, 196, 160}};
-  block({x0 - .2, y0 - .2, -.5}, {x1 + .2, y1 + .2, .5}, tStoneD), block({x0, y0, .5}, {x1, y1, G}, tStone), block({x0, y0, G}, {x1, y1, T}, s);
+  block({x0 - .2, y0 - .2, -.5}, {x1 + .2, y1 + .2, .5}, tStoneD), [&] {  // the lobby, open to the street and to the yard
+    const double c = x0 + .6 + (x1 - x0 - 1.2) / 8 * 4.5;
+    for (int k : {-1, 1}) wall(true, k < 0 ? y0 + .3 : y1 - .3, x0, x1, .5, G, .6, k < 0 ? tStone : tInside, k < 0 ? tInside : tStone, {{c - 1.2, c + 1.2, .5, 3.7}}, tTrim);
+    for (int k : {-1, 1}) wall(false, k < 0 ? x0 + .3 : x1 - .3, y0 + .6, y1 - .6, .5, G, .6, k < 0 ? tStone : tInside, k < 0 ? tInside : tStone, {}, tTrim);
+    for (int i = 0; i < 4; i++)
+      for (double y : {-52.4, -46.6}) block({x0 + 4 + 6 * i - .25, y - .25, .5}, {x0 + 4 + 6 * i + .25, y + .25, G}, tTrim);
+    block({x0 + 2, -52, .5}, {x0 + 3, -47, 1.6}, tDoor);
+  }(), block({x0, y0, G}, {x1, y1, T}, s);
   block({x0 - .25, y0 - .25, G - .2}, {x1 + .25, y1 + .25, G + .15}, tTrim), block({x0 - .7, y0 - .7, T}, {x1 + .7, y1 + .7, T + .5}, tTrim), block({x0 - .2, y0 - .2, T - F - .1}, {x1 + .2, y1 + .2, T - F + .1}, tTrim);
   auto face = [&](bool ax, double c, int out, double a, double e, int bays) {
     auto B = [&](double u0, double u1, double d0, double d1, double z0, double z1, Skin k) {
@@ -499,7 +690,7 @@ void Town::hotel() {
     const double du = (e - a) / bays;
     for (int i = 0; i < bays; i++) {
       const double u = a + du * (i + .5);
-      B(u - .95, u + .95, -.02, .07, .7, 3.9, tTrim), B(u - .78, u + .78, 0, .1, .8, 3.7, i == bays / 2 && ax ? tDoor : tGlass);
+      if (!(i == bays / 2 && ax)) B(u - .95, u + .95, -.02, .07, .7, 3.9, tTrim), B(u - .78, u + .78, 0, .1, .8, 3.7, tGlass);
       for (int k = 0; k < n; k++) {
         const double z = G + F * k + .55;
         B(u - .72, u + .72, -.02, .06, z - .1, z + 2.45, tTrim), B(u - .55, u + .55, 0, .09, z, z + 2.25, tGlass), B(u - .035, u + .035, 0, .12, z, z + 2.25, tTrim), B(u - .85, u + .85, 0, .22, z + 2.45, z + 2.62, tTrim);

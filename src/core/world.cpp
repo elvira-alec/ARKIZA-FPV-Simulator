@@ -384,7 +384,7 @@ World World::load(const std::string& path) {
     w.waterZ = j.value("water_z", -1e9);
     if (j.contains("photographs"))
       w.light = path.substr(0, path.find_last_of("/\\") + 1) + "../" + j["photographs"].get<std::string>();
-    w.wear = j.value("wear", 1.0), w.soil = j.value("soil_m", 0.0), w.photoTrees = j.value("woods", false), w.dado = j.value("dado", true), w.earth = j.value("earth", false);
+    w.wear = j.value("wear", 1.0), w.soil = j.value("soil_m", 0.0), w.lightDense = j.value("light_dense", 6.5), w.photoTrees = j.value("woods", false), w.dado = j.value("dado", true), w.earth = j.value("earth", false);
     if (j.contains("tile_m"))
       for (int i = 0; i < 13; i++) w.tile[i] = j["tile_m"][i];
     if (j.contains("theme")) {
