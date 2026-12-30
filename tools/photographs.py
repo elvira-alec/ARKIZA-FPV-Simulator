@@ -1,21 +1,14 @@
 #!/usr/bin/env python3
-"""Fetches the photographs of the abandoned factory from polyhaven.com (all CC0) and packs them for the game.
-usage: photographs.py CACHE data/bando   needs Pillow, numpy and opencv-python-headless
-Each surface becomes NAME.jpg (colour) and NAME_n.jpg (slope x, slope y, height); the sky becomes sky.jpg (square root of
+"""Fetches the photographs of a map from polyhaven.com (all CC0) and packs them for the game.
+usage: photographs.py CACHE MAP   needs Pillow, numpy and opencv-python-headless
+tools/looks/MAP.json says which. Each surface becomes NAME.jpg (colour) and NAME_n.jpg (slope x, slope y, height); the sky becomes sky.jpg (square root of
 a quarter of the light) and, for tools/bake.cpp, CACHE/sky.pfm."""
-import os, sys, urllib.request
+import json, os, sys, urllib.request
 import cv2, numpy as np
 from PIL import Image
-LAYERS = {  # ours: (theirs, size of colour, size of relief)
-    'concrete': ('dirty_concrete', 1024, 1024), 'floor': ('rough_plasterbrick_05', 1024, 1024),
-    'plaster': ('damaged_plaster', 1024, 1024), 'office': ('peeling_painted_wall', 1024, 1024),
-    'brick': ('red_bricks_04', 1024, 1024), 'rust': ('rusty_metal_04', 512, 512),
-    'wood': ('weathered_planks', 512, 512),
-    'tiles': ('long_white_tiles', 512, 512), 'roof': ('concrete_floor_02', 1024, 512),
-    'rubble': ('concrete_debris', 1024, 512), 'asphalt': ('asphalt_02', 1024, 512),
-    'grass': ('forrest_ground_01', 1024, 512)}
-SKY = 'driving_school'
-cache, out = sys.argv[1:3]
+look = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'looks', sys.argv[2] + '.json')))
+LAYERS, SKY = look['layers'], look['sky']  # ours: (theirs, size of colour, size of relief)
+cache, out = sys.argv[1], 'data/' + sys.argv[2]
 os.makedirs(cache, exist_ok=True), os.makedirs(out, exist_ok=True)
 def get(url):
     f = os.path.join(cache, os.path.basename(url))
@@ -39,8 +32,8 @@ def save(img, name, q, sub=2):
     total += os.path.getsize(f)
 for ours, (n, a, b) in LAYERS.items():
     col = texture(n, ['diff', 'col', 'diffuse']).convert('RGB').resize((a, a), Image.LANCZOS)
-    if ours == 'brick':  # taken in evening light
-        col = Image.blend(col.convert('L').convert('RGB'), col, .62)
+    if ours in look.get('desaturate', {}):  # taken in evening light
+        col = Image.blend(col.convert('L').convert('RGB'), col, look['desaturate'][ours])
     save(col, ours + '.jpg', 78)
     nor = texture(n, ['nor_gl']).convert('RGB').resize((b, b), Image.LANCZOS)
     h = np.asarray(texture(n, ['disp', 'height'])).astype(np.float64)
@@ -50,9 +43,9 @@ for ours, (n, a, b) in LAYERS.items():
     r, g, _ = nor.split()
     save(Image.merge('RGB', (r, g, h)), ours + '_n.jpg', 76, 0)
 # Painted metal: spots of rust eat through a layer of light paint that the game tints.
-spots = np.asarray(texture('rusty_metal_02', ['diff'])).astype(np.float64)[..., :3]
-grain = np.asarray(texture('green_metal_rust', ['diff']).convert('L')).astype(np.float64)
-rust = np.asarray(texture('rusty_metal_04', ['diff']).convert('RGB')).astype(np.float64)
+spots = np.asarray(texture(look['paint']['spots'], ['diff'])).astype(np.float64)[..., :3]
+grain = np.asarray(texture(look['paint']['grain'], ['diff']).convert('L')).astype(np.float64)
+rust = np.asarray(texture(look['paint']['rust'], ['diff']).convert('RGB')).astype(np.float64)
 m = np.clip((1 - spots[..., 2] / np.maximum(spots[..., 0], 1) - .50) / .35, 0, 1)[..., None]
 paint = np.repeat((185 * (grain / grain.mean()) ** .8)[..., None], 3, 2) * (.80 + .20 * spots[..., :1] / spots[..., 0].max())
 save(Image.fromarray(np.clip(paint * (1 - m) + rust * 1.1 * m, 0, 255).astype(np.uint8)).resize((512, 512), Image.LANCZOS), 'sheet.jpg', 80, 0)
@@ -76,7 +69,7 @@ solid = (np.pi / H) * (2 * np.pi / W) * np.sin(np.pi * (yy + .5) / H)
 print('sun: elevation %.1f, azimuth in the picture %.1f, light / pi' % (el, az), (sun * solid[..., None]).sum((0, 1)) / np.pi)
 soft = np.minimum(hdr, np.maximum(1, 4 / np.maximum(lum, 1e-9) * 1)[..., None] * 0 + 4)  # the disc itself is drawn by the game
 bake = cv2.resize(np.where((d < 3)[..., None], np.median(hdr[(d > 3) & (d < 5)], axis=0), np.minimum(hdr, 8)).astype(np.float32), (512, 256), interpolation=cv2.INTER_AREA)
-with open(os.path.join(cache, 'sky.pfm'), 'wb') as f:
+with open(os.path.join(cache, f'sky_{sys.argv[2]}.pfm'), 'wb') as f:
     f.write(b'PF\n512 256\n-1.0\n' + bake[::-1].astype('<f4').tobytes())
 top = soft[:H * 9 // 16]  # below that is always ground
 save(Image.fromarray((np.sqrt(np.clip(top / 4, 0, 1)) * 255 + .5).astype(np.uint8)), 'sky.jpg', 80)

@@ -1,6 +1,6 @@
 // The photographic maps in the enhanced renderer: relief, peeling paint and stains on top of the baked light of real.h, with
-// the sun and its shadows worked out live. Included by hd.cpp only.
-#include "real.h"
+// the sun and its shadows from there too. Included by hd.cpp only.
+#include "things.h"
 namespace fpv::glsl {
 inline const char* kRealV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) in vec2 aL;layout(location=3) in vec4 aE;layout(location=4) in vec3 aN;layout(location=6) in vec3 aT;layout(location=7) in vec4 aC;layout(location=8) in vec4 aM;
@@ -15,9 +15,7 @@ const float DEP[13]=float[13](.012,.022,.022,.007,.016,.003,.045,.010,.004,.012,
 const float RG[13]=float[13](.86,.80,.88,.62,.90,.72,.60,.85,.28,.92,.92,.84,.95);
 vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);} // some light always finds its way in
 vec3 skyAt(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,-1.,1.))/PI*16./9.;vec3 c=textureLod(rSky,vec2(u,min(v,.93)),l).rgb;return c*c*4.;}
-float sunReal(vec3 wp,vec3 n,float baked){baked=sat((baked-.07)/.88);if(o1.x<.5)return baked;
- float rot=ign(gl_FragCoord.xy)*6.2832;int taps=o1.x<1.5?4:o1.x<2.5?8:16;
- float s=cascade(0,wp,n,rot,taps);if(s<0.)s=cascade(1,wp,n,rot,taps);return s<0.?baked:s;}
+float sunReal(vec3 wp,vec3 n,float baked){return sat((baked-.07)/.88);} // nothing here moves: sharper than a shadow map, and free
 vec2 dig(vec2 u,float L,vec3 v,float dep,float d,vec2 dx,vec2 dy){ // relief: march the view ray through the heights
  float f=sat((22.-d)/9.)*o1.y;if(f<4.||v.z<.08)return u;float n=floor(mix(f,f*.5,v.z));vec2 st=-v.xy/v.z*dep/n;st*=min(1.,.6/max(length(v.xy/v.z)*.2,.01));float h=1.,dh=1./n,k=1.,pk=1.,ph=1.;vec2 q=u;
  for(float i=0.;i<n;i++){k=textureGrad(rN,vec3(q,L),dx,dy).b;if(k>=h)break;ph=h;pk=k;q+=st;h-=dh;}
@@ -27,7 +25,7 @@ vec4 shine(vec3 wp,vec3 N,vec3 g,vec3 V,vec3 T,vec3 B,vec3 alb,vec3 n,float roug
  float nl=max(dot(n,sun.xyz),0.),vis=dot(N,sun.xyz)>.01?sunReal(wp,N,baked):0.;vec3 S=sunCol.rgb*vis;
  vec3 H=normalize(V+sun.xyz);float nh=max(dot(n,H),0.),nv=clamp(dot(n,V),.02,1.),a=max(rough*rough,.02),D=nh*nh*(a*a-1.)+1.;
  vec3 c=alb*S*nl+S*nl*min(a*a/(PI*D*D)*(f0+(1.-f0)*pow(sat(1.-dot(H,V)),5.))/(4.*mix(nv,1.,a)*mix(max(nl,.02),1.,a)+.02),12.);
- vec3 R=reflect(-V,n);float fr=(f0+(1.-f0)*pow(1.-nv,5.))*(1.-rough*.9);
+ vec3 R=reflect(-V,n);float fr=(f0+(1.-f0)*pow(1.-nv,5.))*pow(1.-rough*.92,1.7);
  vec3 rc=mix(E*.8,skyAt(vec3(R.xy,abs(R.z)),1.+rough*7.),open);
  vec3 amb=ind*alb+rc*fr*cav;c+=amb;return vec4(c,lum(amb)/max(lum(c),1e-4));}
 )";
@@ -56,18 +54,27 @@ void main(){
   else alb*=mix(vec3(.62,.60,.57),vec3(1.12),smoothstep(.25,.72,big.g*.6+mid.b*.4));
  }
  float e=min(min(ed.x,ed.y),min(ed.z,ed.w));
- if(e<.12&&li!=6&&li!=7){ // chipped edges, lighter where fresh and never quite sharp
-  float w=smoothstep(.012+.050*fine.r*fine.r+.03*max(mid.r-.6,0.),0.,e)*smoothstep(55.,18.,d);
-  alb=mix(alb,li==5?vec3(.10,.045,.025):alb*1.25+.02,w*.75);
+ if(e<.20&&li!=6&&li!=7){ // chipped edges, lighter where fresh and never quite sharp
+  float bite=.012+.055*fine.r*fine.r+(li==5?0.:.16*smoothstep(.50,.80,mid.r*.55+fine.g*.45)),w=smoothstep(bite,bite*.72,e)*smoothstep(70.,25.,d);
+  alb=mix(alb,li==5?vec3(.10,.045,.025):mix(alb,vec3(lum(alb))*vec3(1.06,1.,.92),.45)*1.35+.025,w*.8);g+=(vec2(fine.b,fine.r)-.5)*w*1.1;alb*=1.-.45*smoothstep(bite*1.35,bite,e)*(1.-w);
   float r=smoothstep(.03,0.,e)*sat(1.3-d*.06);vec3 out_=normalize(V-N*dot(V,N)+1e-4);g+=vec2(dot(out_,T),dot(out_,B))*r*.5;}
  if(o4.x>.5&&li==1&&!wall&&N.z>0.){ // puddles, where the roof lets the rain in
   float p=texture(uNoise,wp.xy*.052+.21).r*.7+mid.r*.25-ht*.10;wet=smoothstep(.505,.55,p);}
- if((li==9||li==0)&&N.z>.6){float mo=smoothstep(.50,.72,big.b*.6+mid.r*.45)*texture(rW,lm).b;alb=mix(alb,vec3(.060,.078,.022)*(.6+ht),mo*.7);}
+ if((li==9||li==0)&&N.z>.6){float mo=smoothstep(.62,.95,N.z)*smoothstep(.56,.76,big.b*.6+mid.r*.45)*texture(rW,lm).b;alb=mix(alb,vec3(.060,.078,.022)*(.6+ht),mo*.7);}
  alb*=mix(1.,.55,wet);rough=mix(rough,.07,smoothstep(.4,1.,wet));g*=1.-smoothstep(.5,1.,wet);f0=mix(f0,.03,wet);
  g=clamp(g,vec2(-.95),vec2(.95));vec3 gn=normalize(vec3(g,1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
  vec3 E=lit3(texture(rL,lm).rgb);vec3 W=texture(rW,lm).rgb;float cav=mix(1.,.62+.38*smoothstep(.0,.55,ht),1.-wet);
- float open=sat(lum(E)*1.9-.10)*step(-.2,N.z);
+ float open=sat(lum(E)*1.3-.25)*step(-.2,N.z);
  o=shine(wp,N,gn,V,T,B,alb,n,rough,f0,cav,E,W.xy*2.-1.,W.b,open);}
+)";
+inline const char* kThingV = R"(
+layout(location=0) in vec3 aP;layout(location=1) in vec4 aN;layout(location=2) in vec2 aUv;layout(location=3) in vec4 aE;out vec3 wp;out vec3 vn;out vec2 uv;out vec4 le;invariant gl_Position;
+void main(){wp=aP;vn=aN.xyz;uv=aUv;le=aE;gl_Position=vp*vec4(aP-eye.xyz,1.);}
+)";
+inline const char* kThingF = R"(
+in vec3 wp;in vec3 vn;in vec2 uv;in vec4 le;out vec4 o;uniform sampler2D uThing;
+void main(){vec4 A=texture(uThing,uv);if(A.a<.42)discard;vec3 V=normalize(eye.xyz-wp),N=normalize(vn),T=normalize(cross(N,vec3(.31,.2,.93))),B=cross(N,T);
+ vec3 E=lit3(le.rgb);o=shine(wp,N,vec3(0,0,1),V,T,B,A.rgb,N,.72,.035,1.,E,vec2(0),le.a,sat(lum(E)*1.9-.1));}
 )";
 inline const char* kRealGroundV = R"(
 layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;out vec3 wp;out vec3 vn;void main(){wp=aP;vn=aN;gl_Position=vp*vec4(aP-eye.xyz,1.);}
@@ -111,7 +118,10 @@ namespace {
 struct RealGL {
   uint32_t uid = 0;
   int size = 0;
-  Prog wall, ground, sky, eye;
+  Prog wall, ground, sky, eye, thing;
+  Tex things;
+  GLuint tvao = 0, tvbo = 0;
+  int tn = 0, solid = 0;
   Tex open;  // how far the camera has opened up
   bool fresh = true;
   GLuint vao = 0, vbo = 0, colour = 0, relief = 0;
@@ -144,6 +154,7 @@ void realBuild(const World& w) {
     std::string VC = C;
     for (size_t q; (q = VC.find("gl_FragCoord")) != std::string::npos;) VC.replace(q, 12, "vec4(0.)");
     R.wall = link(VC + kRealV, C + kRealLight + kRealF), R.ground = link(VC + kRealGroundV, C + kRealLight + kRealGroundF);
+    R.thing = link(VC + kThingV, C + kRealLight + kThingF);
     R.eye = link(kFull, C + kRealEyeF), R.open = tex(1, 1, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false);
     R.sky = link(kFull, C + kRealLight + kRealSkyF);
   }
@@ -229,6 +240,29 @@ void realBuild(const World& w) {
       at(6, 3, GL_BYTE, true, offsetof(RealVtx, t));
   at(7, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, c)), at(8, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, m));
   glDisableVertexAttribArray(5), glVertexAttrib4f(5, 0, 0, 0, 0);  // tells the shadow pass that nothing here has holes
+  if (!R.tvao) glGenVertexArrays(1, &R.tvao), glGenBuffers(1, &R.tvbo);
+  const ThingMesh tm = thingMesh(w, L,
+                                 {loadPicture(dir + "light.jpg"), loadPicture(dir + "way.jpg"), loadPicture(dir + "ground.jpg"),
+                                  loadPicture(dir + "groundway.jpg")},
+                                 S.o.texSize <= 512);
+  R.tn = (int)tm.v.size(), R.solid = tm.solid;
+  glBindVertexArray(R.tvao);
+  glBindBuffer(GL_ARRAY_BUFFER, R.tvbo);
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(tm.v.size() * sizeof(ThingVtx)), tm.v.data(), GL_STATIC_DRAW);
+  const int ts = sizeof(ThingVtx);
+  auto tat = [&](int i, int n, GLenum type, bool norm_, size_t o) {
+    glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, ts, (void*)o);
+  };
+  tat(0, 3, GL_FLOAT, false, 0), tat(1, 4, GL_BYTE, true, offsetof(ThingVtx, n)),
+      tat(2, 2, GL_UNSIGNED_SHORT, true, offsetof(ThingVtx, uv));
+  tat(3, 4, GL_UNSIGNED_BYTE, true, offsetof(ThingVtx, e));
+  if (R.tn && !R.things.id) {
+    const Picture c = thingPicture(dir);
+    R.things = tex(c.w, c.h, GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE, c.px.data(), true, false);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR),
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 5);
+  }
   glBindVertexArray(0);
   for (Tex* t : {&R.light, &R.way, &R.gLight, &R.gWay, &R.cover, &R.pano}) drop(*t);
   std::ifstream kf(dir + "light.txt");
@@ -309,6 +343,12 @@ void realDraw() {
   glBindVertexArray(R.vao);
   glDrawArrays(GL_TRIANGLES, 0, R.n);
   glDisable(GL_CULL_FACE);
+  if (R.tn) {
+    common(R.thing, R.light.id, R.way.id);
+    R.thing.tex("uThing", 15, R.things.id);
+    glBindVertexArray(R.tvao);
+    glDrawArrays(GL_TRIANGLES, 0, R.tn);
+  }
   common(R.ground, R.gLight.id, R.gWay.id);
   R.ground.tex("rCover", 15, R.cover.id), glUniform3fv(R.ground.at("rEdge"), 1, R.edge);
   drawBufs(S.ground, S.full, true, false), drawBufs(R.apron, S.full, true, false);
@@ -320,6 +360,7 @@ void realSky() {
 void realDepth() {
   glBindVertexArray(R.vao);
   glDrawArrays(GL_TRIANGLES, 0, R.n);
+  if (R.solid) glBindVertexArray(R.tvao), glDrawArrays(GL_TRIANGLES, 0, R.solid);
 }
 }  // namespace
 }  // namespace fpv

@@ -441,6 +441,53 @@ World World::load(const std::string& path) {
       return p;
     };
     for (auto& e : j.value("props", json::array())) place(e);
+    for (auto& e : j.value("things", json::array())) {
+      static const char* const names[kThings] = {"car",   "drum",  "drum_blue", "tyre", "desk",
+                                                 "chair", "shelf", "barrier",   "trunk"};
+      static const V3 sizes[kThings] = {{1.79, 4.38, 1.41}, {.56, .56, .88},  {.63, .64, .93},
+                                        {.60, .16, .60},    {2.0, .95, .79},  {.57, .68, 1.01},
+                                        {.51, .37, 1.13},   {1.55, .64, .83}, {4.05, 1.06, 1.06}};
+      ThingAt t;
+      const std::string type = e["type"];
+      t.kind = uint8_t(std::find(names, names + kThings, type) - names);
+      if (t.kind == kThings) throw std::runtime_error("unknown thing " + type);
+      const double x = e["at"][0], y = e["at"][1];
+      t.size = sizes[t.kind], t.scale = e.value("scale", 1.0);
+      t.q = Quat::axis({0, 0, 1}, e.value("yaw_deg", 0.0) * kPi / 180);
+      t.pos = {x, y, e.contains("z") ? e["z"].get<double>() : w.ground(x, y) - .01};
+      if (e.value("lie", false)) {  // on its side
+        t.pos += t.q.rot({0, t.size.z * t.scale / 2, t.size.y * t.scale / 2});
+        t.q = t.q * Quat::axis({1, 0, 0}, kPi / 2);
+      }
+      auto box = [&](V3 c, V3 s) {  // what a drone hits; nothing draws it as long as the pictures are there
+        std::vector<std::vector<V3>> f;
+        auto P = [&](int a, int b, int d) { return t.pos + t.q.rot((c + V3{a * s.x / 2, b * s.y / 2, d * s.z / 2}) * t.scale); };
+        f.push_back({P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1), P(1, -1, -1)}),
+            f.push_back({P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1)});
+        f.push_back({P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1)}),
+            f.push_back({P(1, 1, -1), P(-1, 1, -1), P(-1, 1, 1), P(1, 1, 1)});
+        f.push_back({P(-1, 1, -1), P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1)}),
+            f.push_back({P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), P(1, -1, 1)});
+        w.addSolid(f, std::vector<Color3>(6, Color3{88, 80, 70}));
+      };
+      const V3 z = t.size;
+      if (t.kind == tCar)
+        box({0, 0, .47}, {1.70, 4.30, .86}), box({0, .1, 1.12}, {1.35, 2.3, .52});
+      else if (t.kind == tChair)
+        box({0, 0, .26}, {.46, .46, .52}), box({0, .2, .75}, {.44, .10, .46});
+      else
+        box({0, 0, z.z / 2}, z * (t.kind == tDrum || t.kind == tDrumBlue ? .88 : .94));
+      keep.push_back({x, y, 1.5 * t.scale + 1});
+      w.things.push_back(t);
+    }
+    for (auto& e : j.value("decals", json::array())) {
+      const double a = e["yaw_deg"].get<double>() * kPi / 180;
+      w.decals.push_back(
+          {e["type"].get<uint8_t>(), {e["at"][0], e["at"][1], e["at"][2]}, {std::cos(a), std::sin(a), 0}, e["height"]});
+    }
+    for (auto& e : j.value("paved", json::array())) w.paved.push_back({e[0], e[1], e[2], e[3]});
+    for (auto& e : j.value("built", json::array())) w.built.push_back({e[0], e[1], e[2], e[3]});
+    for (auto& e : j.value("weeds", json::array())) w.weeds.push_back({{e[0], e[1], e[2]}, e[3], e[4]});
     std::vector<Gate> open;
     for (auto& e : j.value("gates", json::array())) {  // a gate is a prop with an opening
       PropDef p = place(e);

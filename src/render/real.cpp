@@ -138,9 +138,9 @@ std::vector<uint8_t> groundCover(const World& w, int n) {
       const double x = ((i + .5) / n * 2 - 1) * w.terrain.half, y = ((j + .5) / n * 2 - 1) * w.terrain.half;
       const double q = softNoise(x * .35, y * .35, 1) * .6 + softNoise(x * 1.1, y * 1.1, 2) * .4,
                    r = softNoise(x * .06, y * .06, 3);
-      const double yard = std::min({box(x, y, -57, 61, -21.5, -13.5), box(x, y, 6, 15, -130, -14), box(x, y, -57, -30.5, -14, 9),
-                                    box(x, y, 49, 57, -21, 30)}),
-                   house = std::min(box(x, y, -30, 48, -12, 12), box(x, y, -30, -12, 12, 22));
+      double yard = 1e3, house = 1e3;
+      for (auto& r : w.paved) yard = std::min(yard, box(x, y, r.x0, r.x1, r.y0, r.y1));
+      for (auto& r : w.built) house = std::min(house, box(x, y, r.x0, r.x1, r.y0, r.y1));
       const double asphalt = step(.9, -.9, yard + (q - .5) * 4.2 + (r > .62 ? (r - .62) * 14 : 0)),
                    gravel = std::max(step(5, .2, house + (q - .5) * 7), .75 * step(.60, .78, r + (q - .5) * .35)),
                    puddle = step(.66, .74, softNoise(x * .16 + 7, y * .16, 4) * .75 + q * .25) * step(3, -1, yard);

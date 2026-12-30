@@ -1,6 +1,7 @@
 // The photographic maps for weak computers: colour times light, two pictures per pixel and nothing else. Sun, sky and the
 // streaks of dirt are folded into one light picture while loading. Included by scene.cpp only.
-#include "real.h"
+#include <cstring>
+#include "things.h"
 namespace fpv {
 namespace {
 struct LowVtx {
@@ -11,16 +12,18 @@ struct LowVtx {
 static struct {
   uint32_t uid = 0;
   bool ok = false;
-  unsigned shader = 0, tex[kReals] = {}, detail = 0, light = 0, ground = 0, sky = 0, white = 0;
-  int mvp, eye, fog, params;
+  unsigned shader = 0, thing = 0, thingTex = 0, tex[kReals] = {}, detail = 0, light = 0, ground = 0, sky = 0, white = 0;
+  int mvp, eye, fog, params, tmvp, teye, tfog, tparams;
   struct Buf {
     unsigned vao = 0, vbo = 0;
     int n = 0;
-  } walls, floor, dome;
+  } walls, floor, dome, things;
   int first[kReals + 1] = {};
   float haze[3] = {};
   double open = 1, want = 1, look = 0, last = 0;
 } gR;
+constexpr double kLowLight = 5;  // brightest value of the folded light
+const V3 kLowSun{3.23, 2.87, 2.05};
 bool lowReal() { return gR.ok; }
 double sunShare(int v) { return clampv((v - 18) / 225., 0., 1.); }  // JPEG leaves a little noise where there is none
 double toLight(int v) { return std::pow(v / 255.0, 2.2); }
@@ -70,14 +73,20 @@ void lowShader() {
   gR.shader = rlLoadShaderCode(v.c_str(), f.c_str());
   gR.mvp = rlGetLocationUniform(gR.shader, "mvp"), gR.eye = rlGetLocationUniform(gR.shader, "eye");
   gR.fog = rlGetLocationUniform(gR.shader, "fog"), gR.params = rlGetLocationUniform(gR.shader, "params");
+  // The same for objects and plants, which carry their light in their corners.
+  auto swap = [](std::string s, const char* a, const char* b) { return s.replace(s.find(a), std::strlen(a), b); };
+  v = swap(v, "vertexColor.rgb*params.y", "vertexColor.rgb*vertexColor.rgb*vertexColor.rgb*params.y");
+  f = swap(f, "vec3 a=texture(texture0,t).rgb,e=texture(uLight,l).rgb;",
+           "vec4 k=texture(texture0,t);if(k.a<0.42)discard;vec3 a=k.rgb,e=vec3(1.0);");
+  gR.thing = rlLoadShaderCode(v.c_str(), f.c_str());
+  gR.tmvp = rlGetLocationUniform(gR.thing, "mvp"), gR.teye = rlGetLocationUniform(gR.thing, "eye");
+  gR.tfog = rlGetLocationUniform(gR.thing, "fog"), gR.tparams = rlGetLocationUniform(gR.thing, "params");
   const int zero = 0, one = 1;
   rlEnableShader(gR.shader);
   rlSetUniform(rlGetLocationUniform(gR.shader, "texture0"), &zero, RL_SHADER_UNIFORM_INT, 1);
   rlSetUniform(rlGetLocationUniform(gR.shader, "uLight"), &one, RL_SHADER_UNIFORM_INT, 1);
   rlDisableShader();
 }
-constexpr double kLowLight = 5;  // brightest value of the folded light
-const V3 kLowSun{3.23, 2.87, 2.05};
 void lowBuild(const World& w) {
   gR.uid = w.uid, gR.ok = false;
   if (w.light.empty()) return;
@@ -87,6 +96,33 @@ void lowBuild(const World& w) {
   const RealLayout L = realLayout(w);
   if (!lp || !wp || !gl || !gw || !sky) return;  // drawn like any other map then
   if (!gR.shader) lowShader();
+  {
+    const ThingMesh m = thingMesh(w, L, {lp, wp, gl, gw}, 1);
+    std::vector<LowVtx> v(m.v.size());
+    for (size_t i = 0; i < v.size(); i++) {
+      const ThingVtx& a = m.v[i];
+      LowVtx& o = v[i];
+      const V3 n{a.n[0] / 127., a.n[1] / 127., a.n[2] / 127.};
+      const double s = a.e[3] / 255. * std::max(0., dot(n, w.theme.sun)), sun[3] = {kLowSun.x, kLowSun.y, kLowSun.z};
+      for (int q = 0; q < 3; q++) {
+        o.p[q] = a.p[q];
+        const double e = a.e[q] / 255.;
+        o.c[q] = uint8_t(clampv(std::cbrt((e * e * e * 3 + .02 + sun[q] * s) / kLowLight), 0., 1.) * 255 + .5);
+      }
+      o.c[3] = 255, o.uv[0] = a.uv[0] / 65535.f, o.uv[1] = a.uv[1] / 65535.f, o.lm[0] = o.lm[1] = 0;
+    }
+    lowUpload(gR.things, v);
+    if (!gR.thingTex && !v.empty()) {
+      Picture c = thingPicture(dir);
+      if (c) {
+        gR.thingTex = rlLoadTexture(c.px.data(), c.w, c.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+        int k = 1;
+        rlGenTextureMipmaps(gR.thingTex, c.w, c.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, &k);
+        rlTextureParameters(gR.thingTex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
+        rlTextureParameters(gR.thingTex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR);
+      }
+    }
+  }
   if (lp.w != L.w || lp.h != L.h || wp.px.size() != lp.px.size()) return;
   double cube[256], curve[4096];
   for (int i = 0; i < 256; i++) cube[i] = i / 255. * (i / 255.) * (i / 255.) * 3;
@@ -291,6 +327,15 @@ void lowDraw(const World& w) {
   for (int i = 0; i < kReals; i++) draw(gR.walls, gR.first[i], gR.first[i + 1] - gR.first[i], gR.tex[i], gR.light);
   draw(gR.floor, 0, gR.floor.n, gR.detail, gR.ground);
   rlDisableBackfaceCulling();
+  if (gR.thingTex && gR.things.n) {
+    rlEnableShader(gR.thing);
+    const float a[3] = {(float)gEye.x, (float)gEye.y, (float)gEye.z}, p[4] = {(float)w.theme.fogDist, float(kLowLight), .92f, 0};
+    rlSetUniformMatrix(gR.tmvp, M);
+    rlSetUniform(gR.tfog, fog, RL_SHADER_UNIFORM_VEC4, 1), rlSetUniform(gR.teye, a, RL_SHADER_UNIFORM_VEC3, 1);
+    rlSetUniform(gR.tparams, p, RL_SHADER_UNIFORM_VEC4, 1);
+    draw(gR.things, 0, gR.things.n, gR.thingTex, gR.white);
+    rlEnableShader(gR.shader);
+  }
   set({0, 0, 0}, 1e6, 4, 0);  // the sky last, only where nothing else is
   draw(gR.dome, 0, gR.dome.n, gR.sky, gR.white);
   rlDisableVertexArray(), rlDisableVertexBuffer();

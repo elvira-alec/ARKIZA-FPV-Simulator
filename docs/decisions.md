@@ -205,6 +205,8 @@ The specification arrived incomplete: sections 10 to 12 and milestones 1 to 7 we
 
 ## 11. Third-party software
 
+Photographs, sky and scanned objects of the Abandoned Factory: polyhaven.com, CC0. Letters of its graffiti: Sedgwick Ave Display, Bangers and Rubik Bubbles (OFL), Permanent Marker (Apache 2.0). Lists in `tools/looks/` and `tools/things.py`.
+
 | Software | Licence | Use |
 |---|---|---|
 | Betaflight 4.5.2 | GPL-3.0 | Flight controller (separate program, with a small lockstep addition in `third_party/betaflight_sitl`) |

@@ -79,8 +79,34 @@ struct Theme {
   double fogDist = 700, peaks = 1;
   double skySun = 0;  // photographic maps: where the sun stands in the picture of the sky, degrees
 };
+// Photographic maps: scanned objects, painted walls and wild plants. The map files list them, tools/things.py makes them.
+enum Thing : uint8_t { tCar, tDrum, tDrumBlue, tTyre, tDesk, tChair, tShelf, tBarrier, tTrunk, kThings };
+struct ThingAt {
+  uint8_t kind;
+  V3 pos;  // middle of its foot
+  Quat q;
+  double scale;
+  V3 size;  // unscaled, before it was turned
+};
+struct Decal {
+  uint8_t kind;
+  V3 pos, n;  // middle, and where the wall faces
+  double h;
+};
+struct Weeds {
+  V3 c;
+  double r;
+  int n;
+};
 struct World {
   std::string id, name;
+  struct Area {
+    double x0, x1, y0, y1;
+  };
+  std::vector<Area> paved, built;  // photographic maps: asphalt, and houses with gravel around them
+  std::vector<ThingAt> things;
+  std::vector<Decal> decals;
+  std::vector<Weeds> weeds;  // besides those that grow on the ground by themselves
   std::string light;  // folder with the pictures of a photographic map, empty on all others
   uint32_t uid = 0;  // changes with every load, so renderers know when to rebuild
   Terrain terrain;

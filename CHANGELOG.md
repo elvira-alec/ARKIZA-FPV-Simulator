@@ -12,6 +12,9 @@ The newest part is shown in the game when it offers the update. One short line f
 - Plainer drone models for Low and for the distance.
 - Flight physics checked against logs of real racing flights: thrust when flying fast and in turns is closer to them, and more is lost in the drone's own downwash.
 - Tumbling, hard landings and very fast hits are calculated more precisely, and the physics needs less than half the computing time.
+- New map: Abandoned Factory. Crane hall, four-storey office block, boiler house and a hollow chimney, with photographed surfaces, peeling paint, worn edges, graffiti, wild plants, wrecks and furniture. Four tracks, one of them down through the chimney and one up through three broken floors.
+- The camera adapts when you fly from daylight into dark rooms, like a real one.
+- Fixed: a server on an Orange Pi or other ARM computer had many obstacles in slightly different places than the game, which could tug at drones online. Every computer has exactly the same maps now.
 
 ## 1.0.19
 - Analogue picture: more range, cleaner and with stronger colours when the signal is good.

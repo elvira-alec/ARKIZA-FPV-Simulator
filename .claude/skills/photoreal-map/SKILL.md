@@ -1,0 +1,60 @@
+---
+name: photoreal-map
+description: Build or change a photorealistic map for ARKIZA Flight Sim with the repo's own pipeline (CC0 photographs, scanned objects, plants, graffiti, baked light, tracks, a version for weak computers). Use whenever the user asks for a new map, a more realistic map, another bando, building or location, new props, graffiti or textures, or says a map looks fake, dark, blotchy or cartoonish, even if they do not name the pipeline.
+---
+# Photorealistic maps
+
+The first one is `data/maps/bando.json`; read it as the example. Principle: shapes stay simple, everything finer comes from
+pictures and from light worked out in advance. That is why it looks real and still runs on weak computers.
+
+## Parts
+
+| Part | Where |
+|---|---|
+| Map: theme, ground, props, tracks, `things`, `decals`, `weeds`, `paved`, `built` | `data/maps/MAP.json`, read in `src/core/world.cpp` |
+| Building made of boxes, walls with cuts, slabs, rods | `src/core/factory.cpp` (`wall`, `slab`, `block`, `rod`, `rubble`, `bars`, `rebar`) |
+| Surfaces | `tools/looks/MAP.json`, fetched by `tools/photographs.py` into `data/MAP/` |
+| Objects, plant cards, graffiti (shared by all maps) | `tools/things.py` into `data/things/`, placed by `src/render/things.cpp` |
+| Light | `tools/bake.sh`, `tools/bake.cpp` into `data/MAP/` |
+| Medium and above / Low | `src/render/hd_real.h` / `src/render/scene_real.h` |
+
+## Steps
+
+1. **Shape.** Write the building in its own file next to `factory.cpp`, real sizes in metres, and register its prop. Give faces
+   only the photographic materials (`rConcrete` to `rRubble` in `world.h`). Put `"photographs": "MAP"` into the map file.
+   Leave gaps of 2.5 m or more where tracks go. Add the new source to `CMakeLists.txt` and `tools/bake.sh`.
+2. **Surfaces.** Copy `tools/looks/bando.json`, choose Poly Haven names (all CC0) and look at the pictures side by side first:
+   brick with joints both ways, metal without long streaks (they turn into stripes on round bodies), nothing with a strong
+   colour cast (`desaturate`). Then `python3 -I tools/photographs.py CACHE MAP`. It prints the sun of the sky picture: put
+   its azimuth into `sky_sun_deg` and its elevation into the theme's `sun`.
+3. **Objects.** List `things`, `decals` and `weeds` in the map file. Decals need the exact plane of the wall (`at`) and the
+   direction it faces (`yaw_deg`); parts over a hole are left out by themselves. A new kind of object goes to the end of the
+   solids in `tools/things.py` AND of `enum Thing`, with name, size and collision box in `world.cpp`.
+4. **Tracks.** Then `build/x64/test_tracks data MAP`: it plans and flies every track with the 5-inch and the Air75.
+5. **Light.** `tools/bake.sh CACHE MAP 48` to look at (about a minute), 256 rays for a release. Needed after every change of
+   shapes or `things`; otherwise the game falls back to even light.
+6. **Look** at Low and High in the same spots: outside, a big room, the darkest corridor, the roof.
+   `fpv_client --local --map MAP --graphics 0 --photo ... --shot`.
+7. **Register**: `mapNames()` in `src/client/main.cpp`, `data/previews/MAP.png`, the map lists in `tests/test_core.cpp` and
+   `tests/test_tracks.cpp`, the shape number in `test_core.cpp`, `CHANGELOG.md`.
+8. **Release** game and server together, because both must have the same obstacles.
+
+## What went wrong before
+
+- Two calls of `b.rnd()` among the arguments of one function: compilers differ in their order, so the ARM server got other
+  obstacles than the players. Use `{ }` or separate lines. `test_core` compares the shapes.
+- Baker and game must agree on every texel: no decisions on the last bit of a sum in `realLayout`.
+- Dark rooms: light is stored as a cube root, dark texels get more rays, and a small floor of light keeps them from going black.
+- Black plants inside buildings: ground light is zero under a floor. Use `weeds` with the height of the floor.
+- An invisible body: a face without a photographic material is not drawn on these maps.
+- Bluish dry floors: rough surfaces must hardly reflect the sky.
+- Colour noise in dark JPEG light: colours are faded out in the dark.
+
+## Budget
+
+Everything for one map stays below about 7 MB. Relief at 512 px is enough for grass and asphalt. Low draws walls, ground,
+sky and objects with one or two pictures per pixel and no more than about 60,000 triangles.
+
+## Rights
+
+Only CC0 or own work; fonts under OFL or Apache. No real brands, no copied models of other simulators.

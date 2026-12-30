@@ -1,14 +1,18 @@
 #!/bin/sh
-# Works out the light of the abandoned factory and packs it: tools/bake.sh CACHE [rays]. CACHE as for photographs.py.
+# Works out the light of a photographic map and packs it: tools/bake.sh CACHE MAP [rays]. CACHE as for photographs.py.
+# 48 rays are enough to look at, 256 for a release.
 set -e
 cd "$(dirname "$0")/.."
 RL=${RAYLIB_SRC:-build/raylib/src}
-g++ -std=gnu++17 -O3 -march=native -ffp-contract=off -Isrc/core -Isrc/render -I"$RL" tools/bake.cpp src/render/real.cpp src/render/picture.cpp src/core/world.cpp src/core/scenery.cpp src/core/buildings.cpp src/core/landmarks.cpp src/core/factory.cpp -Ithird_party -lpthread -o "$1/fpv_bake"
-"$1/fpv_bake" data/maps/bando.json "$1/b" "${2:-256}" "$1/sky.pfm"
-python3 - "$1" <<'P'
+g++ -std=gnu++17 -O3 -march=native -ffp-contract=off -Isrc/core -Isrc/render -I"$RL" -Ithird_party tools/bake.cpp \
+  src/render/real.cpp src/render/things.cpp src/render/picture.cpp src/core/world.cpp src/core/scenery.cpp \
+  src/core/buildings.cpp src/core/landmarks.cpp src/core/factory.cpp -lpthread -o "$1/fpv_bake"
+"$1/fpv_bake" "data/maps/$2.json" "$1/$2" "${3:-256}" "$1/sky_$2.pfm"
+python3 - "$1" "$2" <<'P'
 import sys
 from PIL import Image
-for a, q in (('light', 88), ('way', 84), ('ground', 88), ('groundway', 84)):
-    Image.open(f'{sys.argv[1]}/b_{a}.ppm').save(f'data/bando/{a}.jpg', quality=q, optimize=True, subsampling=0)
-open('data/bando/light.txt', 'w').write(open(f'{sys.argv[1]}/b_key.txt').read())
+cache, name = sys.argv[1:]
+for a, q in (('light', 88), ('way', 78), ('ground', 88), ('groundway', 80)):
+    Image.open(f'{cache}/{name}_{a}.ppm').save(f'data/{name}/{a}.jpg', quality=q, optimize=True, subsampling=0)
+open(f'data/{name}/light.txt', 'w').write(open(f'{cache}/{name}_key.txt').read())
 P

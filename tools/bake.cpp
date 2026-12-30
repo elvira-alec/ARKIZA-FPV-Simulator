@@ -7,7 +7,7 @@
 #include <fstream>
 #include <functional>
 #include <thread>
-#include "real.h"
+#include "things.h"
 using namespace fpv;
 struct F3 {
   float x = 0, y = 0, z = 0;
@@ -19,7 +19,7 @@ static float lum(F3 c) { return c.x * .2126f + c.y * .7152f + c.z * .0722f; }
 static double lin(int v) { return std::pow(v / 255.0, 2.2); }
 struct Tri {
   V3 a, e1, e2, n;
-  int chart;  // -1: ground
+  int chart;  // -1: ground, -2: a thing
 };
 struct Node {
   float lo[3], hi[3];
@@ -158,6 +158,7 @@ static F3 leaving(const Tri& t, V3 p, V3 d) {  // what a surface sends back
   V3 n = t.n;
   F3 e;
   float s;
+  if (t.chart == -2) return {.025f, .022f, .02f};
   if (t.chart < 0) {
     if (n.z < 0) n = -n;
     const double x = (p.x / kGroundLight * .5 + .5) * G, y = (p.y / kGroundLight * .5 + .5) * G;
@@ -280,6 +281,15 @@ int main(int argc, char** argv) {
       T.push_back({a, W.verts[F.v0 + k] - a, W.verts[F.v0 + k + 1] - a, F.n, (int)i});
     }
   }
+  for (auto& s : W.solids)
+    for (uint32_t f = s.f0; s.hard && f < s.f0 + s.nf; f++) {
+      const Face& F = W.faces[f];
+      if (F.mat >= rConcrete && F.mat < rEnd) continue;
+      for (int k = 1; k + 1 < F.nv; k++) {
+        const V3 a = W.verts[F.v0];
+        T.push_back({a, W.verts[F.v0 + k] - a, W.verts[F.v0 + k + 1] - a, F.n, -2});
+      }
+    }
   const Terrain& t = W.terrain;
   for (int j = 0; j + 1 < t.n; j++)
     for (int i = 0; i + 1 < t.n; i++) {
@@ -401,7 +411,47 @@ int main(int argc, char** argv) {
     const float l = std::max(lum(gE[i]), 1e-4f);
     o[0] = by(gWay[i].x / l * .5 + .5), o[1] = by(gWay[i].y / l * .5 + .5), o[2] = by(gSun[i]);
   });
-  std::ofstream(out + "_key.txt") << L.key << "\n";
+  std::ofstream kf(out + "_key.txt");
+  kf << L.key << " " << thingsKey(W) << "\n";
+  Rng tr{4711};
+  for (auto& o : W.things) {  // the light that reaches each side of an object
+    F3 side[6], all;
+    bool ok[6] = {};
+    int got = 0;
+    float sun = 0;
+    const V3 half = o.size * (o.scale / 2);
+    for (int a = 0; a < 3; a++)
+      for (int g = 0; g < 2; g++) {
+        const int k = a * 2 + g;
+        V3 d;
+        d[a] = g ? -1 : 1;
+        const V3 n = o.q.rot(d);
+        int m = 0;
+        for (double q : {-.5, 0., .5}) {
+          V3 l = d * (half[a] + .12);
+          l[(a + 1) % 3] = q * half[(a + 1) % 3];
+          const V3 p = o.pos + o.q.rot(l + V3{0, 0, half.z});
+          V3 nn;
+          double deep;
+          if (n.z < -.7 || p.z < W.ground(p.x, p.y) + .03 || W.contact(p, .03, nn, deep)) continue;
+          side[k] = side[k] + gather(p, n, rays * 2, tr).e, m++;
+        }
+        if (m) side[k] = side[k] * (1.f / m), all = all + side[k], ok[k] = true, got++;
+      }
+    int tries = 0;
+    for (int i = 0; i < 40; i++) {
+      const V3 p = o.pos + o.q.rot({(tr() * 2 - 1) * half.x, (tr() * 2 - 1) * half.y, half.z}) +
+                   V3{0, 0, 1} * (std::max({half.x, half.y, half.z}) + .15);
+      V3 nn;
+      double deep;
+      if (!W.contact(p, .02, nn, deep)) sun += sunAt(p, W.theme.sun, 4, tr), tries++;
+    }
+    for (int k = 0; k < 6; k++) {
+      if (!ok[k]) side[k] = all * (.35f / std::max(got, 1));
+      kf << side[k].x << " " << side[k].y << " " << side[k].z << " ";
+    }
+    kf << (tries ? sun / tries : 0) << "\n";
+  }
   // Views for the author: OUT_viewN.ppm, no textures.
   struct View {
     V3 p;
