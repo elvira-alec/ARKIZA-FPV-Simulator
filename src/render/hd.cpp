@@ -1,6 +1,7 @@
 #include "hd.h"
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -36,7 +37,7 @@ Mat4 mul(const Mat4& a, const Mat4& b) {
 struct FrameData {  // std140, same order as in the shaders
   Mat4 vp, ivp, pvp, sm[2];
   float eye[4], peye[4], sun[4], sunCol[4], skyTop[4], skyLow[4], fogCol[4], waterCol[4], res[4], clip[4], terr[4], o1[4], o2[4],
-      o3[4], smr[4], o4[4];
+      o3[4], smr[4], o4[4], o5[4];
 };
 struct Prog {
   GLuint id = 0;
@@ -114,6 +115,7 @@ struct Gi {  // baked bounce light; the thread only touches this block
 struct State {
   HdOptions o;
   bool on = false, ready = false, tried = false, active = false;
+  bool traced = false;  // this picture is painted for the passes of hd_trace.h
   std::string why;
   Prog mat, noise, stat, terr, plant, sOnly, sDepth, pDepth, grass, sky, water, ao, rays, blur, down, resolve, steady, final_;
   GLuint ubo = 0, empty = 0, instBuf = 0, raw = 0;
@@ -123,7 +125,7 @@ struct State {
   double dt = 0;
   GLuint fCol = 0, fCopy = 0, fLdr = 0, fRefl = 0, fAny = 0;
   GLuint matA = 0, matB = 0, sm = 0, fSm = 0, g[3] = {};
-  int matSize = 0, smSize = 0;
+  int matSize = 0, smSize = 0, smLayers = 0;
   uint32_t uid = 0;
   int builtTrees = -1;
   std::vector<Buf> chunks, peaks, ground, waterB;
@@ -175,10 +177,18 @@ GLuint compile(GLenum kind, const std::string& s) {
   return id;
 }
 Prog link(const std::string& v, const std::string& f) {
+#ifdef FPV_COUNT  // for tools: every shader as a file, to be checked by glslangValidator
+  static int number = 0;
+  if (const char* d = getenv("FPV_SHADERS")) {
+    std::ofstream(std::string(d) + "/" + std::to_string(number) + ".vert") << v;
+    std::ofstream(std::string(d) + "/" + std::to_string(number++) + ".frag") << f;
+  }
+#endif
   Prog p;
   p.id = glCreateProgram();
   GLuint a = compile(GL_VERTEX_SHADER, v), b = compile(GL_FRAGMENT_SHADER, f);
   glAttachShader(p.id, a), glAttachShader(p.id, b);
+  glBindFragDataLocation(p.id, 0, "o");  // the picture itself, where a shader writes several
   glLinkProgram(p.id);
   glDeleteShader(a), glDeleteShader(b);
   GLint ok = 0;
@@ -704,13 +714,14 @@ void sizes(int w, int h) {
   target(S.fRefl, S.refl.id, rw, rh, S.reflD.id);
 }
 void shadowMap() {
-  if (S.smSize == S.o.shadowSize) return;
-  S.smSize = S.o.shadowSize;
+  const int layers = S.traced && S.o.rayShadows ? 4 : 2;  // with rays: again without what the rays find themselves
+  if (S.smSize == S.o.shadowSize && S.smLayers == layers) return;
+  S.smSize = S.o.shadowSize, S.smLayers = layers;
   if (S.sm) glDeleteTextures(1, &S.sm);
   glGenTextures(1, &S.sm);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D_ARRAY, S.sm);
-  glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24, S.smSize, S.smSize, 2, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT,
+  glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24, S.smSize, S.smSize, layers, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT,
                nullptr);
   for (GLenum p : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_2D_ARRAY, p, GL_LINEAR);
   for (GLenum p : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T}) glTexParameteri(GL_TEXTURE_2D_ARRAY, p, GL_CLAMP_TO_EDGE);
@@ -796,6 +807,7 @@ void drawBufs(const std::vector<Buf>& v, const Mat4& cull, bool persp, bool mirr
 }  // namespace
 }  // namespace fpv
 #include "hd_real.h"
+#include "hd_trace.h"
 namespace fpv {
 namespace {
 void shadows(V3 fwd) {
@@ -816,23 +828,27 @@ void shadows(V3 fwd) {
     m.m[12] = float(-dot(C, X) / R[c]), m.m[13] = float(-dot(C, Y) / R[c]), m.m[14] = float(dot(C, L) / 200), m.m[15] = 1;
     S.fr.sm[c] = m;
     glBindFramebuffer(GL_FRAMEBUFFER, S.fSm);
-    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, S.sm, 0, c);
-    glDrawBuffer(GL_NONE);
-    glReadBuffer(GL_NONE);
-    glViewport(0, 0, S.smSize, S.smSize);
-    glDepthMask(true);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(1.5f, 3);
-    S.sDepth.use(), S.sDepth.f("depthPass", 1), S.sDepth.m("lm", m);
-    drawBufs(S.chunks, m, false, false);
-    if (realMap(*S.world)) realDepth(m, false, c ? 0 : reliefReach());
-    drawBufs(S.peaks, m, false, false);
-    drawBufs(S.ground, m, false, false);
-    S.pDepth.use(), S.pDepth.f("depthPass", 1), S.pDepth.m("lm", m);
-    drawPlants(S.pDepth, m, false, false, c, 1e9);
-    glDisable(GL_POLYGON_OFFSET_FILL);
+    for (int only = 0; only < S.smLayers / 2; only++) {
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, S.sm, 0, c + only * 2);
+      glDrawBuffer(GL_NONE);
+      glReadBuffer(GL_NONE);
+      glViewport(0, 0, S.smSize, S.smSize);
+      glDepthMask(true);
+      glClear(GL_DEPTH_BUFFER_BIT);
+      glEnable(GL_DEPTH_TEST);
+      glEnable(GL_POLYGON_OFFSET_FILL);
+      glPolygonOffset(1.5f, 3);
+      S.sDepth.use(), S.sDepth.f("depthPass", 1), S.sDepth.m("lm", m);
+      if (!only) {
+        drawBufs(S.chunks, m, false, false);
+        if (realMap(*S.world)) realDepth(m, false, c ? 0 : reliefReach());
+      }
+      drawBufs(S.peaks, m, false, false);
+      drawBufs(S.ground, m, false, false);
+      S.pDepth.use(), S.pDepth.f("depthPass", 1), S.pDepth.m("lm", m);
+      drawPlants(S.pDepth, m, false, false, c, 1e9);
+      glDisable(GL_POLYGON_OFFSET_FILL);
+    }
   }
 }
 void sendFrame();
@@ -862,24 +878,25 @@ void opaque(bool mirror) {
     if (realMap(*S.world)) realDepth(S.full, true, reliefReach());
     glColorMask(true, true, true, true);
   }
-  S.stat.use(), S.stat.f("depthPass", 0);
+  Prog &stat = S.traced ? T.stat : S.stat, &plant = S.traced ? T.plant : S.plant, &terr = S.traced ? T.terr : S.terr;
+  stat.use(), stat.f("depthPass", 0);
   drawBufs(S.chunks, S.full, true, mirror);
   glDisable(GL_CULL_FACE);
   drawBufs(S.peaks, S.full, true, mirror);
-  S.plant.use(), S.plant.f("depthPass", 0);
-  drawPlants(S.plant, S.full, true, mirror, mirror ? 1 : 0, mirror ? 180 : 1e9);
+  plant.use(), plant.f("depthPass", 0);
+  drawPlants(plant, S.full, true, mirror, mirror ? 1 : 0, mirror ? 180 : 1e9);
   if (frozen())
     frozenDraw();
   else if (realMap(*S.world))
     realDraw();
   else {
-    S.terr.use(), S.terr.f("depthPass", 0);
+    terr.use(), terr.f("depthPass", 0);
     drawBufs(S.ground, S.full, true, mirror);
   }
   if (!mirror && S.o.grass && S.o.masks) {
     if (S.grassQ != S.o.grass) {
       S.grassQ = S.o.grass;
-      static const double gap[6] = {1, .85, .60, .44, .33, .26};
+      static const double gap[7] = {1, .85, .60, .44, .33, .26, .215};
       auto p = hd::poissonDisk(12, gap[S.o.grass], 11);
       std::vector<float> f;
       for (auto& q : p) f.insert(f.end(), {(float)q.x, (float)q.y, (float)q.z, float(hash01((uint32_t)f.size(), 2, 2) * 6.28)});
@@ -901,10 +918,11 @@ void opaque(bool mirror) {
       glVertexAttribPointer(6, 4, GL_FLOAT, false, 16, nullptr);
       glVertexAttribDivisor(6, 1);
     }
-    static const double far_[6] = {0, 26, 38, 52, 72, 105};
+    static const double far_[7] = {0, 26, 38, 52, 72, 105, 105};
     const double R = far_[S.o.grass] * S.o.range;
-    Prog& blades = realMap(*S.world) && S.o.fine ? realGrass() : S.grass;
+    Prog& blades = realMap(*S.world) && S.o.fine ? realGrass() : S.traced ? T.grass : S.grass;
     blades.use();
+    if (S.traced) traceWash(blades);
     glBindVertexArray(S.grassB.vao);
     const World& w = *S.world;
     for (int j = (int)std::floor((S.eye.y - R) / 12); j * 12 < S.eye.y + R; j++)
@@ -1093,6 +1111,9 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   set(fr.o4, photoLook(), 1.95, 0, S.o.fine);
   if (realMap(world)) fr.o4[0] = 1, fr.o4[1] = S.o.fine ? 1.95f : 1.75f, fr.o4[2] = 1, fr.o3[3] = 0;
   S.dt = dt;
+  S.traced = traceBegin(world, w, h);
+  if (S.traced) set(fr.o5, S.o.rayShadows ? 2 : 0, S.o.mist * .01, S.o.rayMirrors ? S.o.rain * .01 : 0, S.o.rayMirrors), fr.o3[3] = S.o.cloudShadows;
+  else set(fr.o5, 0, 0, 0, 0);
   S.active = true;
   return true;
 }
@@ -1114,9 +1135,10 @@ static void draw() {
   for (auto& b : S.waterB) wet = wet || inside(S.full, b.lo - V3{0, 0, .2}, b.hi + V3{0, 0, .2}, true);
   const bool mirror = wet && S.eye.z > S.world->waterZ + .02 && S.o.reflections;
   sendFrame();
-  glBindFramebuffer(GL_FRAMEBUFFER, S.fCol);
+  glBindFramebuffer(GL_FRAMEBUFFER, S.traced ? T.fG : S.fCol);
   glViewport(0, 0, w, h);
   opaque(false);
+  if (S.traced) traceLight(), glBindFramebuffer(GL_FRAMEBUFFER, S.fCol), glViewport(0, 0, w, h);
   if (wet) {  // and hidden by nothing: the graphics card finds out and leaves out the mirror picture and the copy otherwise
     if (!S.seen) glGenQueries(1, &S.seen);
     glBeginQuery(GL_SAMPLES_PASSED, S.seen);
@@ -1137,7 +1159,7 @@ static void draw() {
     sendFrame();
     glBindFramebuffer(GL_FRAMEBUFFER, S.fRefl);
     glViewport(0, 0, S.refl.w, S.refl.h);
-    opaque(true);
+    S.traced && S.o.rayMirrors ? tracePlants() : opaque(true);
     std::memcpy(S.fr.o3, keep, 16), std::memcpy(S.fr.o1, k1, 16), std::memcpy(S.fr.res, r, 16);
   }
   if (wet) {
@@ -1146,16 +1168,18 @@ static void draw() {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, S.fCol);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, S.fCopy);
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-    glBindFramebuffer(GL_FRAMEBUFFER, S.fCol);
-    S.water.use();
-    S.water.tex("uCol", 0, S.col2.id), S.water.tex("uDep", 1, S.dep2.id), S.water.tex("uRef", 2, S.refl.id),
-        S.water.tex("uFlow", 3, S.flow.id);
-    S.water.f("hasRef", mirror);
+    glBindFramebuffer(GL_FRAMEBUFFER, S.traced ? T.fG : S.fCol);
+    Prog& water = S.traced ? T.water : S.water;
+    water.use();
+    water.tex("uCol", 0, S.col2.id), water.tex("uDep", 1, S.dep2.id), water.tex("uRef", 2, S.refl.id),
+        water.tex("uFlow", 3, S.flow.id);
+    water.f("hasRef", mirror);
     drawBufs(S.waterB, S.full, true, false);
     glEndConditionalRender();
   }
   glDisable(GL_DEPTH_TEST);
   glDepthMask(false);
+  if (S.traced) traceMirrors();
   auto blur = [&](Tex* t) {
     S.blur.use();
     for (int i = 0; i < 2; i++) {
@@ -1173,8 +1197,9 @@ static void draw() {
   }
   if (S.o.rays && S.o.shadows) {
     target(S.fAny, S.raysT[0].id, S.raysT[0].w, S.raysT[0].h);
-    S.rays.use(), S.rays.tex("uDep", 0, S.dep.id),
-        S.rays.f("steps", S.o.rays == 1   ? 12.f
+    Prog& rays = S.traced ? T.rays : S.rays;
+    rays.use(), rays.tex("uDep", 0, S.dep.id),
+        rays.f("steps", S.o.rays == 1   ? 12.f
                           : S.o.rays == 2 ? 24.f
                           : S.o.rays == 3 ? 48.f
                                           : 80.f);
@@ -1201,15 +1226,17 @@ static void draw() {
   if (realMap(*S.world)) realEye(S.dt);
   glBindFramebuffer(GL_FRAMEBUFFER, S.fAny);  // resolve without the depth buffer attached, it is being read
   target(S.fAny, S.ldr.id, w, h);
-  S.resolve.use();
-  S.resolve.tex("uCol", 0, S.col.id), S.resolve.tex("uDep", 1, S.dep.id), S.resolve.tex("uAo", 2, S.aoT[0].id),
-      S.resolve.tex("uRays", 3, S.raysT[0].id);
+  Prog& resolve = S.traced ? T.resolve : S.resolve;
+  resolve.use();
+  resolve.tex("uCol", 0, S.col.id), resolve.tex("uDep", 1, S.dep.id), resolve.tex("uAo", 2, S.aoT[0].id),
+      resolve.tex("uRays", 3, S.raysT[0].id);
+  if (S.traced) resolve.tex("gM", 15, T.gM.id), resolve.f("lens", renderOptions().game ? 0.f : S.o.lens * .02f);
   glActiveTexture(GL_TEXTURE0 + 14);
   glBindTexture(GL_TEXTURE_2D, S.bloom[0].id);
-  glUniform1i(S.resolve.at("uBloom"), 14);
-  if (realMap(*S.world)) S.resolve.tex("uEye", 13, R.open.id);
-  S.resolve.f("veil", S.o.bloom * .02f), S.resolve.f("contact", S.o.shadows > 3);
-  S.resolve.f("k", S.o.ao ? 1.f : 0.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f, S.o.exposure * .0056f * gameEye(*S.world, S.dt));
+  glUniform1i(resolve.at("uBloom"), 14);
+  if (realMap(*S.world)) resolve.tex("uEye", 13, R.open.id);
+  resolve.f("veil", S.o.bloom * .02f), resolve.f("contact", S.o.shadows > 3);
+  resolve.f("k", !S.o.ao ? 0.f : S.traced && S.o.rayLight ? .5f : 1.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f, S.o.exposure * .0056f * gameEye(*S.world, S.dt));
   full();
   if (steady()) {
     const int o = S.turn ^= 1;
@@ -1222,8 +1249,9 @@ static void draw() {
   }
   target(S.fLdr, 0, w, h);
   // hand back to rlgl as it expects things
+  if (S.traced) traceDone();
   glBindSampler(10, 0);
-  for (int i = 14; i >= 0; i--) glActiveTexture(GL_TEXTURE0 + i), glBindTexture(GL_TEXTURE_2D, 0);
+  for (int i = 15; i >= 0; i--) glActiveTexture(GL_TEXTURE0 + i), glBindTexture(GL_TEXTURE_2D, 0);
   glBindVertexArray(0), glUseProgram(0), glBindBuffer(GL_ARRAY_BUFFER, 0);
   glEnable(GL_BLEND);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1237,9 +1265,11 @@ static void end() {
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)S.out);
   glViewport(0, 0, S.w, S.h);
   sendFrame();
-  S.final_.use();
-  S.final_.tex("uTex", 0, S.ldr.id), S.final_.tex("uDep", 1, S.dep.id);
-  S.final_.f("k", S.o.fxaa && !steady(), S.o.blur * .01f, renderOptions().game ? 0.f : S.o.lens * .01f, S.o.sharpen * .01f);
+  Prog& final_ = S.traced ? T.final_ : S.final_;
+  final_.use();
+  final_.tex("uTex", 0, S.ldr.id), final_.tex("uDep", 1, S.dep.id);
+  if (S.traced) traceMovers(final_);
+  final_.f("k", S.o.fxaa && !steady(), S.o.blur * .01f, renderOptions().game ? 0.f : S.o.lens * .01f, S.o.sharpen * .01f);
   full();
   for (int i = 1; i >= 0; i--) glActiveTexture(GL_TEXTURE0 + i), glBindTexture(GL_TEXTURE_2D, 0);
   glBindVertexArray(0), glUseProgram(0);
@@ -1383,5 +1413,8 @@ void hdSet(const HdOptions& o, bool on) {
 }
 bool hdOn() { return S.on && S.ready; }
 bool hdPainting() { return S.on && S.world && toFreeze(); }
-const char* hdInfo() { return S.on && S.gi && !S.gi->done ? "calculating bounce light" : ""; }
+const char* hdInfo() { return S.on && S.gi && !S.gi->done ? "calculating bounce light" : S.on && T.job ? "sorting triangles for the rays" : ""; }
+const char* hdTraceProblem() { return T.problem.empty() ? nullptr : T.problem.c_str(); }
+bool hdTraced() { return hdOn() && S.traced && S.o.rayShadows; }
+void hdDrones(const std::vector<HdDrone>& d) { T.before = std::move(T.drones), T.drones = d; }
 }  // namespace fpv

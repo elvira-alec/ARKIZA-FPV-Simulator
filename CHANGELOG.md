@@ -12,6 +12,8 @@ The newest part is shown in the game when it offers the update. One short line f
 - Realistic look on High, Ultra and Extreme: thin meadow grass, rocky mountains, clear air and rich colours like good drone footage.
 - Photographed maps have real damage now, as shapes and not as a picture: chipped corners, plaster falling off in sheets over brick and stone, rubble and dirt where walls meet the ground, ragged tops on ruins, plants in clumps.
 - New graphics level Extreme performance: paints the Extreme light, shadows and stains of the whole map once while loading, then only looks them up. Needs no larger download.
+- New graphics level extreme+ for strong graphics cards: ray traced shadows, mirrors and close light, wet ground, mist and cloud shadows, each with its own switch. Returns to Extreme if the card cannot run it.
+- Browser version: build errors fixed.
 - Ultra and Extreme: sharp sun shadows and steady thin edges, Extreme adds grain close up. New graphics setting Fine detail.
 - Missions: always three to choose from, easy, medium and hard, with levels and titles.
 - Six contracts, small stories in stages: follow a signal to a hidden place, switch things in the right order, scan, deliver parcels, get out in time, chase a light.

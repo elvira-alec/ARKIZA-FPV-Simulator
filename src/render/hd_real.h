@@ -14,11 +14,11 @@ float jig(){return igt(gl_FragCoord.xy)*6.2832;}
 float crisp(vec3 wp,vec3 n,int taps){ // as sharp as the sun really is: a pipe close by keeps its shadow, a roof far above has a soft edge
  float a=jig();mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));vec3 p=(sm[0]*vec4(wp+n*.03,1.)).xyz*.5+.5;
  if(all(greaterThan(p,vec3(.01)))&&all(lessThan(p,vec3(.99)))){float s=0.,k=0.;
-  for(int i=0;i<taps;i++){float z=texture(uSmRaw,vec3(p.xy+R*PD[i]*.11/smr.x,0.)).r;if(z<p.z-.00015)s+=z,k+=1.;}
+  for(int i=0;i<taps;i++){float z=texture(uSmRaw,vec3(p.xy+R*PD[i]*.11/smr.x,o5.x)).r;if(z<p.z-.00015)s+=z,k+=1.;}
   if(k<.5)return 1.;float r=clamp((p.z-s/k)*400.*.0055,.010,.10)/smr.x;
-  s=0.;for(int i=0;i<taps;i++)s+=texture(uSm,vec4(p.xy+R*PD[i+16-taps]*r,0.,p.z-.0001));return s/float(taps);}
+  s=0.;for(int i=0;i<taps;i++)s+=texture(uSm,vec4(p.xy+R*PD[i+16-taps]*r,o5.x,p.z-.0001));return s/float(taps);}
  p=(sm[1]*vec4(wp+n*.18,1.)).xyz*.5+.5;if(any(lessThan(p,vec3(.01)))||any(greaterThan(p,vec3(.99))))return -1.;
- float s=0.;for(int i=0;i<4;i++)s+=texture(uSm,vec4(p.xy+R*PD[i*3]*smr.z*.8,1.,p.z-.0003));return s*.25;}
+ float s=0.;for(int i=0;i<4;i++)s+=texture(uSm,vec4(p.xy+R*PD[i*3]*smr.z*.8,1.+o5.x,p.z-.0003));return s*.25;}
 )";
 // Shared by walls and ground.
 inline const char* kRealLight = R"(
@@ -28,12 +28,26 @@ const float DEP[13]=float[13](.012,.022,.022,.007,.016,.003,.045,.010,.004,.012,
 const float RG[13]=float[13](.86,.80,.88,.62,.90,.72,.60,.85,.28,.92,.92,.84,.95);
 vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);} // some light always finds its way in
 vec3 skyAt(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,-1.,1.))/PI*16./9.;vec3 c=textureLod(rSky,vec2(u,min(v,.93)),l).rgb;return c*c*4.;}
-float sunReal(vec3 wp,vec3 n,float baked){float b=sat((baked-.07)/.88);if(o4.w<1.5||o1.x<.5)return b; // nothing here moves, so the baked shadow is free
+#ifdef TRACED
+float gOwn=1.; // sun that the relief leaves to itself
+vec4 gloss(vec3 c,vec3 E,vec3 rc,vec3 lit,vec3 n,vec3 g,float rough,float fr){float keep=o5.w<.5?1.:smoothstep(.45,.70,rough);tell(n,g,lit*gOwn,rough,fr*(1.-keep),lum(E));return vec4(c+rc*fr*keep,1.);}
+#endif
+float sunReal(vec3 wp,vec3 n,float baked){float b=sat((baked-.07)/.88);
+#ifdef TRACED
+ float cs=cloudShade(wp),q=o1.x<.5?-1.:crisp(wp,n,6);return cs*(q<0.?b:q*smoothstep(0.,o5.x>.5?.05:.14,b)); // walls and things are left to the rays
+#endif
+ if(o4.w<1.5||o1.x<.5)return b; // nothing here moves, so the baked shadow is free
  float s=crisp(wp,n,8);return s<0.?b:s*smoothstep(0.,.14,b);} // edges a hand wide are better from the shadow map
 vec2 dig(vec2 u,float L,vec3 v,float dep,float d,vec2 dx,vec2 dy){ // relief: march the view ray through the heights
  float f=sat((22.-d)/9.)*o1.y;if(f<4.||v.z<.08)return u;float n=floor(mix(f,f*.5,v.z));vec2 st=-v.xy/v.z*dep/n;st*=min(1.,.6/max(length(v.xy/v.z)*.2,.01));float h=1.,dh=1./n,k=1.,pk=1.,ph=1.;vec2 q=u;
  for(float i=0.;i<n;i++){k=textureGrad(rN,vec3(q,L),dx,dy).b;if(k>=h)break;ph=h;pk=k;q+=st;h-=dh;}
  float a=k-h,b=ph-pk;return a<0.?q:q-st*clamp(a/max(a+b,1e-3),0.,1.);}
+#ifdef TRACED
+float pools(vec2 p,float ht){return texture(uNoise,p*.045+.6).g*.62+texture(uNoise,p*.17+.1).r*.26-ht*.20;} // water after the rain fills the joints first
+float own(vec2 u,float L,vec3 l,float dep,float h,float d,vec2 dx,vec2 dy){ // from the bottom of a joint towards the sun: does the next stone hide it
+ float f=sat((20.-d)/8.)*step(57.,o1.y);if(f<=0.||l.z<.04)return 1.;vec2 st=l.xy/l.z*dep*(1.-h);st*=min(1.,.09/max(length(st),1e-5));float s=0.,j=igt(gl_FragCoord.xy);
+ for(int i=0;i<10;i++){float k=(float(i)+j+.3)/10.;s=max(s,(textureGrad(rN,vec3(u+st*k,L),dx,dy).b-h-(1.-h)*k-.03)*(1.-k*.6));}return 1.-f*sat(s*7.);}
+#endif
 vec4 shine(vec3 wp,vec3 N,vec3 g,vec3 V,vec3 T,vec3 B,vec3 alb,vec3 n,float rough,float f0,float cav,vec3 E,vec2 way,float baked,float open){
  float lit=clamp(g.z+dot(g.xy,way)*1.5,.22,2.);vec3 ind=E*lit*cav;
  float nl=max(dot(n,sun.xyz),0.),vis=dot(N,sun.xyz)>.01?sunReal(wp,N,baked):0.;vec3 S=sunCol.rgb*vis;
@@ -41,6 +55,9 @@ vec4 shine(vec3 wp,vec3 N,vec3 g,vec3 V,vec3 T,vec3 B,vec3 alb,vec3 n,float roug
  vec3 c=alb*S*nl+S*nl*min(a*a/(PI*D*D)*(f0+(1.-f0)*pow(sat(1.-dot(H,V)),5.))/(4.*mix(nv,1.,a)*mix(max(nl,.02),1.,a)+.02),12.);
  vec3 R=reflect(-V,n);float fr=(f0+(1.-f0)*pow(1.-nv,5.))*pow(1.-rough*.92,1.7);
  vec3 rc=mix(E*.8,skyAt(vec3(R.xy,abs(R.z)),1.+rough*7.),open);
+#ifdef TRACED
+ return gloss(ind*alb,ind,rc,c,n,N,rough,fr*cav);
+#endif
  vec3 amb=ind*alb+rc*fr*cav;c+=amb;return vec4(c,lum(amb)/max(lum(c),1e-4));}
 )";
 inline const char* kRealF = R"(
@@ -93,12 +110,19 @@ void main(){
   float r=smoothstep(.03,0.,e)*sat(1.3-d*.06);vec3 out_=normalize(V-N*dot(V,N)+1e-4);g+=vec2(dot(out_,T),dot(out_,B))*r*.5;}
  if(o4.x>.5&&li==1&&!wall&&N.z>0.){ // puddles, where the roof lets the rain in
   float p=texture(uNoise,wp.xy*.052+.21).r*.7+mid.r*.25-ht*.10;wet=smoothstep(.505,.55,p);}
+#ifdef TRACED
+ if(o5.z>0.&&N.z>.2&&li!=5&&li!=6&&li!=7){float sky=sat(lum(lit3(texture(rL,lm).rgb))*2.-.5)*o5.z,po=N.z>.98?smoothstep(.50-.22*o5.z,.56-.22*o5.z,pools(wp.xy,ht))*step(.01,sky):0.;
+  alb*=mix(1.,.72,sky);rough=mix(rough,min(rough,.50),sky);wet=max(wet,po);}
+#endif
  if((li==9||li==0)&&N.z>.6){float mo=smoothstep(.62,.95,N.z)*smoothstep(.56,.76,big.b*.6+mid.r*.45)*texture(rW,lm).b*rWear;alb=mix(alb,vec3(.060,.078,.022)*(.6+ht),mo*.7);}
  alb*=mix(1.,.55,wet);rough=mix(rough,.07,smoothstep(.4,1.,wet));g*=1.-smoothstep(.5,1.,wet);f0=mix(f0,.03,wet);
  g=clamp(g,vec2(-.95),vec2(.95));vec3 gn=normalize(vec3(g,1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
  if(o4.w>1.5&&li!=5&&li!=6&&li<9)alb*=mix(vec3(1.),textureLod(rA,vec3(u.yx*.31+.4,L),4.5).rgb/rMean[li],.45*sat(d/16.-.25)); // hides the repeat
  if(o4.w>2.5&&d<5.){float cl=sat(1.6-d*.4)*(1.-wet);vec2 uf=u*5.3+.17;alb*=mix(vec3(1.),clamp(texture(rA,vec3(uf,L)).rgb/rMean[li],.4,1.9),.38*cl);g+=(texture(rN,vec3(uf,L)).xy*2.-1.)*.55*cl;} // grain where the photograph runs out of pixels
  g=clamp(g,vec2(-.95),vec2(.95));gn=normalize(vec3(g,1.));n=normalize(T*gn.x+B*gn.y+N*gn.z);
+#ifdef TRACED
+ gOwn=own(u,L,vec3(dot(sun.xyz,T),dot(sun.xyz,B),dot(sun.xyz,N)),DEP[li]/TL[li],ht,d,dx/TL[li],dy/TL[li]);
+#endif
  vec3 E=lit3(texture(rL,lm).rgb);vec3 W=texture(rW,lm).rgb;float cav=mix(1.,.62+.38*smoothstep(.0,.55,ht),1.-wet);
  float open=sat(lum(E)*1.3-.25)*step(-.2,N.z);
  o=shine(wp,N,gn,V,T,B,alb,n,rough,f0,cav,E,W.xy*2.-1.,W.b,open);}
@@ -127,13 +151,20 @@ void main(){
  vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));vec2 dx=dFdx(pw),dy=dFdy(pw);
  for(int i=0;i<3;i++){w[i]=k[i];hs[i]=-9.;if(w[i]<.02)continue;float t=TL[int(ly[i])];vec2 u=pw/t;u=dig(u,ly[i],v3,DEP[int(ly[i])]/t,d*1.4,dx/t,dy/t);
   As[i]=textureGrad(rA,vec3(u,ly[i]),dx/t,dy/t).rgb;vec3 C=textureGrad(rN,vec3(u,ly[i]),dx/t,dy/t).rgb;
-  vec2 u2=pw.yx/t*.23+.4;As[i]*=mix(vec3(1.),textureGrad(rA,vec3(u2,ly[i]),dy/t*.23,dx/t*.23).rgb/rMean[int(ly[i])],.6*sat(d/25.+.15)); // hides the repeat
+  vec2 u2=pw.yx/t*.23+.4;
+#ifdef TRACED
+  if(w[i]>.5)gOwn=own(u,ly[i],vec3(dot(sun.xyz,T),dot(sun.xyz,B),dot(sun.xyz,N)),DEP[int(ly[i])]/t,C.b,d,dx/t,dy/t);
+#endif
+  As[i]*=mix(vec3(1.),textureGrad(rA,vec3(u2,ly[i]),dy/t*.23,dx/t*.23).rgb/rMean[int(ly[i])],.6*sat(d/25.+.15)); // hides the repeat
   gs[i]=C.xy*2.-1.;hs[i]=w[i]*1.6+C.b*.55+(i==2?.10*(mid.r-.5):0.);mx=max(mx,hs[i]);gs[i]*=i==2?1.:1.2;w[i]=C.b;}
  for(int i=0;i<3;i++){float m=max(hs[i]-mx+.16,0.);if(m<=0.)continue;alb+=As[i]*m;g+=gs[i]*m;ht+=w[i]*m;rough+=RG[int(ly[i])]*m;sum+=m;}
  alb/=sum;g/=sum;ht/=sum;rough/=sum;
  vec3 green=mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid.g);alb*=mix(mix(vec3(.72),vec3(1.10),smoothstep(.3,.7,big.g*.5+mid.b*.5)),green,k.b);
  snow=smoothstep(.3,.7,snow+.35*(mid.g-.5)+.3*(big.b-.5)-ht*.15*(1.-snow));alb=mix(alb,vec3(.70,.74,.80)*mix(.9,1.05,mid.r),snow);g*=1.-.75*snow;rough=mix(rough,.6,snow);
  float wet=smoothstep(.45,.62,k.a+.25*(mid.r-.5)-ht*.12*(1.-k.a))*sat(1.-k.b*2.);float damp=smoothstep(.05,.5,k.a);
+#ifdef TRACED
+ if(o5.z>0.){float hard=sat(1.-k.b*1.6)*(1.-snow)*sat(N.z*20.-18.6);wet=max(wet,hard*mix(.55,1.,k.x)*smoothstep(.50-.22*o5.z,.56-.22*o5.z,pools(p,ht)));damp=max(damp,hard*o5.z);rough=mix(rough,min(rough,.48),hard*o5.z);}
+#endif
  alb*=mix(1.,.55,damp);rough=mix(rough,.05,wet);g*=1.-wet;
  vec3 gn=normalize(vec3(clamp(g,-.9,.9),1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
  vec2 l=p/rGl*.5+.5;float out_=smoothstep(rGl-8.,rGl-1.,max(abs(p.x),abs(p.y)));vec3 E=texture(rL,clamp(l,.004,.996)).rgb;E=lit3(E);vec3 W=texture(rW,clamp(l,.004,.996)).rgb;
@@ -143,6 +174,9 @@ void main(){
 // Meadow of thin blades. It takes colour and light from the ground it stands on, so that it has no border far away.
 inline const char* kRealGrassV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec3 aUv;layout(location=2) in vec3 aN;layout(location=6) in vec4 iP;
+#ifdef WASH
+uniform vec4 wash; // under the drone: place, strength
+#endif
 uniform vec4 tile;uniform sampler2D rCover,rL,rW;uniform vec3 rMean[13];uniform float rLush,rGl;out vec3 wp;out vec3 vn;out vec3 uv;flat out vec3 vc;flat out vec4 ve;
 vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);}
 void main(){vec2 o=tile.xy+iP.xy;vec4 s=textureLod(rCover,o/terr.x*.5+.5,0.);float d=distance(o,eye.xy),big_=textureLod(uNoise,o*.021,0.).r,mid_=textureLod(uNoise,o*.13+.2,0.).g,tall=textureLod(uNoise,o*.043+.6,0.).b;
@@ -150,7 +184,12 @@ void main(){vec2 o=tile.xy+iP.xy;vec4 s=textureLod(rCover,o/terr.x*.5+.5,0.);flo
  if(k<=.01||z<sun.w+.15||max(abs(o.x),abs(o.y))>rGl-3.){gl_Position=vec4(2.,2.,2.,1.);return;}
  float c=cos(iP.w),sn=sin(iP.w);vec3 p=aP*(.75+.5*iP.z)*vec3(.92,.92,mix(.30,1.,tall*tall*.9+.35*fract(iP.z*5.1))*k*.92);p.xy=mat2(c,sn,-sn,c)*p.xy;
  float t=eye.w;vec2 gu,w=vec2(sin(t*1.7+o.x*.35+o.y*.2),cos(t*1.3+o.y*.4))*.5+.35*((gu=textureLod(uNoise,o*.02+t*.04,0.).rg)*2.-1.);
- p.xy+=w*o3.y*.14*aUv.y*aUv.y*(.4+tall);wp=vec3(o,z-.02)+p;vn=normalize(vec3(mat2(c,sn,-sn,c)*aN.xy,.9));uv=vec3(aUv.xy,1.);
+ p.xy+=w*o3.y*.14*aUv.y*aUv.y*(.4+tall);
+#ifdef WASH
+ float cl=textureLod(uNoise,o*.23+.31,0.).b,cs=textureLod(uNoise,o*.71,0.).r;p.z*=mix(.45,1.60,smoothstep(.25,.80,cl*.7+cs*.3)); // tufts and hollows
+ vec2 wq=o-wash.xy;float wl=length(wq),wk=wash.w*exp(-wl*wl*.45)*exp(-max(wash.z-z,0.)*.55)*aUv.y;p.xy+=wq/max(wl,.05)*wk*(.20+.05*sin(t*31.+o.x*9.)+.04*sin(t*23.+o.y*7.));p.z*=1.-.55*wk;
+#endif
+ wp=vec3(o,z-.02)+p;vn=normalize(vec3(mat2(c,sn,-sn,c)*aN.xy,.9));uv=vec3(aUv.xy,1.);
  vec2 l=clamp(o/rGl*.5+.5,.004,.996);ve=vec4(lit3(textureLod(rL,l,0.).rgb),textureLod(rW,l,0.).b);
  vec3 green=mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big_)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid_);
  vc=rMean[12]*green*vec3(.90,1.04,.88)*mix(.85,1.25,fract(iP.z*13.7))*(1.+(gu.x-.5)*.25*o3.y);gl_Position=vp*vec4(wp-eye.xyz,1.);}
@@ -161,9 +200,18 @@ void main(){vec4 A=texture(uA,vec3(uv.xy,20.));vec2 fx=fwidth(uv.xy)*float(textu
  if(A.a<(o4.w>1.5?.16+.62*jig()/6.2832:.40))discard;
  vec3 V=eye.xyz-wp;float d=length(V);V/=d;float up=uv.y,b=sat((ve.a-.07)/.88);
  if(o1.x>.5){float s=o4.w>1.5?crisp(wp,vec3(0,0,1),4):cascade(0,wp,vec3(0,0,1),jig(),3);if(s>=0.)b=s*smoothstep(0.,.14,b);}
+#ifdef TRACED
+ b*=cloudShade(wp);
+#endif
  vec3 alb=vc*mix(.55,1.9,A.r);alb=mix(alb,vec3(lum(alb))*vec3(1.6,1.32,.80),A.g*mix(.85,.40,abs(rLush)));float deep=mix(mix(.28,1.12,smoothstep(0.,.75,up)),1.,sat(d/60.));
  vec3 n=normalize(vec3(vn.xy*(dot(vn,V)<0.?-.55:.55),1.));float nl=sat(dot(n,sun.xyz)*.8+.12),th=pow(sat(-dot(V,sun.xyz)),3.)*up;
  vec3 amb=ve.rgb*alb*deep,S=sunCol.rgb*b*mix(deep,1.,.3);vec3 c=amb+alb*S*nl+sqrt(alb)*alb*vec3(1.5,1.6,.7)*S*th*1.4;
+#ifdef TRACED // deep shade between the blades, light that shines through them and a gleam on their tips
+ deep=mix(mix(.10,1.30,smoothstep(.02,.70,up)),1.,.75*sat(d/70.));S=sunCol.rgb*b*mix(deep,1.,.12);amb=ve.rgb*alb*mix(deep,deep*deep,.35);
+ float gl=pow(sat(dot(normalize(vec3(vn.xy*.35,1.)),normalize(V+sun.xyz))),24.)*up*up*sat(1.4-d/40.);
+ vec3 lit=alb*S*nl+sqrt(alb)*alb*vec3(1.55,1.7,.55)*S*th*2.3+S*gl*.035;
+ tell(vec3(0,0,1),vec3(0,0,1),lit,1.,0.,0.);o=vec4(amb,1.);return;
+#endif
  o=vec4(c,lum(amb)/max(lum(c),1e-4));}
 )";
 // Fields, woods and mountains around the map.
@@ -182,6 +230,9 @@ void main(){vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn);vec2 p
   wild*=mix(1.,mix(.45,1.55,ht),mix(.35,1.,st));wild=mix(wild,vec3(.15,.143,.135)*mix(.5,1.5,ht),white*st*smoothstep(.62,.40,ht+.25*(far4.b-.5)+.6*(N.z-.72)));
   vec2 gr=(r1.xy+r2.xy-1.)*mix(.35,1.1,st);vec3 T=normalize(cross(vec3(0,0,1),N)+1e-4);N=normalize(N+T*gr.x+cross(N,T)*gr.y);}
  vec3 alb=mix(own,wild,smoothstep(.0,1.,vc.a+(big.b-.5)*.5*step(.01,vc.a)*step(vc.a,.99)));
+#ifdef TRACED
+ o=vec4(alb*(sunCol.rgb*cloudShade(wp)*max(dot(N,sun.xyz),0.)+rEdge*(.6+.4*N.z)),.5);return;
+#endif
  o=vec4(alb*(sunCol.rgb*max(dot(N,sun.xyz),0.)+rEdge*(.6+.4*N.z)),.5);}
 )";
 inline const char* kRealSkyF = R"(
@@ -203,6 +254,7 @@ struct RealGL {
   int size = 0;
   std::string dir;
   Prog wall, ground, sky, eye, thing, far_, grass;
+  Prog traced[5];  // wall, thing, ground, land and grass again, for hd_trace.h
   Tex things;
   GLuint tvao = 0, tvbo = 0;
   int tn = 0, solid = 0;
@@ -452,7 +504,7 @@ void realWalls(const Mat4& cull, bool persp, double reach) {
     glDrawArrays(GL_TRIANGLES, near_ ? c->first : c->plain, near_ ? c->n : c->plainN);
   }
 }
-void realFar();
+void realFar(Prog& p);
 void realDraw() {
   auto common = [&](Prog& p, GLuint l, GLuint way) {
     p.use();
@@ -462,31 +514,32 @@ void realDraw() {
     glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
     p.f("rWear", R.wear), p.f("rDado", R.dado), p.f("rAshlar", S.world->hewn ? 1.f : 0.f);
   };
-  common(R.wall, R.light.id, R.way.id);
+  Prog &wall = S.traced ? R.traced[0] : R.wall, &thing = S.traced ? R.traced[1] : R.thing, &ground = S.traced ? R.traced[2] : R.ground,
+       &land = S.traced ? R.traced[3] : R.far_;
+  common(wall, R.light.id, R.way.id);
   glEnable(GL_CULL_FACE);
   realWalls(S.full, true, reliefReach());
   glDisable(GL_CULL_FACE);
   if (R.tn) {
-    common(R.thing, R.light.id, R.way.id);
-    R.thing.tex("uThing", 15, R.things.id);
+    common(thing, R.light.id, R.way.id);
+    thing.tex("uThing", 15, R.things.id);
     glBindVertexArray(R.tvao);
     glDrawArrays(GL_TRIANGLES, 0, R.tn);
   }
-  common(R.ground, R.gLight.id, R.gWay.id);
-  R.ground.tex("rCover", 15, R.cover.id), R.ground.f("rGl", (float)S.world->groundLight), R.ground.f("rLush", S.world->snowZ < 1e8 ? -(float)S.world->lush : (float)S.world->lush), glUniform3fv(R.ground.at("rEdge"), 1, R.edge);
+  common(ground, R.gLight.id, R.gWay.id);
+  ground.tex("rCover", 15, R.cover.id), ground.f("rGl", (float)S.world->groundLight), ground.f("rLush", S.world->snowZ < 1e8 ? -(float)S.world->lush : (float)S.world->lush), glUniform3fv(ground.at("rEdge"), 1, R.edge);
   drawBufs(S.ground, S.full, true, false);
-  realFar();
+  realFar(S.traced ? R.traced[3] : R.far_);
 }
-void realFar() {
-  Prog& p = R.far_;
+void realFar(Prog& p) {
   p.use();
   glActiveTexture(GL_TEXTURE0 + 0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.colour), glUniform1i(p.at("rA"), 0);
   glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, R.relief), glUniform1i(p.at("rN"), 1);
   p.tex("rL", 2, R.gLight.id), p.tex("rW", 3, R.gWay.id), p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
   glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
   p.f("rWear", R.wear), p.f("rDado", R.dado), p.f("rAshlar", S.world->hewn ? 1.f : 0.f);
-  glUniform3fv(R.far_.at("rEdge"), 1, R.edge);
-  R.far_.f("rLush", (float)S.world->lush);
+  glUniform3fv(p.at("rEdge"), 1, R.edge);
+  p.f("rLush", (float)S.world->lush);
   drawBufs(R.land, S.full, true, false);
 }
 void realSky() {
@@ -494,7 +547,7 @@ void realSky() {
   full();
 }
 Prog& realGrass() {
-  Prog& p = R.grass;
+  Prog& p = S.traced ? R.traced[4] : R.grass;
   p.use(), p.tex("rL", 2, R.gLight.id), p.tex("rW", 3, R.gWay.id), p.tex("rCover", 15, R.cover.id);
   glUniform3fv(p.at("rMean"), 13, R.mean[0]);
   p.f("rGl", (float)S.world->groundLight), p.f("rLush", (float)S.world->lush);

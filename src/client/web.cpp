@@ -34,7 +34,7 @@ void NetSession::connect(const std::string&, int, const std::string&, const std:
 ProbeResult NetSession::probe() { return {}; }
 void NetSession::join(const std::string&, const json&) {}
 void NetSession::sendControl(const json&) {}
-void NetSession::update(const RcInput&, bool) {}
+void NetSession::update(const RcInput&, bool, int) {}
 V3 NetSession::viewPos() const { return {}; }
 Quat NetSession::viewQuat() const { return {}; }
 std::vector<RemoteQuad> NetSession::remotes() { return {}; }
@@ -51,12 +51,14 @@ bool Updater::canInstall() { return false; }
 bool Updater::install(std::string&) { return false; }
 std::string Updater::page() { return "https://github.com/elvira-alec/ARKIZA-FPV-Simulator/releases/latest"; }
 
-HdOptions hdPreset(int) { return {}; }
 const char* hdStart() { return "install the game for the better levels."; }
 void hdSet(const HdOptions&, bool) {}
 bool hdOn() { return false; }
 const char* hdInfo() { return ""; }
 bool hdPainting() { return false; }
+const char* hdTraceProblem() { return nullptr; }
+bool hdTraced() { return false; }
+void hdDrones(const std::vector<HdDrone>&) {}
 void drawSprites(const std::vector<Sprite>&, const Camera&) {}
 void drawAmbient(const World&, const Camera&, V3, double, double, double) {}
 }  // namespace fpv

@@ -154,7 +154,7 @@ struct Settings : fpv::Look {
         c(noise, 0, 2), c(shape, 0, 2), c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7), c(horizon, 0, 2),
         c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1), c(osdArea, 60, 100),
         c(simSpeed, 10, 100), c(autoReset, 0, 10), c(board, 0, 2), c(trails, 0, 2);
-    gfx = fpv::clampv(gfx, 0, 5);
+    gfx = fpv::clampv(gfx, 0, (int)fpv::kExtremePlus);
     clamp();
     for (int* v : {&volMaster, &volMotor, &volWind, &volFx}) c(*v, 0, 100);
     warnCell = fpv::clampv(warnCell, 3.0, 4.0);
@@ -362,7 +362,7 @@ struct App {
   fpv::LeaveWatch leaving;
   int leaveCount = 0;
   fpv::RestWatch rest;
-  double slowT = -3, brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0;
+  double slowT = -3, rayT = -4, brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0;
   bool wasArmed = false, wasOk = true;
   int lastGate = 0, lastLaps = 0;
   std::vector<fpv::Track> tracks;  // what can be flown now
@@ -582,6 +582,18 @@ struct App {
     fpv::hdSet(h, st.enhanced());
   }
   void autoGfx(double dt) {  // too slow for this computer: one level down
+    if (const char* why = st.enhanced() && st.hd.traced() ? fpv::hdTraceProblem() : nullptr) {
+      say(std::string("No ray tracing on this computer: ") + std::string(why).substr(0, 60), true);
+      return noRays();
+    }
+    // Rays far too heavy for the card: nobody can fly like that, so do not wait for the pilot to find the setting.
+    if (!demo && photo.empty() && st.enhanced() && st.hd.traced()) {
+      rayT = fps < 12 ? rayT + std::min(dt, 0.5) : std::min(rayT, 0.0);
+      if (rayT > 3) {
+        say("Ray tracing is too slow for this graphics card. Graphics set to extreme.", true);
+        return noRays();
+      }
+    }
     if (demo || (st.enhanced() && !st.gfxAuto) || (!st.enhanced() && st.relief <= 50)) return;
     slowT = fps < 40 ? slowT + std::min(dt, 0.5) : std::min(slowT, 0.0);
     if (slowT <= 4) return;
@@ -596,6 +608,14 @@ struct App {
     applyVideo();
     st.save();
     say(std::string("Graphics set to ") + kGfx[st.gfx] + " for smooth flying. Settings, Graphics changes it back.", true);
+  }
+  void noRays() {
+    rayT = -4;
+    if (st.gfx == fpv::kExtremePlus)
+      st.level(fpv::kExtreme);
+    else
+      st.hd.rayShadows = st.hd.rayLight = false, st.hd.rayMirrors = 0;
+    applyVideo(), st.save();
   }
   void applySound() {
     fpv::gSynth.master = st.volMaster / 100.f;
@@ -1405,9 +1425,10 @@ struct App {
         0.30 * (1 - in) * std::min(1.0, double(W) / H / 1.6);  // the quad flies on the right, the menu is on the left
     cam.q = Q::axis({0, 0, 1}, std::atan2(l.y, l.x) + left) * Q::axis({0, 1, 0}, -std::atan2(l.z, std::hypot(l.x, l.y)) - 0.05);
     cam.fovY = 52;
+    fpv::hdDrones({{d.pos, d.q, p.frame.wheelbase / 2, p.propD / 2, p.frame.wheelbase * .08, 0}});
     fpv::beginScene(cam, W, H, world);
     fpv::drawWorld(nullptr);
-    fpv::drawGroundShadow(pos, p.radius * 0.8);
+    if (!fpv::hdTraced()) fpv::drawGroundShadow(pos, p.radius * 0.8);
     fpv::drawQuadModel(d);
     fpv::endScene();
     auto& y = fpv::gSynth;  // the quad is heard in the intro only
@@ -2609,7 +2630,9 @@ struct App {
   void graphics() {
     std::vector<Opt> o{
         {"Quality", kGfx[st.gfx], [&](int r) { st.next(r); },
-         "Sets everything below as well. Extreme looks like a photograph. Extreme performance paints it once while loading and then flies almost as light as Low."},
+         st.gfx == fpv::kExtremePlus ? "Traces rays of light. Only for strong graphics cards: expect a fraction of the frame rate of Extreme."
+         : st.gfx == fpv::kFrozen    ? "The look of Extreme, painted once while a map loads. Then it flies much lighter than Extreme."
+                                     : "Sets everything below as well. Extreme looks like a photograph and needs a little more than Ultra."},
         {"Look", st.game ? "game" : "realistic", [&](int) { st.game = !st.game; },
          "Photographs or painted. The five original maps always have the game look."},
         {"Display", st.fullscreen ? "borderless, whole screen" : "window", [&](int) { st.fullscreen = !st.fullscreen; },
@@ -2650,9 +2673,15 @@ struct App {
          num("Shadow detail", h.shadowSize, {1024, 2048, 4096}, " px", ""),
          level("Global illumination", h.gi, {"off", "normal", "fine", "finest"},
                "Light that bounces off ground and walls. Calculated in the background."),
+         sw("Ray traced shadows", h.rayShadows, "Sharp where things touch, softer with distance, also from drones. For strong graphics cards."),
+         level("Ray traced mirrors", h.rayMirrors, {"off", "half size", "full size"},
+               "Water, puddles, glass and metal show the real surroundings. For strong graphics cards."),
+         sw("Ray traced close light", h.rayLight, "Things darken and colour what is right next to them. For strong graphics cards."),
          level("Ambient occlusion", h.ao, {"off", "low", "medium", "high", "full size"}, "Darker corners and contact shadows."),
          level("Volumetric light", h.rays, {"off", "low", "medium", "high", "extreme"},
                "Shafts of sunlight in the air. Needs shadows."),
+         num("Ground mist and dust", h.mist, {0, 25, 50, 75, 100}, "%", "Thin haze near the ground and in halls. Needs volumetric light."),
+         sw("Cloud shadows", h.cloudShadows, "Drift over the land. Only with ray tracing."),
          sw("Subsurface scattering", h.sss, "Leaves and grass glow when the sun is behind them.")},
         &App::applyVideo);
   }
@@ -2662,14 +2691,15 @@ struct App {
         "SURFACES AND NATURE",
         {sw("Procedural textures", h.textures, ""),
          num("Texture detail", h.texSize, {256, 512, 1024, 2048}, " px", "2048 needs about 1 GB of video memory."),
-         level("Displacement", h.displacement, {"off", "normal", "fine", "finest"}, "Stones and joints with real depth."),
+         level("Displacement", h.displacement, {"off", "normal", "fine", "finest", "finest, own shadows"}, "Stones and joints with real depth."),
+         num("Wet ground", h.rain, {0, 25, 50, 75, 100}, "%", "Puddles and damp stone after the rain. Only on photographic maps with ray traced mirrors."),
          level("Fine detail", h.fine, {"off", "grass", "crisp", "finest"},
                "Thin grass blades and rock far away, then sharp sun shadows and steady edges, then grain close up."),
          sw("Texture splatting", h.splat, "Grass, earth, rock and paths blend into each other."),
          sw("Edge wear", h.wear, "Chipped and worn edges."),
          sw("Alpha masks", h.masks, "Cut-out leaves. Off also removes grass and fractal trees."),
          level("Fractal trees", h.trees, {"off", "normal", "detailed", "detailed far away"}, "Trees grown branch by branch."),
-         level("Grass", h.grass, {"off", "low", "medium", "high", "ultra", "extreme"}, ""),
+         level("Grass", h.grass, {"off", "low", "medium", "high", "ultra", "extreme", "extreme+"}, ""),
          sw("Wind", h.wind, "Moves leaves and grass."), level("Water", h.water, {"flat", "flow map", "flow and turbulence"}, ""),
          level("Reflections", h.reflections, {"sky only", "half size", "full size"}, "Mirror image of the world in the water."),
          level("Particles", h.particles, {"off", "few", "normal", "many", "very many"},
@@ -3489,6 +3519,17 @@ struct App {
       }
       rlEnableFramebuffer(rt.id);
     }
+    {
+      std::vector<fpv::HdDrone> all;  // for shadows and mirrors: the own one too, although the pilot never sees it
+      auto put = [&](const fpv::V3& at, const fpv::Quat& how, const fpv::QuadParams& k, double tip) {
+        all.push_back({at, how, k.frame.wheelbase / 2, k.propD / 2, k.frame.wheelbase * .08, tip});
+      };
+      double rev = 0;
+      for (int i = 0; i < 4; i++) rev += std::fabs(s->motorW[i]) / 4;
+      if (s->fate != fpv::kExploded && photo.empty()) put(pos, q, *p, rev * p->propD / 2 / 100);
+      for (auto& r : rem) put(r.pos, r.q, *r.p, 0);
+      fpv::hdDrones(all);
+    }
     fpv::beginScene(cam, rw, rh, *w);
     fpv::drawWorld(nullptr);
     if (recording) {
@@ -3532,7 +3573,7 @@ struct App {
         }
       }
     }
-    fpv::drawGroundShadow(pos, p->radius * 0.8);
+    if (!fpv::hdTraced()) fpv::drawGroundShadow(pos, p->radius * 0.8);
     if (net) drawTrails(rem);
     drawGoals(pos, q, *p, cam, rh);
     if (outside) {

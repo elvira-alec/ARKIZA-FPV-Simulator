@@ -49,10 +49,10 @@ int main() {
       std::vector<double> x, y;
       a.each("", [&](const char*, auto& v) { x.push_back(v); });
       b.each("", [&](const char*, auto& v) { y.push_back(v); });
-      return x == y && x.size() == 35;
+      return x == y && x.size() == 41;
     };
     Look l;
-    for (int k : {kLow, kUltra, kExtreme, kFrozen, kMedium, kHigh}) {
+    for (int k : {kLow, kUltra, kExtreme, kFrozen, kExtremePlus, kMedium, kHigh}) {
       l.hd.clouds = 2, l.scale = 60, l.msaa = false, l.shadows = false;
       l.level(k);
       CHECK(l.gfx == k && same(l, lookPreset(k)) && l.enhanced() == (k != kLow));
@@ -74,6 +74,22 @@ int main() {
     l.next(1);
     CHECK(l.gfx == kFrozen && l.hd.frozen > 0 && !l.hd.shadows && !l.hd.ao && l.lower(false) == kMedium);
     for (int k = kLow; k <= kExtreme; k++) CHECK(!lookPreset(k).hd.frozen);
+    l.next(1);
+    CHECK(l.gfx == kExtremePlus && l.lower(false) == kExtreme && l.lower(true) == kExtreme && l.hd.traced());
+    for (int k : {kLow, kMedium, kHigh, kUltra, kExtreme}) {  // the others know nothing of rays, and none of them leads up
+      const HdOptions h = hdPreset(k);
+      CHECK(!h.traced() && !h.mist && !h.cloudShadows && h.displacement < 4 && h.grass < 6);
+      Look d;
+      d.level(k);
+      CHECK(d.lower(false) != kExtremePlus && d.lower(true) != kExtremePlus);
+    }
+    Look stored;
+    stored.gfx = 6, stored.loaded(false);
+    CHECK(stored.gfx == kExtremePlus && same(stored, lookPreset(kExtremePlus)));
+    stored.gfx = 7, stored.loaded(false);
+    CHECK(stored.gfx == kFrozen && same(stored, lookPreset(kFrozen)));
+    stored.gfx = 8, stored.loaded(false);
+    CHECK(stored.gfx == kFrozen);
     CHECK(!l.game);  // the look belongs to no level and stays
     l.game = true;
     for (int k : {kLow, kExtreme, kMedium}) {

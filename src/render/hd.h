@@ -8,9 +8,9 @@ struct HdOptions {
   int shadowSize = 2048;         // pixels per side
   int reflections = 1;           // 0 sky only, 1 half size, 2 full size
   int ao = 1, gi = 1, rays = 1;  // ambient occlusion 0-4, global illumination 0-3, volumetric light 0-4
-  int displacement = 1;          // 0 off, 1 to 3 steps of relief
+  int displacement = 1;          // 0 off, 1 to 3 steps of relief, 4 relief that throws shadows on itself
   int texSize = 512;             // pixels per material
-  int trees = 1, grass = 2, water = 1, clouds = 1;  // fractal trees 0-3, grass 0-5, water 0-2, clouds 0-3
+  int trees = 1, grass = 2, water = 1, clouds = 1;  // fractal trees 0-3, grass 0-6, water 0-2, clouds 0-3
   bool textures = true, splat = true, masks = true, sss = true, wear = true, wind = true, fxaa = true;
   bool photo = false;                                               // colours, weathering and film response as in a photograph
   int bloom = 50, exposure = 100, sharpen = 0, blur = 0, lens = 0;  // percent
@@ -18,9 +18,15 @@ struct HdOptions {
   int fine = 0;  // 0 off, 1 fine grass and distant rock, 2 also crisp sun shadows and steady edges, 3 also close-up grain
   int frozen = 0;        // millions of pixels into which walls and ground are painted once while loading; 0: painted anew in every picture
   int frozenPasses = 8;  // how often each of them, for soft shadows without grain
+  bool rayShadows = false, rayLight = false;  // traced through the triangles of the world: sun shadows; nearby light and occlusion
+  int rayMirrors = 0;                         // 0 off, 1 half size, 2 full size
+  int mist = 0;                               // percent, on the ground and in halls
+  int rain = 0;                               // percent of it that still stands on the ground, needs ray traced mirrors
+  bool cloudShadows = false;                  // drifting over the land
   double range = 1;
+  bool traced() const { return rayShadows || rayLight || rayMirrors > 0; }
 };
-inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 extreme, 7 the same frozen (4 stands for the pilot's own choice)
+inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 extreme, 6 extreme+, 7 extreme frozen (4 stands for the pilot's own choice)
   HdOptions o;
   if (l <= 0) {
     o.shadows = o.reflections = o.ao = o.gi = o.rays = o.displacement = o.trees = o.grass = o.water = o.clouds = o.bloom =
@@ -36,6 +42,9 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
   if (l >= 5)
     o.photo = true, o.shadows = 4, o.rays = 3, o.particles = 4, o.fine = 3, o.sharpen = 40,
     o.lens = 15;  // looks real for a step more than ultra
+  if (l == 6)
+    o.rayShadows = o.rayLight = o.cloudShadows = true, o.rayMirrors = 2, o.mist = 25, o.rain = 50, o.displacement = 4, o.grass = 6, o.rays = 4,
+    o.trees = 3, o.clouds = 3, o.blur = 15;
   if (l == 7)  // looks like extreme and costs next to nothing: nearly everything is worked out before take-off
     o.frozen = 200, o.shadowSize = 1024, o.shadows = o.ao = o.gi = o.rays = o.displacement = 0, o.reflections = 1, o.trees = 1, o.grass = 3, o.water = o.clouds = 1, o.particles = 2,
     o.fine = 1, o.bloom = 40, o.sharpen = 45, o.lens = 8;
@@ -45,6 +54,15 @@ const char* hdStart();  // null when ready, otherwise why this computer cannot r
 void hdSet(const HdOptions&, bool on);
 bool hdOn();
 bool hdPainting();      // the next picture takes some seconds, because the whole map is painted (frozen)
+const char* hdTraceProblem();  // why ray tracing had to be switched off, or null
+bool hdTraced();              // shadows of the drones come from ray tracing in this picture
+struct HdDrone {              // a simple shape stands for a drone in shadows and mirrors
+  V3 pos;
+  Quat q;
+  double radius, prop, height;  // middle to motor, radius of a prop, half the body
+  double wash = 0;              // blade tip speed / 100 m/s
+};
+void hdDrones(const std::vector<HdDrone>&);
 const char* hdInfo();  // what the background light bake is doing
 struct Sprite {        // soft round particle, or a leaf when turn is not 0
   V3 p;

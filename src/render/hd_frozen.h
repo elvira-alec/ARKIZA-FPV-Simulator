@@ -460,7 +460,7 @@ void frozenDraw() {
   common(I.ground, I.groundDens);
   I.ground.tex("rCover", 15, R.cover.id), I.ground.f("place", (float)S.world->groundLight, float(I.pages - 5), 8.f / I.page, (float)S.world->terrain.half);
   drawBufs(S.ground, S.full, true, false);
-  realFar();
+  realFar(R.far_);
 }
 }  // namespace
 }  // namespace fpv
