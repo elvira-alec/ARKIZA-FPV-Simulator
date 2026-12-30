@@ -4,6 +4,7 @@
 #include <memory>
 #include <chrono>
 #include <fstream>
+#include "photograph.h"
 #include "../src/client/trial.h"
 #include "../src/render/real.h"
 #include "physics.h"
@@ -355,6 +356,26 @@ int main(int argc, char** argv) {
       std::ifstream(w.light + "/light.txt") >> key;
       CHECK(realLayout(w).key == key, "the baked light of %s fits its walls, otherwise run tools/bake.sh", id);
     }
+  }
+  // --- the game look of the photographic maps: all painted, and nothing has moved or is missing that a drone can hit
+  for (const char* id : {"bando", "site2", "town2", "park2", "race2", "open2"}) {
+    const World w = World::load(data + "/maps/" + id + ".json"), g = gameLook(w);
+    size_t bad = 0, moved = 0, far_ = 0;
+    for (auto& f : g.faces) bad += photographed(f.mat);
+    CHECK(!bad && g.light.empty() && g.uid != w.uid && !w.light.empty(), "%s: %zu faces still want photographs", id, bad);
+    std::vector<char> thing(w.solids.size(), 0);
+    for (size_t i = 0; i < w.things.size(); i++)
+      for (uint32_t k = w.things[i].s0; k < (i + 1 < w.things.size() ? w.things[i + 1].s0 : w.things[i].s0 + 1); k++) thing[k] = 1;
+    for (size_t i = 0; i < w.solids.size(); i++) {
+      const Solid &a = w.solids[i], &b = g.solids[i];
+      if (!thing[i]) moved += len(a.lo - b.lo) + len(a.hi - b.hi) > 0 || a.nf != b.nf || a.hard != b.hard;
+    }
+    for (auto& t : w.things) {  // something stands where the bodies of the object are
+      V3 n;
+      double d;
+      far_ += !g.contact(t.pos + t.q.rot({0, 0, t.size.z * t.scale * .47}), t.size.z * t.scale * .5, n, d);
+    }
+    CHECK(!moved && !far_ && g.terrain.h == w.terrain.h, "%s: %zu bodies differ, %zu objects are not drawn", id, moved, far_);
   }
   // --- every map without photographs is drawn whole: 1.0.20 left out all bodies whose material follows from their colour
   {

@@ -1,6 +1,7 @@
 #include <array>
 #include <map>
 #include <chrono>
+#include "photograph.h"
 #include "scene.h"
 #include "rlgl.h"
 #include "font8x8_basic.h"
@@ -92,6 +93,7 @@ const Paint kPaint[kPaints] = {{"as sold", {}},
                                {"clear purple", {140, 70, 240}, 140}};
 static RenderOptions gOpt;
 void setRenderOptions(const RenderOptions& o) { gOpt = o; }
+const RenderOptions& renderOptions() { return gOpt; }
 Camera fpvCamera(const V3& pos, Quat q, const QuadParams& p, double tilt, double fov) {
   double t = (tilt < 0 ? p.config.cameraTilt : tilt) * kPi / 180;
   V3 off{p.frame.body.x * 0.42, 0, p.frame.body.z * 0.7};
@@ -387,8 +389,13 @@ static void castShadow(const World& w, const Shadows& all, int own, Mesh& m) {
   if (h.empty()) return;
   drape(w, h, [&](const std::vector<V3>& r, V3 n, Color3 c) {
     if (all.covered(r, own)) return;
-    m.surface(groundMat(c, n), {0, 0, 1});
-    emit(m, w, r, lit(c, n, true), 0.012);
+    auto area = [](const std::vector<V3>& p) {
+      double a = 0;
+      for (size_t i = 0; i < p.size(); i++) a += p[i].x * p[(i + 1) % p.size()].y - p[i].y * p[(i + 1) % p.size()].x;
+      return std::fabs(a);
+    };
+    const double whole = area(r) * .999;
+    bool under = false;  // a track covers this piece: two shadows on top of each other would flicker from afar
     for (auto& P : w.paths)  // where the shadow crosses a track it takes the colour of the track
       for (size_t i = 0; i + 3 < P.p.size(); i += 2) {
         V3 q[4] = {P.p[i], P.p[i + 1], P.p[i + 3], P.p[i + 2]};
@@ -409,7 +416,11 @@ static void castShadow(const World& w, const Shadows& all, int own, Mesh& m) {
         if (cut.size() < 3) continue;
         m.surface(pathMat(P.col), {0, 0, 1});
         emit(m, w, cut, lit(P.col, n, true), 0.016);
+        under = under || area(cut) >= whole;
       }
+    if (under) return;
+    m.surface(groundMat(c, n), {0, 0, 1});
+    emit(m, w, r, lit(c, n, true), 0.012);
   });
 }
 static void buildSky(const Theme& t) {
@@ -497,7 +508,7 @@ static void buildWorld(const World& w) {
   double E = t.half;
   int cells = clampv((int)(2 * E / 45), 6, 20);
   for (Layer* l : {&gW.ground, &gW.props, &gW.detail, &gW.shadow, &gW.water}) l->reset(E, cells);
-  gW.back = {};
+  gW.back.free(), gW.back = {};
   if (lowReal()) {  // drawn by scene_real.h, only the water is shared
     buildWater(w);
     gW.water.upload(), gW.back.upload();
@@ -678,11 +689,27 @@ static bool visible(V3 lo, V3 hi);
 }  // namespace fpv
 #include "scene_real.h"
 namespace fpv {
-void beginScene(const Camera& c, int w, int h, const World& world) {
+static const World& painted(const World& w) {  // kept until another map or the other look is wanted
+  static World own;
+  static uint32_t of = 0;
+  if (!gOpt.game || w.light.empty()) {
+    if (of) own = {}, of = 0;
+    return w;
+  }
+  if (of != w.uid) own = gameLook(w), of = w.uid;
+  return own;
+}
+void beginScene(const Camera& c, int w, int h, const World& real) {
+  const World& world = painted(real);
   if (gHooks.begin) rlDrawRenderBatchActive();
   gHooked = gHooks.begin && gHooks.begin(c, w, h, world);
   if (!gW.shader) loadShader();
-  if (gW.uid != world.uid && !gHooked) lowBuild(world), buildWorld(world);
+  if (gW.uid != world.uid && !gHooked) {
+    lowBuild(world);
+    // Without its pictures a photographic map gets the game look.
+    lowReal() || world.light.empty() ? buildWorld(world) : buildWorld(gameLook(world));
+    gW.uid = world.uid;
+  }
   gSun = world.theme.sun;
   gCur = &world;
   gEye = c.pos;
