@@ -22,6 +22,8 @@ add_executable(fpv_flighttest src/core/flighttest.cpp)
 target_link_libraries(fpv_flighttest fpvcore)
 add_executable(fpv_logfit tools/logfit.cpp)
 target_link_libraries(fpv_logfit fpvcore)
+add_executable(rank_tracks EXCLUDE_FROM_ALL tools/rank_tracks.cpp)  # by hand, see docs/tracks.md
+target_link_libraries(rank_tracks fpvcore)
 include(FetchContent)
 set(FETCHCONTENT_QUIET ON)
 set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)

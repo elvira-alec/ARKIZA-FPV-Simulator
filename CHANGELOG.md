@@ -9,6 +9,7 @@ The newest part is shown in the game when it offers the update. One short line f
 - Three new maps: Castle Ruins 2, Alpine Valley 2 and Lighthouse Island 2. The same places and tracks, with photographed stone, wood, slate, grass, rock and snow, real light and a real sky, and paths from building to building.
 - The ruined castle in Castle Ruins (both) is a real castle now instead of a maze: gatehouse, ward, great hall, cloister, chapel and keep, with wide openings. Lost Halls runs through it on a new, easier line.
 - New: the cross post, a plain "+" with four corners. Through the lower two, up and over, back through the upper two. Tight circuits of about 20 seconds with it in Castle Ruins 2, Alpine Valley 2, Lighthouse Island 2, Old Town 2 and the Abandoned Factory.
+- Every course has a difficulty of 1 to 5 stars and bronze, silver, gold and ace times for each drone.
 - New setting Look: realistic, or game with simple painted colours and low-poly hills, for every photographed map and at every quality.
 - The five original maps: farms with sheds, walls, yards and paths tie the buildings together, Old Town has gatehouses, the construction site haul roads. Each has a new tight circuit with a cross post.
 - Photographed surfaces no longer show their repeats: every wall starts elsewhere in the picture, the ground has no straight rows, and large spots are taken out.

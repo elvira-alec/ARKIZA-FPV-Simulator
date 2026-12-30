@@ -3,8 +3,11 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <mutex>
+#include <set>
 #include <thread>
+#include "../third_party/json.hpp"
 #include "backwards.h"
 #include "physics.h"
 #include "route.h"
@@ -157,6 +160,17 @@ int main(int argc, char** argv) {
     checks++;
     if (!ok) fails++, printf("FAIL %s\n", what.c_str());
   };
+  // Rank, stars and medal times of every course, see tools/rank_tracks.cpp.
+  nlohmann::json medals = nlohmann::json::object();
+  try {
+    std::ifstream f(data + "/medals.json");
+    medals = nlohmann::json::parse(f)["tracks"];
+  } catch (const std::exception& e) { check(false, std::string("medals.json: ") + e.what()); }
+  std::set<std::string> known;
+  std::set<int> ranks;
+  for (auto& m : medals) ranks.insert(m.value("rank", 0));
+  check(ranks.size() == medals.size() && !ranks.empty() && *ranks.begin() == 1 && *ranks.rbegin() == (int)ranks.size(),
+        "medals.json: ranks are not 1, 2, 3 ...");
   for (const char* id : {"race", "park", "open", "site", "town", "bando", "site2", "town2", "park2", "race2", "open2"}) {
     if (!only.empty() && only != id) continue;
     const World whole_ = World::load(data + "/maps/" + id + ".json");
@@ -173,6 +187,24 @@ int main(int argc, char** argv) {
         for (size_t k = 0; k < i; k++)
           check(len(w.tracks[i].gates[0].c - w.tracks[k].gates[0].c) > 14,
                 std::string(id) + ": start portals of " + w.tracks[i].id + " and " + w.tracks[k].id + " are too close");
+      for (auto& t : w.tracks) {
+        if (back) break;  // borrows the times of the way forward
+        const std::string key = std::string(id) + "/" + t.id, say = "medals.json: " + key + " (run rank_tracks) ";
+        known.insert(key);
+        check(medals.contains(key), say + "is missing");
+        if (!medals.contains(key)) continue;
+        const auto& m = medals[key];
+        check(m.value("stars", 0) >= 1 && m.value("stars", 0) <= 5 && !m.value("why", "").empty(),
+              say + "needs stars and a reason");
+        double way = 0;  // no lap is shorter than straight from checkpoint to checkpoint
+        for (size_t k = 0; k < t.gates.size(); k++) way += len(t.gates[(k + 1) % t.gates.size()].c - t.gates[k].c);
+        for (auto& q : db.quads) {
+          const auto times = m.value("times", nlohmann::json::object()).value(q.first, std::vector<double>{});
+          bool fine = times.size() == 4;  // bronze, silver, gold, ace
+          for (size_t k = 1; fine && k < 4; k++) fine = times[k] < times[k - 1] * .95;
+          check(fine && way / times[3] < 45 && way / times[0] > 1.5, say + "has no sane times for " + q.first);
+        }
+      }
       std::vector<std::thread> pool;
       check(!w.tracks.empty(), std::string(id) + " has tracks");
       for (auto& t : w.tracks)
@@ -274,6 +306,9 @@ int main(int argc, char** argv) {
       for (auto& t : pool) t.join();
     }
   }
+  if (only.empty())
+    for (auto& m : medals.items())
+      check(known.count(m.key()), "medals.json: there is no course " + m.key() + " (run rank_tracks)");
   printf("%d checks, %d failures\n", checks, fails);
   return fails != 0;
 }
