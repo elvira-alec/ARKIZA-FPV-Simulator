@@ -776,7 +776,10 @@ struct App {
                                                       {"park", "Castle Ruins"},
                                                       {"race", "Alpine Valley"},
                                                       {"site", "Construction Site"},
-                                                      {"town", "Old Town"}, {"bando", "Abandoned Factory"}};
+                                                      {"site2", "Construction Site 2"},
+                                                      {"town", "Old Town"},
+                                                      {"town2", "Old Town 2"},
+                                                      {"bando", "Abandoned Factory"}};
     return m;
   }
   static std::string mapName(const std::string& id) { return mapNames().count(id) ? mapNames().at(id) : id; }

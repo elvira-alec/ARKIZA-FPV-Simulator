@@ -68,13 +68,13 @@ void main(){
  o=shine(wp,N,gn,V,T,B,alb,n,rough,f0,cav,E,W.xy*2.-1.,W.b,open);}
 )";
 inline const char* kThingV = R"(
-layout(location=0) in vec3 aP;layout(location=1) in vec4 aN;layout(location=2) in vec2 aUv;layout(location=3) in vec4 aE;out vec3 wp;out vec3 vn;out vec2 uv;out vec4 le;invariant gl_Position;
-void main(){wp=aP;vn=aN.xyz;uv=aUv;le=aE;gl_Position=vp*vec4(aP-eye.xyz,1.);}
+layout(location=0) in vec3 aP;layout(location=1) in vec4 aN;layout(location=2) in vec2 aUv;layout(location=3) in vec4 aE;out vec3 wp;out vec3 vn;out vec2 uv;out vec4 le;out float leaf;invariant gl_Position;
+void main(){wp=aP;vn=aN.xyz;uv=aUv;le=aE;leaf=aN.w;gl_Position=vp*vec4(aP-eye.xyz,1.);}
 )";
 inline const char* kThingF = R"(
-in vec3 wp;in vec3 vn;in vec2 uv;in vec4 le;out vec4 o;uniform sampler2D uThing;
+in vec3 wp;in vec3 vn;in vec2 uv;in vec4 le;in float leaf;out vec4 o;uniform sampler2D uThing;
 void main(){vec4 A=texture(uThing,uv);if(A.a<.42)discard;vec3 V=normalize(eye.xyz-wp),N=normalize(vn),T=normalize(cross(N,vec3(.31,.2,.93))),B=cross(N,T);
- vec3 E=lit3(le.rgb);o=shine(wp,N,vec3(0,0,1),V,T,B,A.rgb,N,.72,.035,1.,E,vec2(0),le.a,sat(lum(E)*1.9-.1));}
+ vec3 E=lit3(le.rgb);o=shine(wp,N,vec3(0,0,1),V,T,B,A.rgb,N,mix(.72,1.,leaf),mix(.035,0.,leaf),1.,E,vec2(0),le.a,sat(lum(E)*1.9-.1)*(1.-leaf));}
 )";
 inline const char* kRealGroundV = R"(
 layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;out vec3 wp;out vec3 vn;void main(){wp=aP;vn=aN;gl_Position=vp*vec4(aP-eye.xyz,1.);}

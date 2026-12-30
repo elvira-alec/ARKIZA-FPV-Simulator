@@ -1,19 +1,73 @@
 {
- "sky": "driving_school",
- "desaturate": {"brick": 0.62},
- "paint": {"spots": "rusty_metal_02", "grain": "green_metal_rust", "rust": "rusty_metal_04"},
+ "sky": "kloofendal_38d_partly_cloudy_puresky",
+ "desaturate": {
+  "brick": 0.62
+ },
+ "paint": {
+  "spots": "rusty_metal_02",
+  "grain": "green_metal_rust",
+  "rust": "rusty_metal_04"
+ },
  "layers": {
-  "concrete": ["dirty_concrete", 1024, 1024],
-  "floor": ["rough_plasterbrick_05", 1024, 1024],
-  "plaster": ["damaged_plaster", 1024, 1024],
-  "office": ["peeling_painted_wall", 1024, 1024],
-  "brick": ["red_bricks_04", 1024, 1024],
-  "rust": ["rusty_metal_04", 512, 512],
-  "wood": ["weathered_planks", 512, 512],
-  "tiles": ["long_white_tiles", 512, 512],
-  "roof": ["concrete_floor_02", 1024, 512],
-  "rubble": ["concrete_debris", 1024, 512],
-  "asphalt": ["asphalt_02", 1024, 512],
-  "grass": ["forrest_ground_01", 1024, 512]
+  "concrete": [
+   "dirty_concrete",
+   1024,
+   1024
+  ],
+  "floor": [
+   "rough_plasterbrick_05",
+   1024,
+   1024
+  ],
+  "plaster": [
+   "damaged_plaster",
+   1024,
+   1024
+  ],
+  "office": [
+   "peeling_painted_wall",
+   1024,
+   1024
+  ],
+  "brick": [
+   "red_bricks_04",
+   1024,
+   1024
+  ],
+  "rust": [
+   "rusty_metal_04",
+   512,
+   512
+  ],
+  "wood": [
+   "weathered_planks",
+   512,
+   512
+  ],
+  "tiles": [
+   "long_white_tiles",
+   512,
+   512
+  ],
+  "roof": [
+   "concrete_floor_02",
+   1024,
+   512
+  ],
+  "rubble": [
+   "concrete_debris",
+   1024,
+   512
+  ],
+  "asphalt": [
+   "asphalt_02",
+   1024,
+   512
+  ],
+  "grass": [
+   "forrest_ground_01",
+   1024,
+   512
+  ]
  }
 }

@@ -2,6 +2,13 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.22
+
+- New map: Construction Site 2. The same site, the same size and the same tracks, with photographed surfaces and real light.
+- New map: Old Town 2, built from scratch: a cathedral to fly through and to dive into, town hall, market hall, granary, hotel, cloister, city wall and houses in many styles. Six tracks.
+- Abandoned Factory, Construction Site 2 and Old Town 2 have a real sky above hills, woods and mountains that are part of the map, in place of a photograph at the horizon.
+- Real motors, propellers and batteries to choose from for each drone, with the numbers of their makers. The workshop offers only what fits the drone.
+
 ## 1.0.21
 
 - Fixed: on Medium, High and Extreme most buildings of the five older maps were invisible since 1.0.20, though a drone still hit them.

@@ -176,7 +176,7 @@ void Town::cathedral() {
       else
         out.push_back({x + 1.7, x + 4.3, 2.6, 5.4, 1.7});
     }
-    arcade(true, c, x0, x1, g, E, t, tInside, tInside, tStone, low);
+    arcade(true, c, x0, x1, g, zA + .4, t, tInside, tInside, tStone, low), arcade(true, c, x0, x1, zA + .4, E, t, tInside, tInside, tStone, up);
     // The upper part shows stone outside: thin facing with the same windows.
     wall(true, c + s * (t / 2 + .06), x0, x1, zA + .4, E, .12, tStone, tStone, [&] {
       std::vector<Cut> k;
@@ -328,16 +328,19 @@ void Town::cathedral() {
 void Town::cloister() {
   const double x0 = -20, x1 = 10, y0 = 53, y1 = 79, d = 4.0, H = 4.6, g = .15;  // a covered walk round a garden
   slab(x0, x1, y0, y1, -.5, g, {{x0 + d, x1 - d, y0 + d, y1 - d}}, tPave, tStoneD, tStoneD);
-  auto side = [&](bool ax, double c, double a, double e, bool low) {
+  auto side = [&](bool ax, double c, double a, double e, bool low, double door = 1e9) {  // door: a wide arch to fly through
     std::vector<Arch> q;
     const int n = (int)std::lround((e - a) / 3.0);
     for (int i = 0; i < n; i++) {
       const double p = a + (e - a) * i / n, r = a + (e - a) * (i + 1) / n;
-      q.push_back({p + .32, r - .32, i == n / 2 ? g : .8, 2.3, 1.35});
+      if (std::fabs((p + r) / 2 - door) > 3.2) q.push_back({p + .32, r - .32, .8, 2.3, 1.35});
+    }
+    if (door < 1e8) {
+      q.push_back({door - 1.8, door + 1.8, g, 2.5, 1.5});
     }
     arcade(ax, c, a, e, g, H, .4, low ? tInside : tStone, low ? tStone : tInside, tStone, q, {}, 3);
   };
-  side(true, y0 + d, x0 + d - .2, x1 - d + .2, true), side(true, y1 - d, x0 + d - .2, x1 - d + .2, false), side(false, x0 + d, y0 + d, y1 - d, true), side(false, x1 - d, y0 + d, y1 - d, false);
+  side(true, y0 + d, x0 + d - .2, x1 - d + .2, true, -13), side(true, y1 - d, x0 + d - .2, x1 - d + .2, false, -5.2), side(false, x0 + d, y0 + d, y1 - d, true, 65.8), side(false, x1 - d, y0 + d, y1 - d, false, 65.8);
   wall(true, y1, x0, x1, -.4, H + .3, .5, tInside, tStone, {{-7, -3.4, g, 3.6}}), wall(false, x0, y0, y1, -.4, H + .3, .5, tStone, tInside, {{64, 67.6, g, 3.6}}), wall(false, x1, y0, y1, -.4, H + .3, .5, tInside, tStone, {{64, 67.6, g, 3.6}});
   wall(true, y0, x0, x1, -.4, H + .3, .5, tStone, tInside, {{-14.8, -11.2, g, 4.2}, {14, 15, 0, 1}});
   auto roof = [&](V3 a, V3 e, V3 in) {  // lean-to, falling towards the garden

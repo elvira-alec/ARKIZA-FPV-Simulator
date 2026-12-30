@@ -60,7 +60,21 @@ pictures and from light worked out in advance. That is why it looks real and sti
 - Bluish dry floors: rough surfaces must hardly reflect the sky.
 - Colour noise in dark JPEG light: colours are faded out in the dark.
 
+## Sky and surroundings
+
+The picture of the sky holds sky only: use the Poly Haven names that end in `_puresky`. A photograph of ground, trees or houses
+at the horizon looks like a poster, because it never moves with the drone. The surroundings are part of the map: `"woods": true`
+and `theme.peaks` above 0 give hills, trees and mountains all around (`landMesh` in `src/render/real.cpp`).
+
 ## Reworking an existing map
+
+Ask which of the two is wanted; when the words are "better graphics", it is the first.
+
+- **Better graphics, same map.** Layout, size, obstacles and tracks stay exactly as they are. Copy the map file under the new id,
+  add `"photographs"` and `"skins": {}`: `src/core/photograph.cpp` gives every face a photographed material and moves nothing.
+  `soil_m` makes bare earth in the middle, `wear` says how worn everything is.
+- **New design**, only when asked for: at least as large as the original.
+
 
 Keep the original map and its file, id, tracks and leaderboards. The rework is a new map with the same name and a 2. It may take
 the place of the original only when measured frame time on Low is no worse in the same views.

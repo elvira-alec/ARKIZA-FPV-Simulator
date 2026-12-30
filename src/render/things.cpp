@@ -194,7 +194,7 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
       const bool mirror = hash01(s, uint32_t(i) + 4, 71) < .5;
       const float x0 = mirror ? R.u1 : R.u0, x1 = mirror ? R.u0 : R.u1;
       const V3 q[4] = {foot - u, foot + u, foot + u + h, foot - u + h}, N = norm(V3{0, 0, 1} + w.theme.sun * .5);
-      for (int k : {0, 1, 2, 0, 2, 3}) put(q[k], N, k == 0 || k == 3 ? x0 : x1, k < 2 ? R.v1 : R.v0, l, k < 2 ? .35 : .75);
+      for (int k : {0, 1, 2, 0, 2, 3}) put(q[k], N, k == 0 || k == 3 ? x0 : x1, k < 2 ? R.v1 : R.v0, l, k < 2 ? .35 : .75), m.v.back().n[3] = 127;  // leaves do not shine
     }
   };
   auto under = [&](V3 p) {

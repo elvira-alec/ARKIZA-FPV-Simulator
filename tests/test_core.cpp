@@ -338,7 +338,8 @@ int main(int argc, char** argv) {
   // is changed on purpose, put the new number here.
   {
     const std::pair<const char*, double> maps[] = {{"bando", 20932389.9367}, {"open", 206309552.5172}, {"park", -33551968.0039},
-                                                   {"race", 148083874.4597}, {"site", 35544964.9488},  {"town", 139461790.6586}};
+                                                   {"race", 148083874.4597}, {"site", 35544964.9488},  {"town", 139461790.6586},
+                                                   {"site2", 35544964.9488}, {"town2", 74745600.2473}};
     for (auto& [id, want] : maps) {
       World w = World::load(data + "/maps/" + id + ".json");
       double sum = 0;
