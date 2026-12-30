@@ -60,7 +60,7 @@ FetchContent_Declare(raylib GIT_REPOSITORY https://github.com/raysan5/raylib GIT
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 if(FPV_CLIENT)
   FetchContent_MakeAvailable(raylib)
-  add_executable(fpv_client src/client/main.cpp src/client/input.cpp src/client/pads.cpp src/client/audio.cpp src/client/update.cpp src/client/missions.cpp src/client/story.cpp src/render/scene.cpp src/render/hd.cpp src/render/picture.cpp)
+  add_executable(fpv_client src/client/main.cpp src/client/input.cpp src/client/pads.cpp src/client/audio.cpp src/client/update.cpp src/client/missions.cpp src/client/story.cpp src/render/scene.cpp src/render/hd.cpp src/render/pack.cpp src/render/trim.cpp src/render/picture.cpp)
   set_source_files_properties(src/client/update.cpp PROPERTIES COMPILE_DEFINITIONS FPV_VERSION="${FPV_VERSION}")
   # Only for its OpenGL loader; the folder also holds a config.h that must not hide ours.
   set_source_files_properties(src/render/hd.cpp src/render/picture.cpp PROPERTIES INCLUDE_DIRECTORIES ${raylib_SOURCE_DIR}/src)

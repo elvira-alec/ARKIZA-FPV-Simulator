@@ -738,12 +738,14 @@ bool inside(const Mat4& a, V3 lo, V3 hi, bool persp) {
   if (!persp) return true;
   return m[3] * (m[3] > 0 ? hi.x : lo.x) + m[7] * (m[7] > 0 ? hi.y : lo.y) + m[11] * (m[11] > 0 ? hi.z : lo.z) + m[15] > 0;
 }
+bool groveHas(char kind);
 void drawPlants(Prog& pr, const Mat4& cull, bool persp, bool mirror, int lodBias, double reach) {
   if (S.trees.empty()) return;
   static std::map<int, std::vector<Inst>> list;
   for (auto& l : list) l.second.clear();
   const double wz = S.fr.sun[3];
   for (auto& t : S.trees) {
+    if (groveHas(t.kind)) continue;
     V3 lo = t.lo, hi = t.hi;
     if (mirror) lo.z = 2 * wz - t.hi.z, hi.z = 2 * wz - t.lo.z;
     if (!inside(cull, lo, hi, persp)) continue;
@@ -796,6 +798,7 @@ void drawBufs(const std::vector<Buf>& v, const Mat4& cull, bool persp, bool mirr
 }  // namespace
 }  // namespace fpv
 #include "hd_real.h"
+#include "grove.h"
 namespace fpv {
 namespace {
 void shadows(V3 fwd) {
@@ -827,11 +830,12 @@ void shadows(V3 fwd) {
     glPolygonOffset(1.5f, 3);
     S.sDepth.use(), S.sDepth.f("depthPass", 1), S.sDepth.m("lm", m);
     drawBufs(S.chunks, m, false, false);
-    if (realMap(*S.world)) realDepth();
+    if (realMap(*S.world)) realDepth(), c ? (void)0 : trimShapes(m, false, 60);
     drawBufs(S.peaks, m, false, false);
     drawBufs(S.ground, m, false, false);
     S.pDepth.use(), S.pDepth.f("depthPass", 1), S.pDepth.m("lm", m);
     drawPlants(S.pDepth, m, false, false, c, 1e9);
+    groveDraw(m, c, false);
     glDisable(GL_POLYGON_OFFSET_FILL);
   }
 }
@@ -853,7 +857,7 @@ void opaque(bool mirror) {
     glColorMask(false, false, false, false);
     S.sOnly.use(), S.sOnly.f("depthPass", 0);
     drawBufs(S.chunks, S.full, true, false);
-    if (realMap(*S.world)) realDepth();
+    if (realMap(*S.world)) realDepth(), trimShapes(S.full, true, 120);
     glColorMask(true, true, true, true);
   }
   S.stat.use(), S.stat.f("depthPass", 0);
@@ -862,6 +866,7 @@ void opaque(bool mirror) {
   drawBufs(S.peaks, S.full, true, mirror);
   S.plant.use(), S.plant.f("depthPass", 0);
   drawPlants(S.plant, S.full, true, mirror, mirror ? 1 : 0, mirror ? 180 : 1e9);
+  groveDraw(S.full, -1, mirror);
   if (realMap(*S.world))
     realDraw();
   else {
@@ -1059,7 +1064,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   S.uid = world.uid;
   if (realMap(world)) {
     glGetError();
-    realBuild(world), realFrame(fr);
+    realBuild(world), packStep(world), realFrame(fr);
   } else if (renderOptions().game)
     realFree();
   if (S.giQ != S.o.gi) bake(world);

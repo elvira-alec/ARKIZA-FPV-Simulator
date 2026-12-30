@@ -1,11 +1,94 @@
 #!/usr/bin/env python3
 """Fetches the photographs of a map from polyhaven.com (all CC0) and packs them for the game.
 usage: photographs.py CACHE MAP   needs Pillow, numpy and opencv-python-headless
+       photographs.py CACHE --hd data_hd   builds the surfaces of the optional HD pack from the same photographs, see hd_pack() below
 tools/looks/MAP.json says which. Each surface becomes NAME.jpg (colour) and NAME_n.jpg (slope x, slope y, height); the sky becomes sky.jpg (square root of
 a quarter of the light) and, for tools/bake.cpp, CACHE/sky.pfm."""
 import json, os, sys, urllib.request
 import cv2, numpy as np
 from PIL import Image
+HERE = os.path.dirname(os.path.abspath(__file__))
+def hd_pack(cache, out):
+    """The same surfaces at 4096 pixels (colour), 2048 (slope x, slope y, height) and 1024 (roughness, 128 is the average), each picture
+    once however many maps use it. MAP.txt says for every layer of a map: picture, how much of its colour is kept, and a factor for
+    red, green and blue that gives it the average of the normal picture. So the baked light and the colours still fit."""
+    import cv2, numpy as np
+    from PIL import Image
+    from concurrent.futures import ThreadPoolExecutor
+    os.makedirs(cache, exist_ok=True), os.makedirs(out + '/surfaces', exist_ok=True)
+    def get(url):
+        f = os.path.join(cache, os.path.basename(url))
+        if not os.path.exists(f):
+            r = urllib.request.Request('https://dl.polyhaven.org/file/ph-assets/' + url, headers={'User-Agent': 'texture-fetch'})
+            data = urllib.request.urlopen(r, timeout=300).read()
+            open(f, 'wb').write(data)
+        return f
+    def tex(n, maps, size, flag=cv2.IMREAD_COLOR):
+        for m in maps:
+            try:
+                a = cv2.imread(get(f'Textures/jpg/4k/{n}/{n}_{m}_4k.jpg'), flag)
+                return a if a.shape[0] == size else cv2.resize(a, (size, size), interpolation=cv2.INTER_AREA)
+            except urllib.error.HTTPError:
+                pass
+        raise SystemExit(f'{n}: no {maps}')
+    def even(a, much=.85):  # as below, only the slow part at 512 pixels
+        n = 512
+        s = cv2.resize(a, (n, n), interpolation=cv2.INTER_AREA).astype(np.float32) + 1
+        low = cv2.GaussianBlur(np.tile(s, (3, 3, 1)), (0, 0), n / 11)[n:2 * n, n:2 * n]
+        k = np.clip(s.mean((0, 1)) / low, .5, 2) ** much
+        return np.clip(a * cv2.resize(k, a.shape[1::-1], interpolation=cv2.INTER_LINEAR), 0, 255).astype(np.uint8)
+    def save(name, a, q, fine=False):
+        s = cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444 if fine else cv2.IMWRITE_JPEG_SAMPLING_FACTOR_420
+        cv2.imwrite(f'{out}/surfaces/{name}.jpg', a, [cv2.IMWRITE_JPEG_QUALITY, q, cv2.IMWRITE_JPEG_OPTIMIZE, 1, cv2.IMWRITE_JPEG_SAMPLING_FACTOR, s])
+    def relief(n):
+        nor = tex(n, ['nor_gl'], 2048)
+        h = tex(n, ['disp', 'height'], 2048, cv2.IMREAD_GRAYSCALE).astype(np.float32)
+        lo, hi = np.percentile(h[::4, ::4], [.5, 99.5])
+        save(n + '_n', np.dstack([np.clip((h - lo) / max(hi - lo, 1e-6), 0, 1) * 255, nor[..., 1], nor[..., 2]]).astype(np.uint8), 82, True)
+        r = tex(n, ['rough'], 1024, cv2.IMREAD_GRAYSCALE).astype(np.float32)
+        save(n + '_r', np.clip(r * 128 / max(r.mean(), 1), 0, 255).astype(np.uint8), 80)
+    looks = {f[:-5]: json.load(open(f'{HERE}/looks/{f}')) for f in sorted(os.listdir(HERE + '/looks')) if f.endswith('.json')}
+    used = sorted({l[0] for k in looks.values() for l in k['layers'].values()})
+    def surface(n):
+        save(n, even(tex(n, ['diff', 'col', 'diffuse'], 4096)), 76), relief(n)
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(surface, used))
+    # Painted metal, as below: rust eats through paint. The pictures it is made of are larger here, so the edges of the spots are sharp.
+    for amount in sorted({k['paint'].get('amount', 1) for k in looks.values()}):
+        P = looks['bando']['paint']
+        spots, grain, rust = (tex(P[k], ['diff'], 2048).astype(np.float32) for k in ('spots', 'grain', 'rust'))
+        grain = grain @ np.array([.114, .587, .299], np.float32)
+        m = amount * np.clip((1 - spots[..., 0] / np.maximum(spots[..., 2], 1) - .50) / .35, 0, 1)[..., None]
+        paint = np.repeat((185 * (grain / grain.mean()) ** .8)[..., None], 3, 2) * (.80 + .20 * spots[..., 2:] / spots[..., 2].max())
+        name = 'sheet_%d' % round(amount * 100)
+        save(name, even(np.clip(paint * (1 - m) + rust * 1.1 * m, 0, 255).astype(np.uint8), .6), 82, True)
+        soft = cv2.GaussianBlur(np.tile(m[..., 0], (2, 2)), (0, 0), 2)[1024:3072, 1024:3072]
+        soft = np.roll(soft, (1024, 1024), (0, 1))
+        gx, gy = np.roll(soft, -1, 1) - np.roll(soft, 1, 1), np.roll(soft, -1, 0) - np.roll(soft, 1, 0)
+        save(name + '_n', (np.clip(np.stack([.85 - soft * .6, .5 - gy * 2, .5 + gx * 2], -1), 0, 1) * 255).astype(np.uint8), 82, True)
+        save(name + '_r', np.clip(128 * (.8 + soft * .9) + .3 * (cv2.resize(grain, (2048, 2048)) - grain.mean()), 0, 255).astype(np.uint8)[::2, ::2], 80)
+    for M, look in looks.items():
+        with open(f'{out}/{M}.txt', 'w') as f:
+            rows = [(k, v[0]) for k, v in look['layers'].items()] + [('sheet', 'sheet_%d' % round(look['paint'].get('amount', 1) * 100))]
+            for ours, n in rows:
+                a = cv2.resize(cv2.imread(f'{out}/surfaces/{n}.jpg'), (512, 512), interpolation=cv2.INTER_AREA).astype(np.float32)
+                keep = look.get('desaturate', {}).get(ours, 1)
+                grey = (a @ np.array([.114, .587, .299], np.float32))[..., None]
+                now, then = (grey + (a - grey) * keep).mean((0, 1)), cv2.imread(f'data/{M}/{ours}.jpg').astype(np.float32).mean((0, 1))
+                f.write('%s %s %g %.3f %.3f %.3f\n' % ((ours, n, keep) + tuple((then / np.maximum(now, 1))[::-1])))
+        # The sky with four times the pixels, as bright as the normal one.
+        old = cv2.imread(get(f'HDRIs/hdr/4k/{look["sky"]}_4k.hdr'), -1)
+        gain = .42 / np.median((old[..., ::-1] @ np.array([.2126, .7152, .0722], np.float32))[:old.shape[0] // 2 - 40])
+        f = f'{out}/surfaces/{look["sky"]}.jpg'
+        if not os.path.exists(f):
+            hdr = np.minimum(cv2.imread(get(f'HDRIs/hdr/8k/{look["sky"]}_8k.hdr'), -1) * gain, 4)
+            sky = (np.sqrt(np.clip(hdr[:hdr.shape[0] * 9 // 16] / 4, 0, 1)) * 255 + .5).astype(np.uint8)
+            cv2.imwrite(f, sky, [cv2.IMWRITE_JPEG_QUALITY, 84, cv2.IMWRITE_JPEG_OPTIMIZE, 1])
+        open(f'{out}/{M}.txt', 'a').write(f'sky {look["sky"]} 1 1 1 1\n')
+    print('%.0f MB' % (sum(os.path.getsize(f'{out}/surfaces/{f}') for f in os.listdir(out + '/surfaces')) / 1e6))
+if sys.argv[2] == '--hd':
+    hd_pack(sys.argv[1], sys.argv[3])
+    sys.exit()
 look = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'looks', sys.argv[2] + '.json')))
 LAYERS, SKY = look['layers'], look['sky']  # ours: (theirs, size of colour, size of relief)
 cache, out = sys.argv[1], 'data/' + sys.argv[2]

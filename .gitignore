@@ -11,3 +11,6 @@ relay.secret
 *.secret
 tokens.json
 /server.json
+
+# The optional HD pack, built by tools/photographs.py --hd and tools/hd_models.py
+data_hd/

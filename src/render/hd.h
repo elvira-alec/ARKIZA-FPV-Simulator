@@ -16,6 +16,7 @@ struct HdOptions {
   int bloom = 50, exposure = 100, sharpen = 0, blur = 0, lens = 0;  // percent
   int particles = 1;                                                // 0 off to 4 very many
   int fine = 0;  // 0 off, 1 fine grass and distant rock, 2 also crisp sun shadows and steady edges, 3 also close-up grain
+  int assets = 0;  // surfaces, trees and trim of the HD pack: 0 none, 1 2K, 2 4K. Without the pack nothing changes but the trim
   double range = 1;
 };
 inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 extreme (4 stands for the pilot's own choice)

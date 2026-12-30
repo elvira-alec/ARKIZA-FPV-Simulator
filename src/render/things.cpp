@@ -27,7 +27,7 @@ struct Light {
   double e[3] = {}, sun = 0;
 };
 }  // namespace
-ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P, int detail) {
+ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P, int detail, std::vector<Spot>* spots) {
   ThingMesh m;
   std::ifstream f(w.light + "/../things/things.bin", std::ios::binary);
   char magic[4];
@@ -134,9 +134,20 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
   }
   // --- plants: two or three crossed pictures each
   static const float grow[8] = {1.f, 2.6f, 1.7f, 1.6f, 1.6f, 1.2f, 1.3f, 2.6f};
+  auto spot = [&](V3 p, char kind, int tree, double size, uint32_t s, const Light& l) {
+    Spot q{p, kind, uint8_t(tree), float(size), s, {}};
+    for (int c = 0; c < 3; c++) q.e[c] = uint8_t(std::cbrt(clampv(l.e[c] / 3, 0., 1.)) * 255 + .5);
+    q.e[3] = uint8_t(clampv(l.sun, 0., 1.) * 255 + .5);
+    spots->push_back(q);
+  };
   auto plant = [&](V3 p, int kind, double size, uint32_t s, const Light& l) {
     if (kind >= (int)cards.size() || kind >= 8) return;
     const Rect& r = cards[size_t(kind)];
+    if (spots) {
+      spot(p, char('0' + kind), 0, r.h * grow[kind] * size, s, l);
+      if (const double q = hash01(s, 34, 71); q < .22) spot(p + V3{(hash01(s, 35, 71) - .5) * .8, (hash01(s, 36, 71) - .5) * .8, .01}, q < .16 ? 'r' : 't', 0, .3 + .7 * hash01(s, 37, 71), s, l);
+      return;
+    }
     const double k = grow[kind] * size, W = r.w * k / 2, H = r.h * k, a0 = hash01(s, 1, 71) * kPi;
     const int n = detail || H < .45 ? 2 : 3;
     for (int i = 0; i < n; i++) {
@@ -183,6 +194,7 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
   }
   // Trees: the same place and height as in the map, seen from the side by a photograph.
   auto tree = [&](V3 foot, double H, char kind, uint32_t s, const Light& l, int n) {
+    if (spots) return spot(foot, kind, 2, H, s, l);
     const double r = hash01(s, 21, 71);
     const int c = kind == 'p' ? (r < .55 ? 8 : 9) : kind == 'b' ? 11 : kind == 'u' ? 12 : r < .6 ? 10 : 11;
     if (c >= (int)cards.size()) return;
@@ -213,6 +225,21 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
       if (softNoise(p.x * .021, p.y * .021, 98) * .6 + softNoise(p.x * .006, p.y * .006, 99) * .5 < .40 + .12 * hash01(s, 3, 72)) continue;
       tree(p - V3{0, 0, .8}, 9 + 9 * hash01(s, 4, 72), hash01(s, 5, 72) < .72 ? 'p' : 'o', s, under({90, 90, 0}), 2), got++;
     }
+  }
+  if (spots) {  // the light on every tree: the brightest ground around it, because the ground below lies in its own shadow
+    std::vector<Spot> rest;
+    std::swap(rest, *spots);
+    for (auto& t : w.plants) {
+      if (t.kind == 'g') continue;
+      Light best = under(t.pos);
+      for (int i = 0; i < 8; i++) {
+        const double a = i * kPi / 4, r = .75 * (t.hi.x - t.lo.x) + .5;
+        const Light l = under(t.pos + V3{r * std::cos(a), r * std::sin(a), 0});
+        if (l.e[1] > best.e[1]) best = l;
+      }
+      spot(t.pos, t.kind, 1, 0, t.seed, best);
+    }
+    spots->insert(spots->end(), rest.begin(), rest.end());
   }
   uint32_t s = 900000;
   for (auto& g : w.weeds)

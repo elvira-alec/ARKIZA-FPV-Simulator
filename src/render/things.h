@@ -12,12 +12,20 @@ struct ThingMesh {
   std::vector<ThingVtx> v;
   int solid = 0;  // so many of them throw shadows, the rest are plants and paint
 };
+struct Spot {  // where a plant stands, for a renderer that has real ones
+  V3 p;
+  char kind = 0;     // '0' to '7': plants, 'r' stone, 't' branch, otherwise a tree
+  uint8_t tree = 0;  // 1 a tree of the map (its light only), 2 one on the hills around
+  float size = 1;    // height in metres
+  uint32_t seed = 0;
+  uint8_t e[4] = {};
+};
 struct LightPictures {
   Picture walls, wallsWay, ground, groundWay;
 };
 uint32_t thingsKey(const World&);  // tells whether the light worked out for the objects still fits
 // detail: 0 full, 1 for weak computers. Empty when the files are missing.
-ThingMesh thingMesh(const World&, const RealLayout&, const LightPictures&, int detail);
+ThingMesh thingMesh(const World&, const RealLayout&, const LightPictures&, int detail, std::vector<Spot>* spots = nullptr);  // spots: these instead of pictures of plants
 inline Picture thingPicture(const std::string& dir) {  // RGBA, unlike other pictures: colour, and where it is solid
   Picture c = loadPicture(dir + "/../things/things.jpg"), a = loadPicture(dir + "/../things/things_a.jpg"), o;
   if (!c || !a) return o;

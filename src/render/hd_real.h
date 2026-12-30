@@ -22,7 +22,7 @@ float crisp(vec3 wp,vec3 n,int taps){ // as sharp as the sun really is: a pipe c
 // Shared by walls and ground.
 inline const char* kRealLight = R"(
 uniform sampler2DArray rA,rN;uniform sampler2D rL,rW,rSky;uniform float rTurn,rFar;
-uniform float TL[13];uniform float rWear,rDado;
+uniform float TL[13];uniform float rWear,rDado,rHd;
 const float DEP[13]=float[13](.012,.022,.022,.007,.016,.003,.045,.010,.004,.012,.05,.016,.05);
 const float RG[13]=float[13](.86,.80,.88,.62,.90,.72,.60,.85,.28,.92,.92,.84,.95);
 vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);} // some light always finds its way in
@@ -179,7 +179,10 @@ void main(){float s=0.,w=0.;for(int i=0;i<64;i++){vec2 u=fract(vec2(float(i)+.5,
 }  // namespace fpv::glsl
 namespace fpv {
 namespace {
+void trimShapes(const Mat4& cull, bool persp, double reach);  // see grove.h
+void trimGlass();
 struct RealGL {
+  bool hd = false, withSpots = false;  // the surfaces come from the HD pack; plants are drawn by grove.h
   uint32_t uid = 0;
   int size = 0;
   std::string dir;
@@ -211,6 +214,19 @@ Tex picture(const std::string& f, bool repeatX, int internal = GL_RGB8) {
   }
   return t;
 }
+void realAttribs() {
+  const int s = sizeof(RealVtx);
+  auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
+    glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, s, (void*)o);
+  };
+  at(0, 3, GL_FLOAT, false, offsetof(RealVtx, p)), at(1, 2, GL_FLOAT, false, offsetof(RealVtx, uv)),
+      at(2, 2, GL_FLOAT, false, offsetof(RealVtx, lm));
+  at(3, 4, GL_FLOAT, false, offsetof(RealVtx, edge)), at(4, 3, GL_BYTE, true, offsetof(RealVtx, n)),
+      at(6, 3, GL_BYTE, true, offsetof(RealVtx, t));
+  at(7, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, c)), at(8, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, m));
+  glDisableVertexAttribArray(5), glVertexAttrib4f(5, 0, 0, 0, 0);  // tells the shadow pass that nothing here has holes
+}
+std::vector<Spot>* groveSpots();  // see grove.h
 void realBuild(const World& w) {
   using namespace glsl;
   if (!R.wall.id) {
@@ -227,7 +243,7 @@ void realBuild(const World& w) {
   const int size = S.o.texSize <= 512 ? 512 : 1024;
   const std::string dir = w.light + "/";
   if (R.size != size || R.dir != dir) {
-    R.size = size, R.dir = dir;
+    R.size = size, R.dir = dir, R.hd = false;
     for (GLuint* t : {&R.colour, &R.relief}) {
       if (*t) glDeleteTextures(1, t);
       glGenTextures(1, t);
@@ -296,21 +312,12 @@ void realBuild(const World& w) {
   glBindVertexArray(R.vao);
   glBindBuffer(GL_ARRAY_BUFFER, R.vbo);
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(m.v.size() * sizeof(RealVtx)), m.v.data(), GL_STATIC_DRAW);
-  const int s = sizeof(RealVtx);
-  auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
-    glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, s, (void*)o);
-  };
-  at(0, 3, GL_FLOAT, false, offsetof(RealVtx, p)), at(1, 2, GL_FLOAT, false, offsetof(RealVtx, uv)),
-      at(2, 2, GL_FLOAT, false, offsetof(RealVtx, lm));
-  at(3, 4, GL_FLOAT, false, offsetof(RealVtx, edge)), at(4, 3, GL_BYTE, true, offsetof(RealVtx, n)),
-      at(6, 3, GL_BYTE, true, offsetof(RealVtx, t));
-  at(7, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, c)), at(8, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, m));
-  glDisableVertexAttribArray(5), glVertexAttrib4f(5, 0, 0, 0, 0);  // tells the shadow pass that nothing here has holes
+  realAttribs();
   if (!R.tvao) glGenVertexArrays(1, &R.tvao), glGenBuffers(1, &R.tvbo);
   const ThingMesh tm = thingMesh(w, L,
                                  {loadPicture(dir + "light.jpg"), loadPicture(dir + "way.jpg"), loadPicture(dir + "ground.jpg"),
                                   loadPicture(dir + "groundway.jpg")},
-                                 S.o.texSize <= 512);
+                                 S.o.texSize <= 512, groveSpots());
   R.tn = (int)tm.v.size(), R.solid = tm.solid;
   glBindVertexArray(R.tvao);
   glBindBuffer(GL_ARRAY_BUFFER, R.tvbo);
@@ -378,7 +385,7 @@ void realFree() {  // the game look needs none of it, and it is most of the vide
   R.land.clear();
   for (GLuint* v : {&R.vao, &R.tvao}) glDeleteVertexArrays(1, v), *v = 0;
   for (GLuint* b : {&R.vbo, &R.tvbo}) glDeleteBuffers(1, b), *b = 0;
-  R.colour = R.relief = 0, R.size = 0, R.uid = 0, R.n = R.tn = R.solid = 0;
+  R.hd = false, R.colour = R.relief = 0, R.size = 0, R.uid = 0, R.n = R.tn = R.solid = 0;
 }
 void realFrame(FrameData& fr) {
   for (int i = 0; i < 3; i++) fr.skyTop[i] = R.skyTop[i], fr.skyLow[i] = R.skyLow[i], fr.fogCol[i] = R.fog[i];
@@ -400,13 +407,14 @@ void realDraw() {
     glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, R.relief), glUniform1i(p.at("rN"), 1);
     p.tex("rL", 2, l), p.tex("rW", 3, way), p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
     glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
-    p.f("rWear", R.wear), p.f("rDado", R.dado);
+    p.f("rWear", R.wear), p.f("rDado", R.dado), p.f("rHd", R.hd);
   };
   common(R.wall, R.light.id, R.way.id);
   glEnable(GL_CULL_FACE);
   glBindVertexArray(R.vao);
   glDrawArrays(GL_TRIANGLES, 0, R.n);
   glDisable(GL_CULL_FACE);
+  trimShapes(S.full, true, 120), trimGlass();
   if (R.tn) {
     common(R.thing, R.light.id, R.way.id);
     R.thing.tex("uThing", 15, R.things.id);
