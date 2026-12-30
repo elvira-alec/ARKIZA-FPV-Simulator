@@ -110,12 +110,12 @@ vec3 place(ivec2 p,float z){vec4 q=ivp*vec4((vec2(p)+.5)*res.zw*2.-1.,z*2.-1.,1.
 // Sunlight: one ray per pixel towards a random point of the sun. The blur afterwards is as wide as the shadow is soft.
 inline const char* kSunRayF = R"(
 layout(location=0) out vec4 o;uniform sampler2D gS;
-void main(){ivec2 p=ivec2(gl_FragCoord.xy);o=vec4(1.,0.,0.,1.);if(lum(texelFetch(gS,p,0).rgb)<.003)return;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);o=vec4(0.,0.,0.,1.);if(lum(texelFetch(gS,p,0).rgb)<.003)return;o.x=1.;
  float z=texelFetch(uDep,p,0).r;if(z>=.99999)return;vec3 v=place(p,z),g=oct3(texelFetch(gN,p,0).zw);float d=length(v),e=.004+d*d*3e-6;
  vec2 x=dice(gl_FragCoord.xy,0.);vec3 X=normalize(cross(vec3(0,0,1),sun.xyz)),Y=cross(sun.xyz,X);float a=x.x*6.2832,r=sqrt(x.y)*.0062;
  vec3 l=normalize(sun.xyz+X*cos(a)*r+Y*sin(a)*r),s=eye.xyz+v+(dot(g,l)<0.?-g:g)*e;int id=0;vec2 bc=vec2(0);
  float t=drones(s,l,600.,x.x);if(t>599.)t=trace(tRoot.x,s,l,600.,true,id,bc);
- if(t<599.)o.xy=vec2(0.,sat(t*.0062*res.y*.8/d/12.));
+ if(t<599.)o.xy=vec2(0.,sat(t*.0062*res.y*.8/d/28.));
 #ifdef COUNT
  if(count_>.5)o=vec4(nodes_,tris_,rays_,1.);
 #endif
@@ -173,13 +173,16 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy),e=textureSize(uTex,0)-1,m=ivec2(res.x
 // Puts indirect light, sunlight and their shadows together again.
 inline const char* kJoinF = R"(
 in vec2 t;layout(location=0) out vec4 o;uniform sampler2D uCol,uDep,gN,gS,gM,uSun,uNear;uniform vec2 k; // shadows and nearby light are there
-float dist(ivec2 p){vec4 q=ivp*vec4((vec2(p)+.5)*res.zw*2.-1.,texelFetch(uDep,p,0).r*2.-1.,1.);return length(q.xyz/q.w);}
-void main(){ivec2 p=ivec2(gl_FragCoord.xy),m=ivec2(res.xy)-1;vec4 c=texelFetch(uCol,p,0);vec3 s=texelFetch(gS,p,0).rgb,a=c.rgb;float d=dist(p);vec2 n=texelFetch(gN,p,0).xy;
+vec3 oct3(vec2 e){vec3 n=vec3(e,1.-abs(e.x)-abs(e.y));if(n.z<0.)n.xy=(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);return normalize(n);}
+vec3 at(ivec2 p){vec4 q=ivp*vec4((vec2(p)+.5)*res.zw*2.-1.,texelFetch(uDep,p,0).r*2.-1.,1.);return q.xyz/q.w;}
+void main(){ivec2 p=ivec2(gl_FragCoord.xy),m=ivec2(res.xy)-1;vec4 c=texelFetch(uCol,p,0);vec3 s=texelFetch(gS,p,0).rgb,a=c.rgb;vec3 me=at(p);float d=length(me);vec4 nn=texelFetch(gN,p,0);vec2 n=nn.xy;
  if(k.y>.5&&texelFetch(gM,p,0).z>0.){ivec2 h=textureSize(uNear,0)-1;vec4 w=vec4(0);vec2 g=(vec2(p)+.5)*.5-.5,f=fract(g);ivec2 b=ivec2(floor(g));
   for(int i=0;i<4;i++){ivec2 u=ivec2(i&1,i>>1),q=clamp(b+u,ivec2(0),h);vec4 x=texelFetch(uNear,q,0);vec2 e=texelFetch(gN,min(q*2,m),0).xy-n;float y=(u.x==1?f.x:1.-f.x)*(u.y==1?f.y:1.-f.y)+.01;w+=vec4(x.rgb,1.)*y*exp(-abs(x.a-d)*20./(d+.2)-dot(e,e)*6.);}
   if(w.a>1e-4)a*=w.rgb/w.a;}
- if(k.x>.5&&lum(s)>.003){vec2 v=texelFetch(uSun,p,0).xy;float r=v.y;for(int i=0;i<4;i++)r=max(r,texelFetch(uSun,clamp(p+ivec2(vec2(i<2?i*2-1:0,i<2?0:i*2-5)*3.),ivec2(0),m),0).y);
-  float f=v.x;if(r>.02){r*=12.;float y=igt(gl_FragCoord.xy)*6.2832,w=1.;mat2 R=mat2(cos(y),sin(y),-sin(y),cos(y));for(int i=0;i<8;i++){ivec2 q=clamp(p+ivec2(R*PD[i]*max(r,1.2)),ivec2(0),m);float e=exp(-abs(dist(q)-d)*30./(d+.2));f+=texelFetch(uSun,q,0).x*e;w+=e;}f/=w;}
+ if(k.x>.5&&lum(s)>.003){vec2 v=texelFetch(uSun,p,0).xy;float y=igt(gl_FragCoord.xy)*6.2832,r=0.,n1=0.,f=v.x;mat2 R=mat2(cos(y),sin(y),-sin(y),cos(y)); // how wide is the edge of the shadow around here
+  for(int i=0;i<8;i++){float e=texelFetch(uSun,clamp(p+ivec2(R*PD[i]*(i<3?3.5:i<6?10.:22.)),ivec2(0),m),0).y;if(e>0.)r+=e,n1+=1.;}
+  if(v.y>0.)r+=v.y,n1+=1.;r=n1>0.?r/n1*28.:0.;
+  if(r>.6){vec3 g=oct3(nn.zw);int taps=r<5.?8:16;float w=1.;for(int i=0;i<taps;i++){ivec2 q=clamp(p+ivec2(R*PD[i]*r),ivec2(0),m);float e=exp(-abs(dot(at(q)-me,g))*60./(d*.3+.2));f+=texelFetch(uSun,q,0).x*e;w+=e;}f/=w;}
   s*=f;}
  vec3 x=a+s;o=vec4(x,c.a*lum(a)/max(lum(x),1e-4));}
 )";

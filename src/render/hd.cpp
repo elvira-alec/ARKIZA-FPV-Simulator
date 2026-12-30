@@ -1218,7 +1218,7 @@ static void draw() {
   resolve.use();
   resolve.tex("uCol", 0, S.col.id), resolve.tex("uDep", 1, S.dep.id), resolve.tex("uAo", 2, S.aoT[0].id),
       resolve.tex("uRays", 3, S.raysT[0].id);
-  if (S.traced) resolve.tex("gM", 15, T.gM.id);
+  if (S.traced) resolve.tex("gM", 15, T.gM.id), resolve.f("lens", renderOptions().game ? 0.f : S.o.lens * .02f);
   glActiveTexture(GL_TEXTURE0 + 14);
   glBindTexture(GL_TEXTURE_2D, S.bloom[0].id);
   glUniform1i(resolve.at("uBloom"), 14);

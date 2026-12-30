@@ -383,7 +383,7 @@ inline const char* kResolveF = R"(
 in vec2 t;flat in vec3 glare;out vec4 o;uniform sampler2D uCol,uDep,uAo,uRays,uBloom,uEye;uniform vec4 k; // ao, rays, bloom, exposure
 uniform float contact;
 #ifdef TRACED
-uniform sampler2D gM;
+uniform sampler2D gM;uniform float lens;
 #endif
 float lin(float z){return clip.z*clip.w/(clip.w-z*(clip.w-clip.z));}
 float touch(vec3 p,float d){ // short march towards the sun through the depth buffer: shadows of blades, joints and pebbles
@@ -414,6 +414,11 @@ c.rgb*=mix(1.,ao,mix(.25,1.,c.a));
 #endif
  c.rgb+=texture(uRays,t).rgb*k.y*mix(.6,.34,o4.z*step(.5,o4.w));c.rgb+=texture(uBloom,t).rgb*k.z;
  if(glare.z>0.){vec2 r=(t-glare.xy)*vec2(res.x*res.w,1.);float a=dot(r,r);c.rgb+=sunCol.rgb*glare.z*(.040/(1.+a*70.)+.012/(1.+a*9.)+.020/(1.+a*30.+abs(r.x*r.y)*2600.));} // veil and star of a small lens
+#ifdef TRACED
+ if(glare.z*lens>0.){vec2 as_=vec2(res.x*res.w,1.),g=(glare.xy-.5)*as_,q2=(t-.5)*as_;float w=glare.z*lens;vec3 f=vec3(0); // light thrown to and fro between the glasses of the lens
+  for(int i=0;i<4;i++){float k=float[4](-.38,-.72,.32,-1.25)[i],r=float[4](.030,.062,.022,.12)[i],e=length(q2-g*k);f+=vec3[4](vec3(.9,.7,.4),vec3(.35,.8,.55),vec3(.8,.45,.3),vec3(.4,.5,1.))[i]*(smoothstep(r,r*.82,e)*(.35+.65*smoothstep(r*.55,r,e)))*float[4](.10,.05,.07,.018)[i];}
+  float ring=length(q2-g);f+=mix(vec3(1.,.75,.5),vec3(.6,.8,1.),smoothstep(.17,.21,ring))*exp(-pow((ring-.19)*28.,2.))*.05;c.rgb+=sunCol.rgb*f*w;}
+#endif
  if(o4.x>.5){ // film response: highlights lose their colour the way they do in a camera
   vec3 x=mat3(.842479,.0423282,.0423757,.0784336,.8784686,.0784336,.0792237,.0791661,.879143)*max(c.rgb*k.w*o4.y*(o4.z>.5?texelFetch(uEye,ivec2(0),0).r:1.),1e-6);
   x=clamp((log2(x)+12.47393)/16.5,0.,1.);vec3 a=x*x,b=a*a;x=15.5*b*a-40.14*b*x+31.96*b-6.868*a*x+.4298*a+.1191*x-.00232;
