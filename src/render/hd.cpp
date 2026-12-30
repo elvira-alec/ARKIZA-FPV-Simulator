@@ -1006,7 +1006,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   fr.fogCol[3] = pc.r / 255.f, fr.skyLow[3] = pc.g / 255.f, fr.skyTop[3] = pc.b / 255.f, fr.waterCol[3] = (float)layer;
   V3 sun = norm(T.sun);
   for (int i = 0; i < 3; i++) fr.sun[i] = (float)sun[i], fr.eye[i] = (float)c.pos[i], fr.peye[i] = (float)S.prevEye[i];
-  fr.sun[3] = (float)world.waterZ, fr.eye[3] = (float)std::fmod(t, 3600.0), fr.peye[3] = float(S.frames % 8);
+  fr.sun[3] = (float)world.waterZ, fr.eye[3] = (float)std::fmod(t, 3600.0), fr.peye[3] = steady() ? float(S.frames % 8) : 0;
   const double n = .03, far_ = 1700, y = std::tan(c.fovY * kPi / 360), x = y * w / h;
   V3 f = c.q.rot({1, 0, 0}), l = c.q.rot({0, 1, 0}), u = c.q.rot({0, 0, 1});
   Mat4 V, P, I;

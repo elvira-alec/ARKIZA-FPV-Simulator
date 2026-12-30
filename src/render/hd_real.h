@@ -9,7 +9,7 @@ void main(){wp=aP;uv=aUv;lm=aL;ed=aE;vn=aN;vt=aT;vc=aC.rgb;vl=floor(aM.x*255.+.5
 )";
 // Sharp sun shadows for the upper levels.
 inline const char* kRealSun = R"(
-float jig(){return ign(gl_FragCoord.xy+peye.w*5.588)*6.2832;}
+float jig(){return igt(gl_FragCoord.xy)*6.2832;}
 float crisp(vec3 wp,vec3 n,int taps){ // as sharp as the sun really is: a pipe close by keeps its shadow, a roof far above has a soft edge
  float a=jig();mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));vec3 p=(sm[0]*vec4(wp+n*.03,1.)).xyz*.5+.5;
  if(all(greaterThan(p,vec3(.01)))&&all(lessThan(p,vec3(.99)))){float s=0.,k=0.;
