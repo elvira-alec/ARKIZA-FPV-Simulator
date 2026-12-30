@@ -1,5 +1,6 @@
 // The photographic maps in the enhanced renderer: relief, peeling paint and stains on top of the baked light of real.h, with
 // the sun and its shadows from there too. Included by hd.cpp only.
+#include "relief.h"
 #include "things.h"
 namespace fpv::glsl {
 inline const char* kRealV = R"(
@@ -47,7 +48,7 @@ in vec3 wp;in vec2 uv;in vec2 lm;in vec4 ed;flat in vec3 vn;flat in vec3 vt;flat
 void main(){
  vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vt),B=cross(N,T);int li=int(vl);float L=vl;
  bool wall=abs(N.z)<.5;vec2 q=wall?vec2(wp.x+wp.y,wp.z):wp.xy;
- vec4 big=texture(uNoise,q*.043),mid=texture(uNoise,q*.19+.37),fine=texture(uNoise,q*.9);
+ vec4 big=texture(uNoise,q*.043),mid=texture(uNoise,q*.19+.37),fine=texture(uNoise,q*.9),wide=texture(uNoise,q*.0131+.61);
  vec2 dx=dFdx(uv),dy=dFdy(uv),u=uv/TL[li];vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));
  u=dig(u,L,v3,DEP[li]/TL[li],d,dx/TL[li],dy/TL[li]);
  vec3 A=textureGrad(rA,vec3(u,L),dx/TL[li],dy/TL[li]).rgb,C=textureGrad(rN,vec3(u,L),dx/TL[li],dy/TL[li]).rgb;
@@ -55,18 +56,23 @@ void main(){
  if(li==3||li==2){ // paint that comes off, first in large sheets and then down to the brick
   float st=mod(wp.z-.15,3.3),da=li==3&&wall?rDado*smoothstep(1.345,1.335,st):0.;alb*=mix(vec3(1.),vec3(.38,.56,.50),da);
   alb*=mix(1.,.45,(li==3&&wall)?rDado*smoothstep(.022,.014,abs(st-1.35)):0.);
-  float m=big.r*.62+mid.g*.40+fine.b*.10+(ht-.5)*.10+(wall?(li==3?-.015:-.05):-.05)+.07*smoothstep(.5,0.,st)*float(wall)-(1.-rWear)*.8,k=smoothstep(.635,.650,m);
+  float m=big.r*.62+mid.g*.40+fine.b*.10+(ht-.5)*.10+(wall?(li==3?-.015:-.05):-.05)+.07*smoothstep(.5,0.,st)*float(wall)-(1.-rWear)*.8-.035+.42*(wide.g-.5),k=smoothstep(.635,.650,m);
+  float rim=smoothstep(.612,.632,m)*smoothstep(.668,.645,m)*smoothstep(40.,12.,d);if(rim>0.){vec3 px=dFdx(wp),py=dFdy(wp);float mx=dFdx(m),my=dFdy(m);vec3 r1=cross(py,N),r2=cross(N,px);float dt=dot(px,r1);vec3 gm=(r1*mx+r2*my)*sign(dt)/max(abs(dt),1e-7);gm/=max(length(gm),1e-4);g+=vec2(dot(gm,T),dot(gm,B))*rim*.9;} // the sheet has a thickness
+ 
   if(k>0.){float un=wall?(li==3?2.:4.):0.;vec2 u2=uv/TL[int(un)];vec3 A2=textureGrad(rA,vec3(u2,un),dx/TL[int(un)],dy/TL[int(un)]).rgb,C2=textureGrad(rN,vec3(u2,un),dx/TL[int(un)],dy/TL[int(un)]).rgb;
    alb=mix(alb,A2*(wall?(li==3?.85:.8):1.15)*mix(.45,1.,smoothstep(.65,.68,m)),k);g=mix(g,(C2.xy*2.-1.)*1.2,k);rough=mix(rough,.92,k);}
   else alb*=mix(1.18,1.,smoothstep(.60,.632,m)*.0+step(m,.622)); // the lifted rim catches the light
  }
- if(li==6){float ru=smoothstep(.25,.55,1.-A.b/max(A.r,.01));alb=mix(alb,A*.85,ru);rough=mix(.42,.9,ru);}
+ if(li==6){float ru=smoothstep(.25,.55,1.-A.b/max(A.r,.01))*mix(.12,1.,smoothstep(.40,.66,mid.g*.45+big.b*.4+.40*exp(-min(min(ed.x,ed.y),min(ed.z,ed.w))*5.)));alb=mix(alb,A*.85,ru);rough=mix(.42,.9,ru);}
  if(li<=4||li==9){ // water runs down from every ledge; dirt gathers where nobody walks
   if(wall){float run=texture(uNoise,vec2(q.x*.42,wp.z*.022)).b*.65+texture(uNoise,vec2(q.x*1.7,wp.z*.06+.5)).a*.35;
    alb*=mix(vec3(1.),mix(vec3(.50,.47,.42),vec3(1.06),smoothstep(.30,.60,run+.10*(mid.a-.5))),rWear);}
   else alb*=mix(vec3(1.),mix(vec3(.62,.60,.57),vec3(1.12),smoothstep(.25,.72,big.g*.6+mid.b*.4)),rWear);
  }
  else alb*=mix(.80,1.20,big.g*.5+mid.b*.5);
+ if(li==4){ // no wall was laid from one load of bricks, and salt blooms where it stays damp
+  float gr=lum(alb);alb=mix(alb,vec3(gr)*vec3(1.16,1.,.86),.26+.34*smoothstep(.35,.7,wide.r*.6+mid.g*.4));alb*=mix(.72,1.18,smoothstep(.25,.75,wide.b*.6+big.a*.4));
+  float sa=smoothstep(.62,.86,big.g*.5+mid.b*.3+fine.r*.2)*rWear;alb=mix(alb,vec3(.42,.39,.35)*(.6+.6*ht),sa*.42);}
  float e=min(min(ed.x,ed.y),min(ed.z,ed.w));
  if(e<.20&&li!=6&&li!=7){ // chipped edges, lighter where fresh and never quite sharp
   float bite=.006+(.006+.055*fine.r*fine.r)*rWear+(li==5?0.:.16*smoothstep(.50,.80,mid.r*.55+fine.g*.45))*rWear*rWear,w=smoothstep(bite,bite*.72,e)*smoothstep(70.,25.,d);
@@ -190,7 +196,8 @@ struct RealGL {
   Tex open;  // how far the camera has opened up
   bool fresh = true;
   GLuint vao = 0, vbo = 0, colour = 0, relief = 0;
-  int n = 0;
+  int rel = 0;  // detail of the broken edges
+  std::vector<ReliefCell> cells;
   Tex light, way, gLight, gWay, cover, pano;
   float mean[13][3] = {}, edge[3] = {};
   float skyTop[3], skyLow[3], fog[3];
@@ -287,24 +294,39 @@ void realBuild(const World& w) {
         glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(size > 512 ? 8.f : 4.f, most));
     }
   }
-  if (R.uid == w.uid) return;
-  R.uid = w.uid, R.fresh = true;
+  const int rel = S.o.fine ? 0 : 1;
+  if (R.uid == w.uid && R.rel == rel) return;
+  R.uid = w.uid, R.rel = rel, R.fresh = true;
   const RealLayout L = realLayout(w);
-  const RealMesh m = realMesh(w, L);
-  R.n = (int)m.v.size();
+  Relief m = buildRelief(w, L, S.o.fine ? 0 : 1);
+  R.cells = std::move(m.cells);
   if (!R.vao) glGenVertexArrays(1, &R.vao), glGenBuffers(1, &R.vbo);
   glBindVertexArray(R.vao);
   glBindBuffer(GL_ARRAY_BUFFER, R.vbo);
-  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(m.v.size() * sizeof(RealVtx)), m.v.data(), GL_STATIC_DRAW);
-  const int s = sizeof(RealVtx);
+  struct Small {  // what the graphics card gets: two thirds of the size
+    float p[3], uv[2];
+    uint16_t lm[2], edge[4];
+    int8_t n[4], t[4];
+    uint8_t c[4], m[4];
+  };
+  std::vector<Small> sv(m.v.size());
+  for (size_t i = 0; i < sv.size(); i++) {
+    const RealVtx& a = m.v[i];
+    Small& o = sv[i];
+    std::copy(a.p, a.p + 3, o.p), std::copy(a.uv, a.uv + 2, o.uv), std::copy(a.n, a.n + 4, o.n), std::copy(a.t, a.t + 4, o.t), std::copy(a.c, a.c + 4, o.c), std::copy(a.m, a.m + 4, o.m);
+    for (int k = 0; k < 2; k++) o.lm[k] = uint16_t(clampv(a.lm[k], 0.f, 1.f) * 65535 + .5f);
+    for (int k = 0; k < 4; k++) o.edge[k] = uint16_t(clampv(a.edge[k], 0.f, 1.f) * 65535 + .5f);  // one metre and more are the same
+  }
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(sv.size() * sizeof(Small)), sv.data(), GL_STATIC_DRAW);
+  const int s = sizeof(Small);
   auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
     glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, s, (void*)o);
   };
-  at(0, 3, GL_FLOAT, false, offsetof(RealVtx, p)), at(1, 2, GL_FLOAT, false, offsetof(RealVtx, uv)),
-      at(2, 2, GL_FLOAT, false, offsetof(RealVtx, lm));
-  at(3, 4, GL_FLOAT, false, offsetof(RealVtx, edge)), at(4, 3, GL_BYTE, true, offsetof(RealVtx, n)),
-      at(6, 3, GL_BYTE, true, offsetof(RealVtx, t));
-  at(7, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, c)), at(8, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, m));
+  at(0, 3, GL_FLOAT, false, offsetof(Small, p)), at(1, 2, GL_FLOAT, false, offsetof(Small, uv)),
+      at(2, 2, GL_UNSIGNED_SHORT, true, offsetof(Small, lm));
+  at(3, 4, GL_UNSIGNED_SHORT, true, offsetof(Small, edge)), at(4, 3, GL_BYTE, true, offsetof(Small, n)),
+      at(6, 3, GL_BYTE, true, offsetof(Small, t));
+  at(7, 4, GL_UNSIGNED_BYTE, true, offsetof(Small, c)), at(8, 4, GL_UNSIGNED_BYTE, true, offsetof(Small, m));
   glDisableVertexAttribArray(5), glVertexAttrib4f(5, 0, 0, 0, 0);  // tells the shadow pass that nothing here has holes
   if (!R.tvao) glGenVertexArrays(1, &R.tvao), glGenBuffers(1, &R.tvbo);
   const ThingMesh tm = thingMesh(w, L,
@@ -378,7 +400,7 @@ void realFree() {  // the game look needs none of it, and it is most of the vide
   R.land.clear();
   for (GLuint* v : {&R.vao, &R.tvao}) glDeleteVertexArrays(1, v), *v = 0;
   for (GLuint* b : {&R.vbo, &R.tvbo}) glDeleteBuffers(1, b), *b = 0;
-  R.colour = R.relief = 0, R.size = 0, R.uid = 0, R.n = R.tn = R.solid = 0;
+  R.colour = R.relief = 0, R.size = 0, R.uid = 0, R.cells.clear(), R.tn = R.solid = 0;
 }
 void realFrame(FrameData& fr) {
   for (int i = 0; i < 3; i++) fr.skyTop[i] = R.skyTop[i], fr.skyLow[i] = R.skyLow[i], fr.fogCol[i] = R.fog[i];
@@ -393,6 +415,16 @@ void realEye(double dt) {
   glDisable(GL_BLEND), glBlendColor(0, 0, 0, 0);
   R.fresh = false;
 }
+// Walls near by with everything that has broken off, farther away as plain surfaces. reach 0: the plain ones only.
+double reliefReach() { return S.o.fine >= 3 ? 160 : S.o.fine ? 110 : S.o.texSize > 512 ? 75 : 45; }
+void realWalls(const Mat4& cull, bool persp, double reach) {
+  glBindVertexArray(R.vao);
+  for (auto& c : R.cells) {
+if (!inside(cull, c.lo, c.hi, persp)) continue;
+    const bool near_ = away(c.lo, c.hi) < reach * reach;
+    glDrawArrays(GL_TRIANGLES, near_ ? c.first : c.plain, near_ ? c.n : c.plainN);
+  }
+}
 void realDraw() {
   auto common = [&](Prog& p, GLuint l, GLuint way) {
     p.use();
@@ -404,8 +436,7 @@ void realDraw() {
   };
   common(R.wall, R.light.id, R.way.id);
   glEnable(GL_CULL_FACE);
-  glBindVertexArray(R.vao);
-  glDrawArrays(GL_TRIANGLES, 0, R.n);
+  realWalls(S.full, true, reliefReach());
   glDisable(GL_CULL_FACE);
   if (R.tn) {
     common(R.thing, R.light.id, R.way.id);
@@ -432,9 +463,8 @@ Prog& realGrass() {
   p.f("rGl", (float)S.world->groundLight), p.f("rLush", (float)S.world->lush);
   return p;
 }
-void realDepth() {
-  glBindVertexArray(R.vao);
-  glDrawArrays(GL_TRIANGLES, 0, R.n);
+void realDepth(const Mat4& cull, bool persp, double reach) {
+  realWalls(cull, persp, reach);
   if (R.solid) glBindVertexArray(R.tvao), glDrawArrays(GL_TRIANGLES, 0, R.solid);
 }
 }  // namespace

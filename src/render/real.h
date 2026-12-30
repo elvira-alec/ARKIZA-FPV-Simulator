@@ -30,6 +30,16 @@ struct RealLayout {
   uint32_t key = 0;  // changes with the shapes: tells whether a light picture still fits
 };
 RealLayout realLayout(const World&);
+struct RealSkin {  // how one face wears its photograph and its light
+  const World& w;
+  const RealLayout& L;
+  const Chart& c;
+  const Face& F;
+  V3 mid, out[4];                        // towards the inside, for every real edge
+  double off[4] = {99, 99, 99, 99}, U0, W0, su, sw;
+  RealSkin(const World&, const RealLayout&, const Chart&);
+  RealVtx at(V3 p) const;
+};
 struct RealMesh {
   std::vector<RealVtx> v;  // triangles, sorted by material
   int first[kReals + 1] = {};

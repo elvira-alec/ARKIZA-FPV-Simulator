@@ -827,7 +827,7 @@ void shadows(V3 fwd) {
     glPolygonOffset(1.5f, 3);
     S.sDepth.use(), S.sDepth.f("depthPass", 1), S.sDepth.m("lm", m);
     drawBufs(S.chunks, m, false, false);
-    if (realMap(*S.world)) realDepth();
+    if (realMap(*S.world)) realDepth(m, false, c ? 0 : reliefReach());
     drawBufs(S.peaks, m, false, false);
     drawBufs(S.ground, m, false, false);
     S.pDepth.use(), S.pDepth.f("depthPass", 1), S.pDepth.m("lm", m);
@@ -853,7 +853,7 @@ void opaque(bool mirror) {
     glColorMask(false, false, false, false);
     S.sOnly.use(), S.sOnly.f("depthPass", 0);
     drawBufs(S.chunks, S.full, true, false);
-    if (realMap(*S.world)) realDepth();
+    if (realMap(*S.world)) realDepth(S.full, true, reliefReach());
     glColorMask(true, true, true, true);
   }
   S.stat.use(), S.stat.f("depthPass", 0);

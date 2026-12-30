@@ -71,42 +71,43 @@ RealLayout realLayout(const World& w) {
   L.key = key;
   return L;
 }
+RealSkin::RealSkin(const World& wd, const RealLayout& l, const Chart& ch) : w(wd), L(l), c(ch), F(wd.faces[ch.face]) {
+  for (int k = 0; k < F.nv; k++) mid += w.verts[F.v0 + k] * (1.0 / F.nv);
+  const int ne = F.nv <= 4 ? F.nv : 0;
+  for (int k = 0; k < ne; k++) {
+    const V3 A = w.verts[F.v0 + k], B = w.verts[F.v0 + (k + 1) % F.nv], e = B - A;
+    if (len(e) < 1e-6) continue;
+    V3 o = norm(cross(e, F.n)), n;
+    if (dot(o, A - mid) < 0) o = -o;
+    double deep;
+    int air = 0;  // an edge is one only where the surface does not go on behind it and no wall stands on it
+    for (double t : {.12, .5, .88}) air += !w.contact(A + e * t + o * .02 - F.n * .02, 1e-4, n, deep);
+    if (air >= 2) out[k] = -o, off[k] = dot(o, A);
+  }
+  const double tile = w.tile[F.mat - rConcrete];
+  U0 = std::floor(dot(mid, c.U) / tile) * tile, W0 = std::floor(dot(mid, c.W) / tile) * tile;
+  // Every plane starts somewhere else in the photograph. Walls only sideways, so that courses of stone meet at the corners.
+  const uint32_t plane = uint32_t(std::lround(F.d * 50) * 7919 + std::lround(F.n.x * 20) * 131 + std::lround(F.n.y * 20) * 17 + F.mat);
+  su = hash01(plane, 1, 57) * tile, sw = std::fabs(F.n.z) < .5 ? 0 : hash01(plane, 2, 57) * tile;
+}
+RealVtx RealSkin::at(V3 p) const {
+  RealVtx x{};
+  const double a = dot(p, c.U), b = dot(p, c.W);
+  for (int i = 0; i < 3; i++)
+    x.p[i] = (float)p[i], x.n[i] = int8_t(std::lround(F.n[i] * 127)), x.t[i] = int8_t(std::lround(c.U[i] * 127));
+  x.uv[0] = float(a - U0 + su), x.uv[1] = float(b - W0 + sw);
+  x.lm[0] = float((c.x + 1.5 + (a - c.u0) / std::max(c.du, 1e-9)) / L.w);
+  x.lm[1] = float((c.y + 1.5 + (b - c.w0) / std::max(c.dw, 1e-9)) / L.h);
+  for (int i = 0; i < 4; i++) x.edge[i] = off[i] < 98 ? float(off[i] + dot(out[i], p)) : 99.f;
+  x.c[0] = F.c.r, x.c[1] = F.c.g, x.c[2] = F.c.b, x.c[3] = 255, x.m[0] = uint8_t(F.mat - rConcrete);
+  return x;
+}
 RealMesh realMesh(const World& w, const RealLayout& L) {
   std::vector<RealVtx> by[kReals];
   for (auto& c : L.charts) {
-    const Face& F = w.faces[c.face];
-    V3 mid;
-    for (int k = 0; k < F.nv; k++) mid += w.verts[F.v0 + k] * (1.0 / F.nv);
-    V3 out[4];
-    double off[4] = {99, 99, 99, 99};
-    const int ne = F.nv <= 4 ? F.nv : 0;
-    for (int k = 0; k < ne; k++) {
-      const V3 A = w.verts[F.v0 + k], B = w.verts[F.v0 + (k + 1) % F.nv], e = B - A;
-      if (len(e) < 1e-6) continue;
-      V3 o = norm(cross(e, F.n)), n;
-      if (dot(o, A - mid) < 0) o = -o;
-      double deep;
-      int air = 0;  // an edge is one only where the surface does not go on behind it and no wall stands on it
-      for (double t : {.12, .5, .88}) air += !w.contact(A + e * t + o * .02 - F.n * .02, 1e-4, n, deep);
-      if (air >= 2) out[k] = -o, off[k] = dot(o, A);
-    }
-    const double tile = w.tile[F.mat - rConcrete], U0 = std::floor(dot(mid, c.U) / tile) * tile,
-                 W0 = std::floor(dot(mid, c.W) / tile) * tile;
-    // Every plane starts somewhere else in the photograph. Walls only sideways, so that courses of stone meet at the corners.
-    const uint32_t plane = uint32_t(std::lround(F.d * 50) * 7919 + std::lround(F.n.x * 20) * 131 + std::lround(F.n.y * 20) * 17 + F.mat);
-    const double su = hash01(plane, 1, 57) * tile, sw = std::fabs(F.n.z) < .5 ? 0 : hash01(plane, 2, 57) * tile;
-    auto put = [&](V3 p) {
-      RealVtx x{};
-      const double a = dot(p, c.U), b = dot(p, c.W);
-      for (int i = 0; i < 3; i++)
-        x.p[i] = (float)p[i], x.n[i] = int8_t(std::lround(F.n[i] * 127)), x.t[i] = int8_t(std::lround(c.U[i] * 127));
-      x.uv[0] = float(a - U0 + su), x.uv[1] = float(b - W0 + sw);
-      x.lm[0] = float((c.x + 1.5 + (a - c.u0) / std::max(c.du, 1e-9)) / L.w);
-      x.lm[1] = float((c.y + 1.5 + (b - c.w0) / std::max(c.dw, 1e-9)) / L.h);
-      for (int i = 0; i < 4; i++) x.edge[i] = off[i] < 98 ? float(off[i] + dot(out[i], p)) : 99.f;
-      x.c[0] = F.c.r, x.c[1] = F.c.g, x.c[2] = F.c.b, x.c[3] = 255, x.m[0] = uint8_t(F.mat - rConcrete);
-      by[x.m[0]].push_back(x);
-    };
+    const RealSkin s(w, L, c);
+    const Face& F = s.F;
+    auto put = [&](V3 p) { by[F.mat - rConcrete].push_back(s.at(p)); };
     for (int k = 1; k + 1 < F.nv; k++) {
       V3 A = w.verts[F.v0], B = w.verts[F.v0 + k], C = w.verts[F.v0 + k + 1];
       if (dot(cross(B - A, C - A), F.n) < 0) std::swap(B, C);
