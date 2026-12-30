@@ -1,0 +1,150 @@
+{
+ "version": 1,
+ "comment": "Contracts flown alone, see src/client/story.h. Places are x, y and height above the ground (or water). tests/test_missions.cpp proves that all of them can be reached.",
+ "contracts": [
+  {
+   "id": "night", "name": "Night Shift", "maps": ["bando"],
+   "why": "The factory closed years ago. Last night somebody clocked in.",
+   "end": "Ninety minutes of a man humming. The night shift is over.",
+   "stages": [
+    {"type": "find", "at": [[33.5, -8.5, 4.9]], "r": 1.8,
+     "text": "A radio is still playing somewhere in the factory. Follow the signal.",
+     "hint": "It echoes like an office. One floor up, next to the crane hall."},
+    {"type": "order", "at": [[39, 0, 1.6], [-24, 9, 6.2], [33.5, 3, 8.4]], "order": [1, 2, 0],
+     "text": "The radio says: switch the power on. Cold first, then the colour of leaves, the angry one last.",
+     "hint": "Blue on the gallery, green where the floors broke through, red in the corridor."},
+    {"type": "scan", "at": [[-12.08, 4.1, 3.55]], "from": [[-8, 1.5, 3.4]], "r": 6, "hold": 3,
+     "text": "The big crane has moved. Hold the camera on its hook for a photo.",
+     "hint": "The yellow crane spans the hall near the west gate. Stay close and keep the hook in the middle."},
+    {"type": "escape", "at": [[-20, 17, 1.9], [-30, 17, 2.1], [-36, 17, 1.8], [-36, 17, 14], [-36, 17, 29]], "secs": 35, "r": 1.7,
+     "text": "The tape is in the boiler house, and so is the caretaker. Grab it and leave through the chimney.",
+     "hint": "The clock starts when you touch the tape. Out to the west, into the foot of the chimney, then straight up."},
+    {"type": "land", "at": [[39, -5, 14]], "r": 1.6, "hold": 3,
+     "text": "Lie low on the office roof until he has gone back to sleep."}
+   ]
+  },
+  {
+   "id": "crown", "name": "The Lost Crown", "maps": ["park2", "park"],
+   "why": "A crown has been missing for 400 years. The museum has sent a drone, as one does.",
+   "end": "The crown is in the museum. It says 'Made for the theatre' inside.",
+   "stages": [
+    {"type": "order", "at": [[-88, -79, 5], [-66, -21, 14.2], [-62, -46, 3]], "order": [1, 2, 0], "r": 1.8,
+     "text": "The riddle: 'First where the bell sleeps, then where the bucket falls, last where the wind has to work.'",
+     "hint": "Church tower, village well, windmill. In that order."},
+    {"type": "find", "at": [[34, -150, 2.2]], "r": 1.8,
+     "text": "Deep below, something hums. Find the hidden room in the lost halls.",
+     "hint": "Far to the south, in the corner of the great ruin furthest from the village."},
+    {"type": "carry", "item": "CROWN", "at": [[27, -156, 2.2]], "to": [[13, 10, 1.1]], "fragile": true, "load": 0.08,
+     "text": "There it is, one room further. Hover over the crown and take it to the castle yard. Bumps are expensive.",
+     "hint": "Slow down above the crown to pick it up. Slow down again above the green pad."},
+    {"type": "order", "at": [[13, 25, 2.1], [38, 6, 2.5], [22, -12, 2.1]], "order": [2, 0, 1], "memory": true,
+     "text": "The castle locks itself. Three seals light up in turn: remember them, then touch them the same way."},
+    {"type": "escape", "at": [[22, -4, 2.2], [22, -12, 2.1], [34, -55, 3], [27, -72, 2], [42, -72, 2]], "secs": 30, "below": 9, "r": 2,
+     "text": "The Count is awake and has no sense of humour. Out through the south arch and the tunnel, and stay low.",
+     "hint": "The clock starts at the first ring. Below nine metres he cannot see you."}
+   ]
+  },
+  {
+   "id": "courier", "name": "Rooftop Courier", "maps": ["town2"],
+   "why": "The lift is broken, the postman is on strike and everybody is hungry.",
+   "end": "Five stars and a tip of 20 cents. The soup was cold.",
+   "stages": [
+    {"type": "carry", "item": "PARCEL", "at": [[-4, -13, 1.4], [4, 8, 1.4]], "to": [[-33, -29, 5.3], [-14, -36.5, 5.4]], "r": 1.7, "load": 0.05,
+     "text": "Two parcels, two open windows. Hover over a parcel, then bring it to the lit room.",
+     "hint": "Both rooms are on the first floor of the houses south of the square. Fly in slowly."},
+    {"type": "find", "at": [[-26, 32, 30.8]], "r": 2.5,
+     "text": "The third parcel has been delivered to the wrong address. Its tracker still sends a signal.",
+     "hint": "Whoever brought it up there also rang the bell."},
+    {"type": "carry", "item": "SOUP", "at": [[-13, 54, 1.8]], "to": [[-56, 6, 8.5]], "fragile": true, "load": 0.1,
+     "text": "Soup from the cloister for the flat in the west wall. Soup does not like walls.",
+     "hint": "Pick it up in the cloister walk. The window is on the third floor at the end of the west street."},
+    {"type": "chase", "course": "round", "speed": 8, "hold": 15, "r": 9,
+     "text": "A rival courier steals your customers. Stay on the tail of his light and learn his route."},
+    {"type": "escape", "at": [[-34, 40, 3], [-4, 40, 5.5], [14, 40, 5.5], [19, 58, 2.6], [36, 65, 3.5]], "secs": 22, "r": 2.3,
+     "text": "Last parcel, last minute: straight through the cathedral and out at the side.",
+     "hint": "The clock starts at the first ring, in front of the west door."},
+    {"type": "land", "at": [[-36, 18, 1]], "r": 1.6, "hold": 2,
+     "text": "Done for today. Land on the square west of the cathedral and collect the tip."}
+   ]
+  },
+  {
+   "id": "rescue", "name": "Mountain Rescue", "maps": ["race2", "race"],
+   "why": "A hiker went to look at the old abbey. That was yesterday.",
+   "end": "The hiker is safe and has already posted eleven pictures.",
+   "stages": [
+    {"type": "find", "at": [[104, -46, 1.5]], "r": 2,
+     "text": "Her phone has two percent left and sends a signal. Find her before it goes out.",
+     "hint": "Stone arches without a roof, in the south east of the valley."},
+    {"type": "carry", "item": "FIRST AID", "at": [[17.5, 37.6, 1.6]], "to": [[100, -49, 1.4]], "fragile": true, "load": 0.1,
+     "text": "Only a twisted ankle. Fetch the first aid pack from the barn, gently: there is glass inside.",
+     "hint": "The barn stands on the path in the middle of the valley, open at both ends."},
+    {"type": "order", "at": [[32, 61, 12.4], [76, 8, 2.6], [80, 52, 8]], "order": [1, 2, 0], "r": 1.8,
+     "text": "Light the beacons so that she finds the way up: from the lowest to the highest.",
+     "hint": "Blue by the red and white pole, green in the upper half of the tall blue gate, red in the church tower."},
+    {"type": "escape", "at": [[20, 54, 2], [32, 61, 2.2], [38, 64, 2.8], [58, 72, 5.2]], "secs": 16, "r": 2, "below": 9,
+     "text": "Fog is coming down. Show her the last bit, through the church and up to the cable car, before it is here.",
+     "hint": "The clock starts at the first ring, in front of the church."},
+    {"type": "land", "at": [[58, 72, 5.2]], "r": 1.8, "hold": 3,
+     "text": "Land in the cable car station and wait with her until the cabin comes."}
+   ]
+  },
+  {
+   "id": "light", "name": "The Silent Light", "maps": ["open2"],
+   "why": "The lighthouse has been dark for a week. So has the ship that relied on it.",
+   "end": "The lamp turns again. The captain says thanks, and that he would like his ship back.",
+   "stages": [
+    {"type": "scan", "at": [[-8, -218, 2.8], [-2.9, -215.3, 2.6]], "from": [[-8, -226, 3.5], [3, -217.5, 3.6]], "r": 11, "hold": 2.5,
+     "text": "Photograph the holes in the wreck for the insurance. Keep each one in the middle of the picture.",
+     "hint": "The wreck lies off the south beach. Come close and hold still."},
+    {"type": "order", "any": true, "item": "LAMP PART", "at": [[-84, -112, 1.2], [-40, -176, 2.5], [-100, -92, 14]], "r": 1.8,
+     "text": "Three parts of the lamp were sold in the village. Collect them all, in any order.",
+     "hint": "In a cottage, on the meadow above the bay, and high over the windmill."},
+    {"type": "escape", "at": [[-250, -201, 4], [-261, -212, 10], [-250, -223, 17], [-239, -212, 24], [-250, -200, 31]], "secs": 40, "r": 3.2,
+     "text": "The stairs are gone, so you have to go round the outside. Up to the lamp before the sun is down.",
+     "hint": "The clock starts at the first ring at the foot of the lighthouse."},
+    {"type": "scan", "at": [[-250, -208.7, 27.6]], "from": [[-250, -203, 28.2]], "r": 9, "hold": 4,
+     "text": "The parts are in. Hold the camera on the lamp while it warms up."},
+    {"type": "chase", "course": "light", "speed": 9, "hold": 18, "r": 10,
+     "text": "It works, but the beam has run off. Stay close to the light until it is tired."},
+    {"type": "land", "at": [[-38, -190, 2]], "r": 2, "hold": 3,
+     "text": "Land on the meadow by the bay. You have earned it."}
+   ]
+  },
+  {
+   "id": "final", "name": "Final Inspection", "maps": ["site2", "site"],
+   "why": "The building opens tomorrow. Nobody has looked at it yet.",
+   "end": "Passed, with 214 remarks. The ribbon is cut tomorrow at nine.",
+   "stages": [
+    {"type": "scan", "at": [[0, -1.4, 7], [35.3, -4, 6], [-2, -1.5, 5.1]], "from": [[0, -7, 7], [39, -4, 5], [-2, -8, 4.5]], "r": 8, "hold": 2.5,
+     "text": "Three cracks, says the architect. Shadows, says the builder. Take the photos.",
+     "hint": "Two are at the front of the big shell, one is inside the small one in the east."},
+    {"type": "find", "at": [[54, 61, 2.2]], "r": 1.7,
+     "text": "Something beeps in the north yard. It is not on any plan.",
+     "hint": "North east corner, behind the pink gate. Probably an alarm clock. Probably."},
+    {"type": "carry", "item": "RADIO", "at": [[30, 22, 1.8]], "to": [[14.5, 29.8, 23.5]], "load": 0.08, "r": 1.8,
+     "text": "The crane driver has dropped his radio and will not climb down. Bring it from the hall up to his cabin.",
+     "hint": "The hall is open at both ends. The cabin is at the top of the big crane."},
+    {"type": "order", "at": [[42, 3, 1.9], [-38, 38, 5], [4, -41, 2.6]], "order": [1, 0, 2], "memory": true,
+     "text": "The alarm needs its three fuses in the right order. They blink it for you: remember it."},
+    {"type": "escape", "at": [[-61, -10, 3.5], [-61, -27, 3.5], [-61, -44, 3.5], [-37, -62, 4.2], [-37, -34, 4.5]], "secs": 20, "below": 9, "r": 2,
+     "text": "Wrong order after all: the gates are closing. Between the bridge pillars, under the gantry crane and out. Stay low.",
+     "hint": "The clock starts at the first ring, north of the bridge pillars."},
+    {"type": "land", "at": [[-5, 5, 10.9]], "r": 2, "hold": 3,
+     "text": "Land on the top floor of the big shell and sign the papers."}
+   ]
+  }
+ ],
+ "hidden": {
+  "bando": [[28, -26.9, 2.95], [39, 10.5, 8], [-46, -22, 19.6]],
+  "park2": [[100, 45, 1.6], [-92, -130, 9.5], [20, 78, 6]],
+  "park": [[100, 45, 1.6], [-92, -130, 9.5], [20, 78, 6]],
+  "town2": [[-5, 77, 2], [6, -37, 5.4], [-60, -60, 13.4]],
+  "town": [[2, 16, 16.6], [-77, 12, 2.4], [16, 35, 8]],
+  "race2": [[-104, 40, 2], [-93, -6, 3], [16, -18, 13]],
+  "race": [[6, 25, 6], [-93, -6, 3], [16, -18, 13]],
+  "open2": [[60, -300, 3], [-205, 150, 1.5], [91, -148, 3.2]],
+  "open": [[60, -300, 3], [-205, 150, 1.5], [91, -148, 3.2]],
+  "site2": [[4, -46, 6], [-30, 8, 8.9], [30, -46, 1.5]],
+  "site": [[4, -46, 6], [-30, 8, 8.9], [30, -46, 1.5]]
+ }
+}

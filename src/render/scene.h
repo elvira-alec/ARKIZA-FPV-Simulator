@@ -9,8 +9,9 @@ struct Paint {
   const char* name;
   Color3 c;
   uint8_t alpha = 255;  // less for see-through plastic
+  uint8_t finish = 0;   // 1 metallic, 2 with dark stripes
 };
-constexpr int kPaints = 23;
+constexpr int kPaints = 39, kFreePaints = 23;  // the others come with a colourway, see client/missions.cpp
 extern const Paint kPaint[kPaints];  // the first one stands for "as sold"
 inline Color3 painted(const QuadConfig& q, int part, Color3 sold) {
   const int i = q.paint[part];
@@ -68,6 +69,13 @@ void drawCheckpoint(const Gate&, float strength, float grow = 0);
 // White dots that lead to the start portals, visible through everything. From afar they stay as large as they are on the
 // screen, close by they grow like any other thing. pixel: size of one pixel at a distance of one metre.
 void drawBeacons(const std::vector<V3>&, double pixel);
+struct Glow {  // a soft ball of coloured light
+  V3 p;
+  double size;
+  Color3 c;
+  float a = 1;
+};
+void drawGlows(const std::vector<Glow>&);
 void drawArrows(const std::vector<V3>& line, const V3& pos, double spacing, double reach, double gate, double scale);
 struct TrailPoint {
   V3 p;

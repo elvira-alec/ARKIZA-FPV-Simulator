@@ -82,9 +82,10 @@ struct Trial {
   std::vector<TrialLap> history;  // newest last
   struct Pass {
     float speed = 0, delta = 0, ms = 0, top = 0;
-    bool lap = false, hasDelta = false, record = false;
+    bool lap = false, hasDelta = false, record = false, fair = true;
     int gate = 0;
   } pass;
+  bool fair = true;     // so far all of this lap was allowed to count
   bool vsLast = false;  // compare with the lap before instead of the best one
   const TrialLap& ref() const { return vsLast && !history.empty() ? history.back() : best; }
   size_t at_ = 0;
@@ -113,6 +114,7 @@ struct Trial {
     lap = {};
     lap.best = b;
     cur = {};
+    fair = true;
     at_ = 0;
     hasLive = false;
   }
@@ -129,6 +131,7 @@ struct Trial {
   }
   void step(V3 a, V3 b, double speed, int64_t tick, bool records = true) {
     if (gates.empty()) return;
+    fair = fair && records;
     cur.top = std::max(cur.top, (float)speed);
     LapState was = lap;
     updateLap(gates, lap, a, b, tick);
@@ -142,6 +145,7 @@ struct Trial {
     pass = {};
     const bool again = was.next && lap.start != was.start;  // began anew at the start portal
     if (again) was.next = 0, was.start = -1;
+    pass.fair = fair;
     pass.gate = was.next;
     pass.speed = (float)speed;
     passed = true;
@@ -153,12 +157,13 @@ struct Trial {
         pass.top = cur.top;
         pass.hasDelta = ref().ms > 0;
         pass.delta = cur.ms - ref().ms;
-        if (!records) lap.best = was.best;
-        if (records && (best.ms <= 0 || cur.ms < best.ms)) best = cur, pass.record = true;
+        if (!fair) lap.best = was.best;
+        if (fair && (best.ms <= 0 || cur.ms < best.ms)) best = cur, pass.record = true;
         history.push_back(cur);
         if (history.size() > 20) history.erase(history.begin());
       }
       cur = {};
+      fair = records;
       cur.top = (float)speed;
       at_ = 0;
       hasLive = false;
