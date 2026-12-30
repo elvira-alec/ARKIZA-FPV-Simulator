@@ -17,6 +17,11 @@ static struct {
   struct Buf {
     unsigned vao = 0, vbo = 0;
     int n = 0;
+    struct Cell {
+      int from, n;
+      V3 lo, hi;
+    };
+    std::vector<Cell> cells;  // neighbours lie together, so that what is out of sight is never sent
   } walls, floor, dome, things;
   int first[kReals + 1] = {}, near_ = 0;  // corners of the map itself, the land around follows
   float haze[3] = {};
@@ -42,6 +47,31 @@ void lowUpload(decltype(gR.walls)& b, const std::vector<LowVtx>& v) {
   b.vbo = rlLoadVertexBuffer(v.data(), int(v.size() * sizeof(LowVtx)), false);
   lowLayout(b.vbo);
   rlDisableVertexArray(), rlDisableVertexBuffer();
+}
+// Sorts the triangles from..to by where they are, on a grid of 14 x 14 over the square of 2 x half.
+void lowCells(decltype(gR.walls)& b, std::vector<LowVtx>& v, int from, int to, double half) {
+  constexpr int N = 14;
+  std::vector<std::pair<int, int>> t;
+  t.reserve(size_t(to - from) / 3);
+  for (int i = from; i + 2 < to; i += 3) {
+    auto g = [&](int k) { return clampv(int(((v[i].p[k] + v[i + 1].p[k] + v[i + 2].p[k]) / 3 / half + 1) / 2 * N), 0, N - 1); };
+    t.push_back({g(1) * N + g(0), i});
+  }
+  std::stable_sort(t.begin(), t.end(), [](auto& a, auto& c) { return a.first < c.first; });
+  std::vector<LowVtx> o;
+  o.reserve(size_t(to - from));
+  int last = -1;
+  for (auto& [cell, i] : t) {
+    if (cell != last) b.cells.push_back({from + (int)o.size(), 0, {1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}}), last = cell;
+    auto& c = b.cells.back();
+    for (int k = 0; k < 3; k++) {
+      const LowVtx& q = v[i + k];
+      for (int m = 0; m < 3; m++) c.lo[m] = std::min(c.lo[m], (double)q.p[m]), c.hi[m] = std::max(c.hi[m], (double)q.p[m]);
+      o.push_back(q);
+    }
+    c.n += 3;
+  }
+  std::copy(o.begin(), o.end(), v.begin() + from);
 }
 unsigned lowTexture(const Picture& p, bool repeat, bool mips) {
   const unsigned t = rlLoadTexture(p.px.data(), p.w, p.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8, 1);
@@ -111,6 +141,7 @@ void lowBuild(const World& w) {
       }
       o.c[3] = 255, o.uv[0] = a.uv[0] / 65535.f, o.uv[1] = a.uv[1] / 65535.f, o.lm[0] = o.lm[1] = 0;
     }
+    gR.things.cells.clear(), lowCells(gR.things, v, 0, (int)v.size(), w.terrain.half);
     lowUpload(gR.things, v);
     if (!gR.thingTex && !v.empty()) {
       Picture c = thingPicture(dir);
@@ -181,8 +212,14 @@ void lowBuild(const World& w) {
     if (!p) return;
     gR.tex[i] = lowTexture(p, true, true);
   }
-  const Picture soil = w.earth ? load("rubble", 10, 512) : Picture{}, as = load("asphalt", 11, 512), gr = load("grass", 12, 256);
+  Picture as = load("asphalt", 11, 512);
+  const Picture soil = w.earth ? load("rubble", 10, 512) : Picture{}, gr = load("grass", 12, 256);
   if (!as || !gr) return;
+  if (!w.earth)  // this grain lies over grass and gravel as well: the long cracks of asphalt have no business there
+    for (size_t k = 0; k < as.px.size(); k++) {
+      const double m = std::sqrt(mean[11][k % 3]) * 255;
+      as.px[k] = uint8_t(clampv(m + (as.px[k] - m) * .6, m * .80, 255.));
+    }
   gR.light = lowTexture(lp, false, false);
   const RealMesh m = realMesh(w, L);
   std::copy(m.first, m.first + kReals + 1, gR.first);
@@ -199,6 +236,8 @@ void lowBuild(const World& w) {
     auto c = [&](int q) { return toLight(a.c[q]) / mean[k][q] / 4 * 255; };  // the shader multiplies by four again
     put(v[i], {a.p[0], a.p[1], a.p[2]}, a.uv[0] / w.tile[k], a.uv[1] / w.tile[k], a.lm[0], a.lm[1], c(0), c(1), c(2));
   }
+  gR.walls.cells.clear();
+  for (int i = 0; i < kReals; i++) lowCells(gR.walls, v, gR.first[i], gR.first[i + 1], std::min(w.terrain.half, w.size * 1.1));
   lowUpload(gR.walls, v);
   // The ground: colour of what covers it and its light in one picture, the grain of asphalt over it.
   const int G = 1024;
@@ -300,6 +339,7 @@ void lowBuild(const World& w) {
       fl.push_back(v2);
     }
   }
+  gR.floor.cells.clear(), lowCells(gR.floor, fl, 0, gR.near_, w.terrain.half), lowCells(gR.floor, fl, gR.near_, (int)fl.size(), 1050);
   lowUpload(gR.floor, fl);
   std::vector<LowVtx> d;
   const double turn = w.theme.skySun / 360 + std::atan2(w.theme.sun.y, w.theme.sun.x) / (2 * kPi);
@@ -362,7 +402,15 @@ void lowDraw(const World& w) {
     rlActiveTextureSlot(1), rlEnableTexture(light);
     rlActiveTextureSlot(0), rlEnableTexture(colour);
     if (!rlEnableVertexArray(b.vao)) lowLayout(b.vbo);  // OpenGL ES 2 without vertex array objects
-    rlDrawVertexArray(from, n);
+    if (b.cells.empty()) return rlDrawVertexArray(from, n);
+    int a = 0, m = 0;  // cells in sight that follow each other are drawn at once
+    for (auto& c : b.cells) {
+      if (c.from < from || c.from >= from + n || !visible(c.lo, c.hi)) continue;
+      if (m && a + m != c.from) rlDrawVertexArray(a, m), m = 0;
+      if (!m) a = c.from;
+      m += c.n, gW.drawn += c.n / 3;
+    }
+    if (m) rlDrawVertexArray(a, m);
   };
   set(gEye, w.theme.fogDist, 4 * kLowLight, .92);
   rlEnableBackfaceCulling();
@@ -385,7 +433,6 @@ void lowDraw(const World& w) {
   rlDisableVertexArray(), rlDisableVertexBuffer();
   rlActiveTextureSlot(1), rlDisableTexture(), rlActiveTextureSlot(0), rlDisableTexture();
   rlDisableShader();
-  gW.drawn += (gR.walls.n + gR.floor.n) / 3;
 }
 }  // namespace
 }  // namespace fpv

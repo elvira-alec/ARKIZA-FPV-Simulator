@@ -758,22 +758,23 @@ void yardWall(Build& b) {
            {{x0, -t * .8, z0 + h}, {x1, -t * .8, z1 + h}, {x1, t * .8, z1 + h}, {x0, t * .8, z0 + h}}, k, k);
   }
 }
-// Four windows around a cross: through the lower two, over the top and back through the upper two. Openings w x h.
+// A plain cross, one post and one bar. It makes four corners of w x h: through the lower two, over the top and back through the
+// upper two. Striped, so that it is seen in time.
 void crossGate(Build& b) {
-  const double w = b.d.w, h = b.d.h, t = .18, z = .35;
+  const double w = b.d.w, h = b.d.h, t = .2, z = .35, mid = z + h + .18, top = z + 2 * (h + .18);
   const C c = trackColour(b);
   b.mat = 9;
-  const double top = z + 2 * (h + t), side = w + t;
-  for (int s = -1; s <= 1; s++) {
-    const double y = s * side, g = b.groundAt(0, y) - .3;
-    b.box({0, y, (top + g) / 2}, {t, t, top - g}, kWhite);
-    if (!s) continue;
-    for (int i = 0; i < 2; i++) b.box({0, y + s * .34, z + t / 2 + i * (h + t) + h / 2}, {.05, .5, h}, i == (s > 0) ? c : kWhite);
-    b.beam({1.7, y + s * 1.2, b.groundAt(1.7, y + s * 1.2) - .1}, {0, y, top * .8}, .03, kIron, 4);
-    b.beam({-1.7, y + s * 1.2, b.groundAt(-1.7, y + s * 1.2) - .1}, {0, y, top * .8}, .03, kIron, 4);
+  const int n = 6;
+  const double foot = b.groundAt(0, 0) - .3;
+  for (int i = 0; i < n; i++) {
+    const double lo = i ? top * i / n : foot, hi = top * (i + 1) / n;
+    b.box({0, 0, (lo + hi) / 2}, {t, t, hi - lo}, i & 1 ? kWhite : c);
   }
-  for (int i = 0; i < 3; i++) b.box({0, 0, z + i * (h + t)}, {t, 2 * side + t, t}, kWhite);
-  b.box({0, 0, top + .34}, {.05, 2 * side + .8, .5}, c);
+  for (int s = -1; s <= 1; s += 2)
+    for (int i = 0; i < 3; i++) {
+      const double a = t / 2 + (w - t / 2) * i / 3, e = t / 2 + (w - t / 2) * (i + 1) / 3;
+      b.box({0, s * (a + e) / 2, mid}, {t, e - a, t}, i & 1 ? kWhite : c);
+    }
 }
 void diveGate(Build& b) {  // flat frame high up, to be flown from above; opening w x w at height h
   const double w = b.d.w, h = b.d.h, r = w / 2 + .1;

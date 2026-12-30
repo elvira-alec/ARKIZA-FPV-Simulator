@@ -674,6 +674,7 @@ static void lookFrom(const Camera& c, double w, double h) {
       for (int k = 0; k < 4; k++) gMvp[i * 4 + j] += m[i * 4 + k] * p[k * 4 + j];
     }
 }
+static bool visible(V3 lo, V3 hi);
 }  // namespace fpv
 #include "scene_real.h"
 namespace fpv {

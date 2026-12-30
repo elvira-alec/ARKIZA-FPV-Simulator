@@ -88,7 +88,7 @@ the place of the original only when measured frame time on Low is no worse in th
 - People like to fly through houses. Doors in line at least 1.6 m wide, windows 1.4 m, a window in the roof above an open half of the loft. A course through several houses needs a gate outside between two of them, or the line touches the neighbour's roof.
 - Buildings that belong together are joined by `lines` of type path.
 - A building needs a plan a person could have lived in: gate, yard, hall, rooms off it. Rooms cut at random feel like a maze. Openings on a course are 3 m or wider in ruins and halls; tight is a hairpin in the open, not a narrow room.
-- `yard_wall` (length) follows the ground and ties houses to their yards. `cross_gate` has four windows of width x height. A tight circuit of 175 m around it needs 34 x 30 m of level ground: lower left, turn, back through the lower right, up and over, upper left, turn, back through the upper right, then three small gates.
+- `yard_wall` (length) follows the ground and ties houses to their yards. `cross_gate` is a bare "+" (no outline around it) with four corners of width x height. A tight circuit of 175 m around it needs 34 x 30 m of level ground: lower left, turn, back through the lower right, up and over, upper left, turn, back through the upper right, then three small gates.
 - Repeats: photographs.py takes large spots out of every photograph, realMesh moves each plane to another part of it. Look at one large wall and at the ground from 15 m up.
 - Finish the shape and pass test_tracks before the long bake: every change of a wall makes the light useless.
 

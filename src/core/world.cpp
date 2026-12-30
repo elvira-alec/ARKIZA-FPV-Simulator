@@ -446,7 +446,10 @@ World World::load(const std::string& path) {
       double x = e["at"][0], y = e["at"][1];
       p.pos = {x, y, e.contains("z") ? e["z"].get<double>() : w.ground(x, y) + e.value("lift", 0.0)};
       keep.push_back({x, y, e.value("clear", 5.0 * p.scale)});
+      const size_t from = w.faces.size();
       addProp(w, p);
+      if (!w.light.empty() && !j.contains("skins") && p.type.find("_gate") != std::string::npos)
+        for (size_t f = from; f < w.faces.size(); f++) w.faces[f].mat = rSheet;  // painted metal and cloth
       return p;
     };
     for (auto& e : j.value("props", json::array())) place(e);
