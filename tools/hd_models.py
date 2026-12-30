@@ -4,6 +4,7 @@ usage: hd_models.py CACHE data_hd   needs numpy, scipy, Pillow, opencv-python-he
 Writes models.bin and the pictures NAME.jpg (colour) and NAME_m.jpg (slope x, slope y, where it is solid), read by src/render/grove.cpp.
 A tree of the scan has up to 60,000 separate leaves of some 24 triangles. Near: each becomes one quad in its own plane with the photograph
 of the leaf. Farther away: pictures of whole clumps of the same tree, placed where the clumps are. Far: the whole tree from eight sides."""
+
 import json, math, os, struct, sys, urllib.request
 import cv2, numpy as np, meshoptimizer
 from PIL import Image
@@ -12,13 +13,31 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 import ctypes
 from meshoptimizer._loader import lib
+
 _p, _f, _z = ctypes.POINTER, ctypes.c_float, ctypes.c_size_t  # the package forgets to declare this function, which then crashes
-lib.meshopt_simplifyWithAttributes.argtypes = [_p(ctypes.c_uint), _p(ctypes.c_uint), _z, _p(_f), _z, _z, _p(_f), _z, _p(_f), _z,
-                                               _p(ctypes.c_ubyte), _z, _f, ctypes.c_uint, _p(_f)]
+lib.meshopt_simplifyWithAttributes.argtypes = [
+    _p(ctypes.c_uint),
+    _p(ctypes.c_uint),
+    _z,
+    _p(_f),
+    _z,
+    _z,
+    _p(_f),
+    _z,
+    _p(_f),
+    _z,
+    _p(ctypes.c_ubyte),
+    _z,
+    _f,
+    ctypes.c_uint,
+    _p(_f),
+]
 lib.meshopt_simplifyWithAttributes.restype = _z
 cache, out = sys.argv[1:3]
 os.makedirs(out + '/models', exist_ok=True)
 rng = np.random.default_rng(7)
+
+
 def get(url, f):
     f = os.path.join(cache, f)
     if not os.path.exists(f):
@@ -26,6 +45,8 @@ def get(url, f):
         data = urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'texture-fetch'}), timeout=300).read()
         open(f, 'wb').write(data)
     return f
+
+
 def scan(name):
     """Parts of a model: name, material, positions (z up), normals, uv, triangles. And its pictures: colour RGBA and normals by material."""
     files = json.load(open(get('https://api.polyhaven.com/files/' + name, f'files/{name}.json')))
@@ -36,34 +57,55 @@ def scan(name):
         get(v['url'], f'models/{name}/{k}')
     g = json.load(open(f'{d}/{name}.gltf'))
     buf = [np.fromfile(f'{d}/' + b['uri'], np.uint8) for b in g['buffers']]
+
     def acc(i):
         a = g['accessors'][i]
         v = g['bufferViews'][a['bufferView']]
         n = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}[a['type']]
         t = {5126: '<f4', 5125: '<u4', 5123: '<u2', 5121: 'u1'}[a['componentType']]
         return np.frombuffer(buf[v['buffer']], t, a['count'] * n, v.get('byteOffset', 0) + a.get('byteOffset', 0)).reshape(-1, n)
+
     parts = []
     for n in g['nodes']:
         if 'mesh' not in n:
             continue
         x, y, z, w = n.get('rotation', [0, 0, 0, 1])
-        r = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]) * np.array(n.get('scale', [1, 1, 1]))
+        r = np.array(
+            [
+                [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+            ]
+        ) * np.array(n.get('scale', [1, 1, 1]))
         up = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float) @ r
         for p in g['meshes'][n['mesh']]['primitives']:
             a = p['attributes']
-            uv = acc(a[min(k for k in a if 'TEXCOORD' in k)]).astype(float) if any('TEXCOORD' in k for k in a) else np.zeros((len(acc(a['POSITION'])), 2))
+            uv = (
+                acc(a[min(k for k in a if 'TEXCOORD' in k)]).astype(float)
+                if any('TEXCOORD' in k for k in a)
+                else np.zeros((len(acc(a['POSITION'])), 2))
+            )
             N = acc(a['NORMAL']) @ up.T
-            parts.append((n.get('name', ''), g['materials'][p['material']]['name'], acc(a['POSITION']) @ up.T, N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9), uv,
-                          acc(p['indices']).reshape(-1, 3).astype(np.int64)))
+            parts.append(
+                (
+                    n.get('name', ''),
+                    g['materials'][p['material']]['name'],
+                    acc(a['POSITION']) @ up.T,
+                    N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9),
+                    uv,
+                    acc(p['indices']).reshape(-1, 3).astype(np.int64),
+                )
+            )
     pics = {}
     for m in g['materials']:
+
         def pic(t):
             return Image.open(f'{d}/' + urllib.request.unquote(g['images'][g['textures'][t['index']]['source']]['uri'])) if t else None
+
         c, n = pic(m['pbrMetallicRoughness'].get('baseColorTexture')), pic(m.get('normalTexture'))
         if c is None:
             continue
-        stem = os.path.basename(c.filename).split('_diff')[0][len(name):].strip('_')
+        stem = os.path.basename(c.filename).split('_diff')[0][len(name) :].strip('_')
         al = [k for k in files if k.lower() == (stem + '_alpha').strip('_')]
         solid = None
         if al:
@@ -76,48 +118,63 @@ def scan(name):
         c.putalpha(solid if solid else Image.new('L', c.size, 255))
         pics[m['name']] = np.asarray(c), np.asarray((n.convert('RGB') if n else Image.new('RGB', c.size, (128, 128, 255))).resize(c.size))
     return parts, pics
+
+
 def pieces(P, I):
     """Which connected piece each triangle belongs to."""
     q = np.unique(np.round(P * 2e4).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1)
     J = q[I]
     n = q.max() + 1
-    c, l = connected_components(coo_matrix((np.ones(len(J) * 2, np.int8), (np.r_[J[:, 0], J[:, 1]], np.r_[J[:, 1], J[:, 2]])), shape=(n, n)), directed=False)
+    c, l = connected_components(
+        coo_matrix((np.ones(len(J) * 2, np.int8), (np.r_[J[:, 0], J[:, 1]], np.r_[J[:, 1], J[:, 2]])), shape=(n, n)), directed=False
+    )
     return c, l[J[:, 0]]
+
+
 def look(img, uv):
     h, w = img.shape[:2]
     return img[np.floor(uv[:, 1] % 1 * h).astype(int) % h, np.floor(uv[:, 0] % 1 * w).astype(int) % w]
+
+
 def spread(rgb, solid):
     """Colour runs into the empty parts, so that the edges stay clean from afar."""
-    a = np.clip((solid - .3) * 3, 0, 1).astype(np.float32)
+    a = np.clip((solid - 0.3) * 3, 0, 1).astype(np.float32)
     fill, w = rgb.astype(np.float32) * a[..., None], a.copy()
-    done = np.where(a[..., None] > .5, rgb, 0).astype(np.float32)
-    have = a > .5
+    done = np.where(a[..., None] > 0.5, rgb, 0).astype(np.float32)
+    have = a > 0.5
     for k in (5, 15, 45, 151, 501):
         f2, w2 = cv2.blur(fill, (k, k)), cv2.blur(w, (k, k))
         need = ~have & (w2 > 1e-4)
         done[need] = (f2 / np.maximum(w2, 1e-9)[..., None])[need]
         have |= need
     return done
+
+
 class Sheet:
     """The picture of one model."""
+
     def __init__(s, size):
         s.rgb, s.m = np.zeros((size, size, 3), np.uint8) + 90, np.zeros((size, size, 3), np.uint8) + np.array([128, 128, 255], np.uint8)
         s.n = size
+
     def put(s, x, y, w, h, rgba, nor, crop=(0, 0, 1, 1), clean=True):
         H, W = rgba.shape[:2]
         x0, y0, x1, y1 = (int(round(v)) for v in (crop[0] * W, crop[1] * H, crop[2] * W, crop[3] * H))
         c, n = (cv2.resize(a[y0:y1, x0:x1], (w, h), interpolation=cv2.INTER_AREA) for a in (rgba, nor))
-        s.rgb[y:y + h, x:x + w] = np.clip(spread(c[..., :3], c[..., 3] / 255) if clean and c[..., 3].min() < 200 else c[..., :3], 0, 255)
-        s.m[y:y + h, x:x + w] = np.dstack([n[..., 0], n[..., 1], c[..., 3]])
+        s.rgb[y : y + h, x : x + w] = np.clip(spread(c[..., :3], c[..., 3] / 255) if clean and c[..., 3].min() < 200 else c[..., :3], 0, 255)
+        s.m[y : y + h, x : x + w] = np.dstack([n[..., 0], n[..., 1], c[..., 3]])
+
     def save(s, name, q=84):
         Image.fromarray(s.rgb).save(f'{out}/models/{name}.jpg', quality=q, optimize=True)
         Image.fromarray(s.m).save(f'{out}/models/{name}_m.jpg', quality=80, optimize=True, subsampling=0)
+
+
 def paint(q, frame, half, size, up=3, thin=1.25):
     """Picture of a cloud of points {pos, normal, colour, solid} seen along the third axis of frame, half: half its size in both directions."""
     P, N, C = q
     a = P @ frame.T
     w, h = size
-    x, y = ((a[:, 0] / half[0] * .5 + .5) * w * up).astype(int), ((.5 - a[:, 1] / half[1] * .5) * h * up).astype(int)
+    x, y = ((a[:, 0] / half[0] * 0.5 + 0.5) * w * up).astype(int), ((0.5 - a[:, 1] / half[1] * 0.5) * h * up).astype(int)
     ok = (x >= 0) & (x < w * up) & (y >= 0) & (y < h * up)
     x, y, a, N, C = x[ok], y[ok], a[ok], N[ok] @ frame.T, C[ok]
     N = N * np.where(N[:, 2:] < 0, -1, 1)
@@ -130,34 +187,58 @@ def paint(q, frame, half, size, up=3, thin=1.25):
     a_ = np.clip(cv2.resize(al, (w, h), interpolation=cv2.INTER_AREA) * thin, 0, 1)
     c, n = c / np.maximum(k, 1e-3)[..., None], n / np.maximum(k, 1e-3)[..., None]
     n = n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-3)
-    return np.dstack([np.clip(c, 0, 255), a_ * 255]).astype(np.uint8), (np.clip(n * .5 + .5, 0, 1) * 255).astype(np.uint8)
+    return np.dstack([np.clip(c, 0, 255), a_ * 255]).astype(np.uint8), (np.clip(n * 0.5 + 0.5, 0, 1) * 255).astype(np.uint8)
+
+
 def simplify(P, N, U, I, want, prune=True):
     """Fewer triangles; returns the triangles."""
     I = I.astype(np.uint32).reshape(-1)
     if len(I) <= want * 3:
         return I.reshape(-1, 3)
     dst, best = np.zeros(len(I), np.uint32), None
-    pos, att = np.ascontiguousarray(P, np.float32), np.concatenate([N * .5, U], 1).astype(np.float32)
-    for weight, options in ((.5, 0), (.2, 32), (.05, 40 if prune else 32), (0, 40)):
-        n = meshoptimizer.simplify_with_attributes(dst, I, pos, att, np.array([1, 1, 1, 1, 1], np.float32) * weight, target_index_count=want * 3, target_error=1.0, options=options)
+    pos, att = np.ascontiguousarray(P, np.float32), np.concatenate([N * 0.5, U], 1).astype(np.float32)
+    for weight, options in ((0.5, 0), (0.2, 32), (0.05, 40 if prune else 32), (0, 40)):
+        n = meshoptimizer.simplify_with_attributes(
+            dst, I, pos, att, np.array([1, 1, 1, 1, 1], np.float32) * weight, target_index_count=want * 3, target_error=1.0, options=options
+        )
         off = abs(math.log(max(n, 3) / (want * 3)))
         if best is None or off < best[0]:
             best = off, dst[:n].copy()
-        if off < .15:
+        if off < 0.15:
             break
     return best[1].reshape(-1, 3).astype(np.int64)
+
+
 class Mesh:
     def __init__(s):
         s.v, s.i, s.n = [], [], 0  # position, normal, uv, {light, sway}, leaf
+
     def add(s, P, N, uv, I, ao, sway, leaf):
-        s.v.append(np.concatenate([P, N, uv, np.broadcast_to(np.asarray(ao, float).reshape(-1, 1), (len(P), 1)), np.broadcast_to(np.asarray(sway, float).reshape(-1, 1), (len(P), 1)), np.full((len(P), 1), float(leaf))], 1))
+        s.v.append(
+            np.concatenate(
+                [
+                    P,
+                    N,
+                    uv,
+                    np.broadcast_to(np.asarray(ao, float).reshape(-1, 1), (len(P), 1)),
+                    np.broadcast_to(np.asarray(sway, float).reshape(-1, 1), (len(P), 1)),
+                    np.full((len(P), 1), float(leaf)),
+                ],
+                1,
+            )
+        )
         s.i.append(I + s.n)
         s.n += len(P)
+
     def done(s):
         V, I = np.concatenate(s.v), np.concatenate(s.i)
         used, J = np.unique(I, return_inverse=True)
         return V[used], J.reshape(-1, 3)
+
+
 models = []
+
+
 def quads(m, c, x, y, n, rect, ao, sway):
     """One quad for each centre c with half axes x and y; rect: u0 v0 u1 v1, v0 is the upper edge."""
     k = len(c)
@@ -166,9 +247,13 @@ def quads(m, c, x, y, n, rect, ao, sway):
     uv = np.stack([r[:, [0, 3]], r[:, [2, 3]], r[:, [2, 1]], r[:, [0, 1]]], 1).reshape(-1, 2)
     I = (np.arange(k)[:, None] * 4 + np.array([0, 1, 2, 0, 2, 3])).reshape(-1, 3)
     m.add(P, np.repeat(n, 4, 0), uv, I, np.repeat(ao, 4), np.repeat(sway, 4), 1)
+
+
 def ease(a, b, v):
     v = np.clip((v - a) / (b - a), 0, 1)
     return v * v * (3 - 2 * v)
+
+
 def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bark=None, sheet=None):
     """R, H: usual crown radius and height in the game. trunk: its radius at the foot and where the crown begins (base, share of the height), as in the
     collision shapes. crown: lowest leaves there, share of the height. leaves: how many near; clumps: how many of them farther away."""
@@ -187,12 +272,12 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
     zc, S = np.percentile(leafz, 1.5), top - low
     # Middle line and thickness of the trunk below its fork, both by height.
     zf = low + S * base
-    zs = np.linspace(low + .02 * S, zf, 14)
+    zs = np.linspace(low + 0.02 * S, zf, 14)
     mid, rad, last = [], [], None
     for z in zs:
-        q = T[np.abs(T[:, 2] - z) < S * .02, :2]
+        q = T[np.abs(T[:, 2] - z) < S * 0.02, :2]
         if last is not None:
-            q = q[np.linalg.norm(q - last, axis=1) < S * .12]
+            q = q[np.linalg.norm(q - last, axis=1) < S * 0.12]
         if len(q) < 6:
             mid.append(mid[-1]), rad.append(rad[-1])
             continue
@@ -203,17 +288,21 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
     L = np.concatenate([p[2] for p in green])
     far = np.percentile(np.linalg.norm(L[:, :2] - np.median(L[:, :2], 0), axis=1), 95)
     heart = np.median(L[:, :2], 0) - mid[-1]
+
     def warp(P):  # straight trunk of the right thickness in the middle, the crown as wide and high as in the game
         z = (P[:, 2] - low) / S
-        o = np.stack([np.interp(P[:, 2], zs, mid[:, k]) for k in (0, 1)], 1) + heart * ease(base, base + .3, z)[:, None]
+        o = np.stack([np.interp(P[:, 2], zs, mid[:, k]) for k in (0, 1)], 1) + heart * ease(base, base + 0.3, z)[:, None]
         q = P[:, :2] - o
         r = np.linalg.norm(q, axis=1)
         t = np.interp(P[:, 2], zs, rad)
         want = trunk[0] + (trunk[1] - trunk[0]) * np.clip(z / base, 0, 1)
-        k = want / np.maximum(t, 1e-3) + (R / far - want / np.maximum(t, 1e-3)) * np.maximum(ease(base * .85, base + .16, z), ease(1.6, 4, r / np.maximum(t, 1e-3)))
+        k = want / np.maximum(t, 1e-3) + (R / far - want / np.maximum(t, 1e-3)) * np.maximum(
+            ease(base * 0.85, base + 0.16, z), ease(1.6, 4, r / np.maximum(t, 1e-3))
+        )
         z1 = np.where(P[:, 2] < zc, crown * (P[:, 2] - low) / max(zc - low, 1e-6), crown + (1 - crown) * (P[:, 2] - zc) / (top - zc))
         return np.concatenate([q * k[:, None], z1[:, None] * H], 1)
-    grow = min(R / far, H * (1 - crown) / (top - zc)) * .5 + .5 * (R / far)  # leaves keep their shape
+
+    grow = min(R / far, H * (1 - crown) / (top - zc)) * 0.5 + 0.5 * (R / far)  # leaves keep their shape
     tex, w2 = {}, 1024
     s = Sheet(2048)
     # ---- leaves: a plane for every one
@@ -237,11 +326,11 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
     kind_of = G[0][5]
     cen, ax, ay, lo, hi = (np.concatenate([g[k] for g in G]) for k in range(5))
     size = np.maximum(np.linalg.norm(ax, axis=1), np.linalg.norm(ay, axis=1))
-    ok = (size < np.median(size) * 6) & (size > np.median(size) * .15)
+    ok = (size < np.median(size) * 6) & (size > np.median(size) * 0.15)
     cen, ax, ay, lo, hi = cen[ok], ax[ok], ay[ok], lo[ok], hi[ok]
     shift = np.floor(lo + 1e-4)
     lo, hi = lo - shift, np.minimum(hi - shift, 1)
-    crop = (*np.maximum(lo.min(0) - .004, 0), *np.minimum(hi.max(0) + .004, 1))
+    crop = (*np.maximum(lo.min(0) - 0.004, 0), *np.minimum(hi.max(0) + 0.004, 1))
     rgba, nor = pics[kind_of]
     if rgba[..., 3].min() > 250:  # no picture of what is solid: the shape of the leaves themselves
         solid = np.zeros(rgba.shape[:2], np.uint8)
@@ -261,23 +350,27 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
     ng = 26
     grid = np.zeros((ng, ng, ng))
     span = np.array([2.6 * R, 2.6 * R, 1.3 * H])
-    at = lambda P: np.clip(((P + [1.3 * R, 1.3 * R, .1 * H]) / span * ng).astype(int), 0, ng - 1)
+    at = lambda P: np.clip(((P + [1.3 * R, 1.3 * R, 0.1 * H]) / span * ng).astype(int), 0, ng - 1)
     np.add.at(grid, tuple(at(C).T), 1)
-    grid = cv2.GaussianBlur(grid, (0, 0), .7)
-    grid /= np.percentile(grid[grid > .01], 75)
+    grid = cv2.GaussianBlur(grid, (0, 0), 0.7)
+    grid /= np.percentile(grid[grid > 0.01], 75)
+
     def sky(P):
         o = np.zeros(len(P))
         for i in range(20):
-            z, a = 1 - 1.5 * (i + .5) / 20, i * 2.39996
+            z, a = 1 - 1.5 * (i + 0.5) / 20, i * 2.39996
             d = np.array([math.sqrt(max(0, 1 - z * z)) * math.cos(a), math.sqrt(max(0, 1 - z * z)) * math.sin(a), z])
-            t = sum(grid[tuple(at(P + d * (.35 + .32 * R * j)).T)] for j in range(1, 6))
-            o += np.exp(-.55 * t) / 20
-        return np.clip(.10 + 1.15 * o, 0, 1)
+            t = sum(grid[tuple(at(P + d * (0.35 + 0.32 * R * j)).T)] for j in range(1, 6))
+            o += np.exp(-0.55 * t) / 20
+        return np.clip(0.10 + 1.15 * o, 0, 1)
+
     ao = sky(C)
-    heartz = H * (crown + (1 - crown) * .42)
+    heartz = H * (crown + (1 - crown) * 0.42)
+
     def outward(P):  # round shading of the whole crown
-        q = (P - [0, 0, heartz]) / [R, R, H * (1 - crown) * .6]
+        q = (P - [0, 0, heartz]) / [R, R, H * (1 - crown) * 0.6]
         return q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-6)
+
     lods = [Mesh() for _ in range(3)]
     keep = rng.permutation(len(C))[:leaves]
     big = grow * min(1.5, math.sqrt(len(C) / len(keep)))
@@ -285,9 +378,11 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
     nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9)
     og = outward(C[keep])
     nn *= np.where((nn * og).sum(1, keepdims=True) < 0, -1, 1)
-    N = nn * .5 + og * .6
+    N = nn * 0.5 + og * 0.6
     N /= np.linalg.norm(N, axis=1, keepdims=True)
-    quads(lods[0], C[keep], ax[keep] * big, -ay[keep] * big, N, rect[keep], ao[keep], .4 + .6 * np.clip(np.linalg.norm(C[keep, :2], axis=1) / R, 0, 1))
+    quads(
+        lods[0], C[keep], ax[keep] * big, -ay[keep] * big, N, rect[keep], ao[keep], 0.4 + 0.6 * np.clip(np.linalg.norm(C[keep, :2], axis=1) / R, 0, 1)
+    )
     # ---- wood
     spots = {}
     if len(wood) and pick[1] in pics:
@@ -295,7 +390,7 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
         if bark is not None:
             a = s.rgb[:1024, 1024:].astype(float)
             g = a.mean(2, keepdims=True)
-            s.rgb[:1024, 1024:] = np.clip((g / g.mean()) ** .8 * bark, 0, 255)
+            s.rgb[:1024, 1024:] = np.clip((g / g.mean()) ** 0.8 * bark, 0, 255)
     other = [p for p in wood if p[1] in pics and p[1] != pick[1]]
     if other:
         b = max(other, key=lambda p: len(p[5]))[1]
@@ -320,7 +415,7 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
                 np.maximum.at(e, l, np.linalg.norm(W[I[:, 0]] - W[I[:, 1]], axis=1) + 0)
                 a = np.bincount(l, np.linalg.norm(np.cross(W[I[:, 1]] - W[I[:, 0]], W[I[:, 2]] - W[I[:, 0]]), axis=1), c)
                 I = I[a[l] >= np.sort(a)[-min(c, 260 if j == 1 else 40)]]
-            J = simplify(W, N, U * .3, I, budget[g])
+            J = simplify(W, N, U * 0.3, I, budget[g])
             t = U[J]
             t = t - np.floor(t.min(1, keepdims=True) + 1e-4)
             t = t / np.maximum(np.ceil(t.max(1, keepdims=True) - 1e-3), 1)
@@ -329,7 +424,9 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
             flat = J.reshape(-1)
             Q = W[flat]
             z = Q[:, 2] / H
-            lods[j].add(Q, N[flat], uv.reshape(-1, 2), np.arange(len(flat)).reshape(-1, 3), np.where(z < crown, .75, sky(Q)), .25 * ease(crown, 1, z), 0)
+            lods[j].add(
+                Q, N[flat], uv.reshape(-1, 2), np.arange(len(flat)).reshape(-1, 3), np.where(z < crown, 0.75, sky(Q)), 0.25 * ease(crown, 1, z), 0
+            )
     # ---- points all over the tree, for the pictures of its clumps and of the whole
     tri = []  # triangles of the whole tree: corners in the scan, their part, centre in the game
     for q, p in enumerate(parts):
@@ -338,6 +435,7 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
             tri.append((np.full(len(a), q), np.arange(len(a)), warp((a + b + c) / 3), np.linalg.norm(np.cross(b - a, c - a), axis=1)))
     tq, ti, tc, ta = (np.concatenate([t[k] for t in tri]) for k in range(4))
     thick = np.array([p[1] == pick[1] and not any(p is g for g in green) for p in parts])
+
     def points(which, n):
         """Position, normal and colour of so many points on these triangles."""
         w = ta[which]
@@ -347,7 +445,7 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
             p, u = parts[q], ti[t[tq[t] == q]]
             r1, r2 = np.sqrt(rng.random(len(u))), rng.random(len(u))
             k = np.stack([1 - r1, r1 * (1 - r2), r1 * r2], 1)
-            X, V, uv = (sum(p[k2][p[5][u, i]] * k[:, i:i + 1] for i in range(3)) for k2 in (2, 3, 4))
+            X, V, uv = (sum(p[k2][p[5][u, i]] * k[:, i : i + 1] for i in range(3)) for k2 in (2, 3, 4))
             leaf = any(p is g for g in green)
             px = look(rgba if leaf else pics[p[1]][0], uv)
             o = px[:, 3] > 128
@@ -357,10 +455,11 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
                 col = np.clip(g / g.mean() * bark, 0, 255).astype(np.float32)
             res.append((warp(X[o]), V[o], col))
         return [np.concatenate([r[k] for r in res]) for k in range(3)]
+
     def groups(k, seed):
         q = C[rng.permutation(len(C))[:12000]]
         centre, _ = kmeans2(q, k, iter=12, minit='++', seed=seed)
-        d = np.concatenate([np.argmin(((C[i:i + 4000, None] - centre[None]) ** 2).sum(2), 1) for i in range(0, len(C), 4000)])
+        d = np.concatenate([np.argmin(((C[i : i + 4000, None] - centre[None]) ** 2).sum(2), 1) for i in range(0, len(C), 4000)])
         res = []
         for i in range(k):
             m = C[d == i]
@@ -371,11 +470,12 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
             e = v[:, ::-1].T  # longest axis first
             out_ = o - [0, 0, heartz]
             e[0] *= 1 if e[0] @ out_ > 0 else -1
-            e[2] *= 1 if e[2] @ (out_ + [0, 0, R * .6]) > 0 else -1
+            e[2] *= 1 if e[2] @ (out_ + [0, 0, R * 0.6]) > 0 else -1
             e[1] = np.cross(e[2], e[0])
-            s_ = np.percentile(np.abs((m - o) @ e.T), 96, axis=0) + big * np.median(size) * .8
+            s_ = np.percentile(np.abs((m - o) @ e.T), 96, axis=0) + big * np.median(size) * 0.8
             res.append((o, e, s_))
         return res
+
     for j, k in ((1, clumps), (2, max(40, clumps // 5))):
         g = groups(k, 3 + j)
         # Clumps that are typical in size and stand free are photographed.
@@ -391,8 +491,8 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
                 continue
             P_, N_, C_ = points(t, 600000)
             qq = (P_ - o) @ e.T / s_
-            keep_ = (qq ** 4).sum(1) < rng.uniform(.75, 1.3, len(qq))  # no hard edge
-            im = paint((P_[keep_] - o, N_[keep_] * .5 + e[2] * .5, C_[keep_]), e, s_[:2], (512, 512), 2)
+            keep_ = (qq**4).sum(1) < rng.uniform(0.75, 1.3, len(qq))  # no hard edge
+            im = paint((P_[keep_] - o, N_[keep_] * 0.5 + e[2] * 0.5, C_[keep_]), e, s_[:2], (512, 512), 2)
             fill.append(((im[0][..., 3] > 128).mean(), i, im))
         fill.sort(key=lambda f: -f[0])
         for (f, i, im), (x, y) in zip(fill, cells):
@@ -403,31 +503,45 @@ def tree(kind, variant, name, sub, R, H, trunk, base, crown, leaves, clumps, bar
         a = sky(o)
         w = rng.integers(0, len(reps), len(g))
         r = np.array([(x / 2048, y / 2048, (x + 512) / 2048, (y + 512) / 2048) for x, y in reps])[w]
-        turn = rng.random(len(g)) < .5
+        turn = rng.random(len(g)) < 0.5
         r2 = np.where(turn[:, None], r[:, [0, 3, 2, 1]], r)
         og = outward(o)
-        sw = .4 + .6 * np.clip(np.linalg.norm(o[:, :2], axis=1) / R, 0, 1)
+        sw = 0.4 + 0.6 * np.clip(np.linalg.norm(o[:, :2], axis=1) / R, 0, 1)
         fat = 1.12 if j == 1 else 1.2
         for q, (u, v, t) in enumerate(((0, 1, 2), (0, 2, 1))):
             nn = e[:, t] * np.where((e[:, t] * og).sum(1, keepdims=True) < 0, -1, 1)
-            N = nn * .3 + og * .8
+            N = nn * 0.3 + og * 0.8
             N /= np.linalg.norm(N, axis=1, keepdims=True)
-            quads(lods[j], o, e[:, u] * s_[:, u:u + 1] * fat, e[:, v] * np.maximum(s_[:, v:v + 1], .45 * s_[:, u:u + 1]) * fat, N, r2 if q == 0 else r, a, sw)
+            quads(
+                lods[j],
+                o,
+                e[:, u] * s_[:, u : u + 1] * fat,
+                e[:, v] * np.maximum(s_[:, v : v + 1], 0.45 * s_[:, u : u + 1]) * fat,
+                N,
+                r2 if q == 0 else r,
+                a,
+                sw,
+            )
         print(f'   clumps {len(g)}, half size {s_.mean(0).round(2)}, pictures filled {[round(f[0], 2) for f in fill[:3]]}')
     # ---- the whole tree from eight sides
     XP, XN, XC = points(np.arange(len(ta)), 2500000)
     row = len([m for m in models if m['far']])
-    half = (R * 1.3, H * .53)
+    half = (R * 1.3, H * 0.53)
     for i in range(8):
         a = i * math.pi / 4
         f = np.array([[-math.sin(a), math.cos(a), 0], [0, 0, 1], [math.cos(a), math.sin(a), 0]])  # right, up, towards the eye
-        im = paint((XP - [0, 0, H * .5], XN * .4 + outward(XP) * .8, XC * .9), f, half, (256, 256), 3, 1.0)
+        im = paint((XP - [0, 0, H * 0.5], XN * 0.4 + outward(XP) * 0.8, XC * 0.9), f, half, (256, 256), 3, 1.0)
         im[0][:3, :, 3] = im[0][:, :3, 3] = im[0][:, -3:, 3] = 0
         far_sheet.put(i * 256, row * 256, 256, 256, *im)
     done = [m.done() for m in lods]
-    print(f'{kind}{variant} {name}{sub}: {[len(i) for _, i in done]} triangles of {sum(len(p[5]) for p in parts)}, leaves {len(keep)} of {len(C)} x{big / grow:.2f}, trunk r {rad[0]:.2f} -> {trunk}, colour {mean.round(3)}', flush=True)
+    print(
+        f'{kind}{variant} {name}{sub}: {[len(i) for _, i in done]} triangles of {sum(len(p[5]) for p in parts)}, leaves {len(keep)} of {len(C)} x{big / grow:.2f}, trunk r {rad[0]:.2f} -> {trunk}, colour {mean.round(3)}',
+        flush=True,
+    )
     s.save(f'{kind}{variant}')
     models.append(dict(kind=kind, variant=variant, R=R, H=H, mean=mean, lods=done, far=True, pic=f'{kind}{variant}'))
+
+
 def small(cells, sheet, kind, name, takes, budgets, size=512, tint=1.0):
     """Plants and stones that lie on the ground. takes: names of parts, each becomes a variant; sizes stay as they were scanned."""
     parts, pics = scan(name)
@@ -460,27 +574,41 @@ def small(cells, sheet, kind, name, takes, budgets, size=512, tint=1.0):
             m = Mesh()
             leaf = kind in '01234567'
             h = np.clip(P[f, 2] / max(np.ptp(P[:, 2]), 1e-3), 0, 1)
-            m.add(P[f], N[f] * (.4 if leaf else 1) + ([0, 0, .6] if leaf else 0), ((np.array([x, y]) + 2 + t3.reshape(-1, 2) * (size - 4)) / sheet.n), np.arange(len(f)).reshape(-1, 3), .45 + .55 * h, h if leaf else 0, leaf)
+            m.add(
+                P[f],
+                N[f] * (0.4 if leaf else 1) + ([0, 0, 0.6] if leaf else 0),
+                ((np.array([x, y]) + 2 + t3.reshape(-1, 2) * (size - 4)) / sheet.n),
+                np.arange(len(f)).reshape(-1, 3),
+                0.45 + 0.55 * h,
+                h if leaf else 0,
+                leaf,
+            )
             lods.append(m.done())
         e = np.ptp(P, 0)
         print(f'{kind}{v} {name} {names[t % len(names)]}: {[len(i) for _, i in lods]} of {len(I)}, size {e.round(2)}', flush=True)
-        models.append(dict(kind=kind, variant=v, R=float(max(e[:2]) / 2), H=float(e[2]), mean=(a ** 2.2).mean(0), lods=lods, far=False, pic='small'))
+        models.append(dict(kind=kind, variant=v, R=float(max(e[:2]) / 2), H=float(e[2]), mean=(a**2.2).mean(0), lods=lods, far=False, pic='small'))
+
+
 far_sheet = Sheet(2048)
 only = sys.argv[3:]
+
+
 def want(k):
     return not only or k in only
+
+
 # As in core/scenery.cpp: radius and height of the usual one, trunk at the foot and at the fork, where the crown begins.
 if want('o'):
-    tree('o', 0, 'island_tree_01', '', 2.6, 6.0, (.31, .22), .36, .36, 24000, 700)
-    tree('o', 1, 'island_tree_02', '', 2.6, 6.0, (.31, .22), .36, .36, 22000, 700)
+    tree('o', 0, 'island_tree_01', '', 2.6, 6.0, (0.31, 0.22), 0.36, 0.36, 24000, 700)
+    tree('o', 1, 'island_tree_02', '', 2.6, 6.0, (0.31, 0.22), 0.36, 0.36, 22000, 700)
 if want('b'):
-    tree('b', 0, 'tree_small_02', '', 1.4, 7.4, (.13, .08), .52, .42, 14000, 520, bark=np.array([176, 172, 162]))
+    tree('b', 0, 'tree_small_02', '', 1.4, 7.4, (0.13, 0.08), 0.52, 0.42, 14000, 520, bark=np.array([176, 172, 162]))
 if want('p'):
     for v, q in enumerate('abc'):
-        tree('p', v, 'fir_sapling_medium', f'_{q}_', 2.1, 10.5, (.22, .17), .15, .10, 34000 if v == 0 else 28000, 800)
+        tree('p', v, 'fir_sapling_medium', f'_{q}_', 2.1, 10.5, (0.22, 0.17), 0.15, 0.10, 34000 if v == 0 else 28000, 800)
 if want('u'):
-    tree('u', 0, 'searsia_burchellii', '_medium', .95, 1.05, (.03, .03), .05, .02, 12000, 150)
-    tree('u', 1, 'searsia_burchellii', '_small', .95, 1.05, (.03, .03), .05, .02, 6800, 110)
+    tree('u', 0, 'searsia_burchellii', '_medium', 0.95, 1.05, (0.03, 0.03), 0.05, 0.02, 12000, 150)
+    tree('u', 1, 'searsia_burchellii', '_small', 0.95, 1.05, (0.03, 0.03), 0.05, 0.02, 6800, 110)
 far_sheet.save('far')
 if want('s'):
     sh, cells = Sheet(2048), [(512 * (i % 4), 512 * (i // 4)) for i in range(16)]

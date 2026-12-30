@@ -50,8 +50,8 @@ void main(){
  vec4 big=texture(uNoise,q*.043),mid=texture(uNoise,q*.19+.37),fine=texture(uNoise,q*.9);
  vec2 dx=dFdx(uv),dy=dFdy(uv),u=uv/TL[li];vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));
  u=dig(u,L,v3,DEP[li]/TL[li],d,dx/TL[li],dy/TL[li]);
- vec3 A=textureGrad(rA,vec3(u,L),dx/TL[li],dy/TL[li]).rgb,C=textureGrad(rN,vec3(u,L),dx/TL[li],dy/TL[li]).rgb;
- vec3 want=pow(vc,vec3(2.2));vec3 alb=A*min(want/rMean[li],vec3(3.));float rough=RG[li],ht=C.b,f0=.04,wet=0.;vec2 g=(C.xy*2.-1.)*1.25;
+ vec3 A=textureGrad(rA,vec3(u,L),dx/TL[li],dy/TL[li]).rgb;vec4 C=textureGrad(rN,vec3(u,L),dx/TL[li],dy/TL[li]); // C.a: roughness, only in the HD pack
+ vec3 want=pow(vc,vec3(2.2));vec3 alb=A*min(want/rMean[li],vec3(3.));float rough=min(RG[li]*mix(1.,C.a*2.,rHd),1.),ht=C.b,f0=.04,wet=0.;vec2 g=(C.xy*2.-1.)*1.25;
  if(li==3||li==2){ // paint that comes off, first in large sheets and then down to the brick
   float st=mod(wp.z-.15,3.3),da=li==3&&wall?rDado*smoothstep(1.345,1.335,st):0.;alb*=mix(vec3(1.),vec3(.38,.56,.50),da);
   alb*=mix(1.,.45,(li==3&&wall)?rDado*smoothstep(.022,.014,abs(st-1.35)):0.);
@@ -103,14 +103,14 @@ void main(){
  vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vec3(1,0,0)-N*N.x),B=cross(N,T);vec2 p=wp.xy;
  vec4 k=textureLod(rCover,clamp(p/terr.x*.5+.5,.002,.998),0.);float far_=smoothstep(terr.x*.9,terr.x,max(abs(p.x),abs(p.y)));float bare=k.x+k.y+k.z,snow=smoothstep(.04,.96,1.-bare);k.xyz=bare>.02?k.xyz/bare:vec3(0,0,1);k=mix(k,vec4(0,0,1,0),far_*step(0.,rLush));
  vec4 big=texture(uNoise,p*.021),mid=texture(uNoise,p*.13+.2);
- const float ly[3]=float[3](11.,10.,12.);float w[3];float mx=0.;float hs[3];vec3 As[3];vec2 gs[3];vec3 alb=vec3(0);vec2 g=vec2(0);float ht=0.,rough=0.,sum=0.;
+ const float ly[3]=float[3](11.,10.,12.);float w[3];float mx=0.;float hs[3],rs[3];vec3 As[3];vec2 gs[3];vec3 alb=vec3(0);vec2 g=vec2(0);float ht=0.,rough=0.,sum=0.;
  vec2 pw=p+vec2(sin(p.y*.13)+sin(p.x*.053+p.y*.031),sin(p.x*.11+1.)+sin(p.y*.047-p.x*.037))*1.1; // no straight rows of repeats
  vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));vec2 dx=dFdx(pw),dy=dFdy(pw);
  for(int i=0;i<3;i++){w[i]=k[i];hs[i]=-9.;if(w[i]<.02)continue;float t=TL[int(ly[i])];vec2 u=pw/t;u=dig(u,ly[i],v3,DEP[int(ly[i])]/t,d*1.4,dx/t,dy/t);
-  As[i]=textureGrad(rA,vec3(u,ly[i]),dx/t,dy/t).rgb;vec3 C=textureGrad(rN,vec3(u,ly[i]),dx/t,dy/t).rgb;
+  As[i]=textureGrad(rA,vec3(u,ly[i]),dx/t,dy/t).rgb;vec4 C=textureGrad(rN,vec3(u,ly[i]),dx/t,dy/t);float rk=mix(1.,C.a*2.,rHd);
   vec2 u2=pw.yx/t*.23+.4;As[i]*=mix(vec3(1.),textureGrad(rA,vec3(u2,ly[i]),dy/t*.23,dx/t*.23).rgb/rMean[int(ly[i])],.6*sat(d/25.+.15)); // hides the repeat
-  gs[i]=C.xy*2.-1.;hs[i]=w[i]*1.6+C.b*.55+(i==2?.10*(mid.r-.5):0.);mx=max(mx,hs[i]);gs[i]*=i==2?1.:1.2;w[i]=C.b;}
- for(int i=0;i<3;i++){float m=max(hs[i]-mx+.16,0.);if(m<=0.)continue;alb+=As[i]*m;g+=gs[i]*m;ht+=w[i]*m;rough+=RG[int(ly[i])]*m;sum+=m;}
+  gs[i]=C.xy*2.-1.;hs[i]=w[i]*1.6+C.b*.55+(i==2?.10*(mid.r-.5):0.);mx=max(mx,hs[i]);gs[i]*=i==2?1.:1.2;w[i]=C.b;rs[i]=RG[int(ly[i])]*rk;}
+ for(int i=0;i<3;i++){float m=max(hs[i]-mx+.16,0.);if(m<=0.)continue;alb+=As[i]*m;g+=gs[i]*m;ht+=w[i]*m;rough+=rs[i]*m;sum+=m;}
  alb/=sum;g/=sum;ht/=sum;rough/=sum;
  vec3 green=mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid.g);alb*=mix(mix(vec3(.72),vec3(1.10),smoothstep(.3,.7,big.g*.5+mid.b*.5)),green,k.b);
  snow=smoothstep(.3,.7,snow+.35*(mid.g-.5)+.3*(big.b-.5)-ht*.15*(1.-snow));alb=mix(alb,vec3(.70,.74,.80)*mix(.9,1.05,mid.r),snow);g*=1.-.75*snow;rough=mix(rough,.6,snow);

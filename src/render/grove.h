@@ -37,7 +37,7 @@ void main(){float h=jig()/6.2832;if(vk.y>=0.?h>vk.y:h<=-vk.y)discard; // two lev
  if(abs(dt)>1e-14){T=normalize(T*sign(dt)-N*dot(T*sign(dt),N)+1e-6);B=-normalize(B*sign(dt)-N*dot(B*sign(dt),N)+1e-6);vec2 g=(texture(uS,uv).xy*2.-1.)*mix(1.1,.7,leaf);n=normalize(N+T*g.x+B*g.y);}
  vec3 E=lit3(ve.rgb);E=mix(E,vec3(lum(E))*vec3(1.,1.02,.90),.65);
  if(leaf<.5){o=shine(wp,N,vec3(0,0,1),V,T,B,alb*mix(.55,1.,ao),n,.9,.03,1.,E*mix(.35,1.,ao),vec2(0),ve.a,.3*ao);return;}
- float far_=step(1.5,vc.w);vec3 want=alb*clamp(vc.rgb/uMean,.4,1.9);alb=mix(alb,want*lum(alb)/max(lum(want),1e-4)*mix(1.,clamp(lum(vc.rgb)/lum(uMean),.5,2.),.6),(.65-.2*far_)*smoothstep(.72,.95,alb.g/max(alb.r,.002)))*mix(1.,.72,far_);
+ float far_=step(1.5,vc.w);vec3 want=alb*clamp(vc.rgb/uMean,vec3(.3),vec3(4.,4.,1.9));alb=mix(alb,want*lum(alb)/max(lum(want),1e-4)*mix(1.,clamp(lum(vc.rgb)/lum(uMean),.5,2.),.6),.85*smoothstep(.72,.95,alb.g/max(alb.r,.002)))*mix(1.,.72,far_);
  float s=crisp(wp,N,6);if(s<0.)s=.8;s*=mix(1.,.72,far_);s*=ve.a;vec3 S=sunCol.rgb*s;float nl=dot(n,sun.xyz),f=sat(nl*.8+.2),thr=sat(.35-nl*.5)*.55+pow(sat(-dot(V,sun.xyz)),4.)*1.1;
  vec3 amb=E*alb*mix(.18,1.25,ao)*mix(.75,1.1,n.z*.5+.5),H=normalize(V+sun.xyz);float nh=sat(dot(n,H)),a=.20,D=nh*nh*(a*a-1.)+1.;
  vec3 c=amb+alb*S*f+sqrt(alb)*alb*vec3(1.35,1.45,.55)*S*thr*mix(.4,1.,ao)+S*sat(nl)*min(a*a/(PI*D*D)*.03,.35);
@@ -256,7 +256,7 @@ void plantTrees(const World& w) {
     if (m < 0) continue;
     const GroveModel& g = G.models[size_t(m)].g;
     // As high as the pictures of plants were that stood here, stones no higher than a hand.
-    const float k = distant ? s.size / g.H : std::isdigit((unsigned char)s.kind) ? std::min(s.size / g.H, 1.3f) : std::min(s.size, .15f / g.H);
+    const float k = distant ? s.size / g.H : std::isdigit((unsigned char)s.kind) ? std::min(s.size / g.H, 2.2f) : std::min(s.size, .15f / g.H);
     GroveGL::Tree q{};
     const float R_ = g.R * k * 1.5f, H = g.H * k;
     q.model = m, q.lo = s.p - V3{R_, R_, .3}, q.hi = s.p + V3{R_, R_, H * 1.3}, q.distant = distant;
@@ -398,7 +398,7 @@ void groveDraw(const Mat4& cull, int cascade, bool mirror) {
   };
   see(G.trees, 1e9);
   const size_t trees = near_.size();
-  if (cascade < 1) see(G.small, shade ? 14 : 62 * far_);
+  if (cascade < 1) see(G.small, shade ? 14 : 85 * far_);
   std::sort(near_.begin(), near_.begin() + (std::ptrdiff_t)trees, [](auto& a, auto& b) { return a.first < b.first; });
   G.drawn = shade ? G.drawn : 0;
   for (size_t i = 0; i < near_.size(); i++) {
@@ -409,7 +409,7 @@ void groveDraw(const Mat4& cull, int cascade, bool mirror) {
     const double k = clampv(big / 7, .35, 1.5), edge[3] = {i < trees ? 13 * k : 8, i < trees ? 42 * k : 1e9, i < trees ? 105 * k : 1e9};
     GroveInst q = t.i;
     if (i >= trees) {
-      const float s = (float)clampv((62 - d) / 18, 0., 1.);
+      const float s = (float)clampv((85 - d) / 25, 0., 1.);
       q.s[0] *= s, q.s[1] *= s;
     }
     int l = 0;

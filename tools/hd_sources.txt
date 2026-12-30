@@ -54,6 +54,7 @@ Models, 2K
   grass_medium_01
   grass_medium_02
   island_tree_01
+  island_tree_02
   namaqualand_rocks_01
   nettle_plant
   rock_moss_set_01

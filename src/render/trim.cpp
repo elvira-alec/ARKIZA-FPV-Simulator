@@ -352,7 +352,7 @@ Trim buildTrim(const World& w, const RealLayout& L) {
       });
     }
     // Rain pipe down a corner of the house, from the highest face of a wall.
-    if (outside && b1 - w.ground(mid.x, mid.y) > 3 && W > 2.5 && F.mat != rRubble)
+    if (outside && b1 - w.ground(mid.x, mid.y) > 3 && W > 2.5 && F.mat != rRubble && (ruin || F.mat != rConcrete))
       for (int s : {0, 1}) {
         const double a = s ? a1 - .22 : a0 + .22;
         const V3 q = at(a, b1);
