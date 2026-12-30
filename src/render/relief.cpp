@@ -20,9 +20,9 @@ struct Weather {
   const RealLayout& L;
   const int detail;
   const double wear;
-  const bool ruin, old;
+  const bool ruin, old, castle;
   Weather(const World& x, const RealLayout& l, int d)
-      : w(x), L(l), detail(d), wear(clampv(x.wear, 0., 1.)), ruin(x.wear > .8), old(x.id.find("town") == 0 || x.id.find("park") == 0 || x.id.find("race") == 0) {}
+      : w(x), L(l), detail(d), wear(clampv(x.wear, 0., 1.)), ruin(x.wear > .8), old(x.id.find("town") == 0 || x.id.find("park") == 0 || x.id.find("race") == 0), castle(x.rocky) {}
   bool solid(V3 p) const {
     V3 n;
     double d;
@@ -46,7 +46,7 @@ struct Weather {
     if (stone || brick) {  // course by course
       const double h = stone ? .27 : .24, q = std::floor(s / h);
       const double r = hash01(e.seed, uint32_t(int(q)), 83);
-      d += (stone ? .035 : .022 * (.35 + .65 * wear)) * r * r;
+      d += (stone ? castle ? .075 : .030 : .022 * (.35 + .65 * wear)) * r * r;
       if (std::fabs(s / h - q - .5) > .36) d += stone ? .014 : .005;
     }
     const double size[2] = {.42, 1.7}, many[2] = {.16 + .30 * wear, .10 + .32 * wear}, most[2] = {.045, .115};
@@ -357,11 +357,11 @@ struct Weather {
         const double k = std::min(W * H * (stone ? .7 : .16), 160.);
         for (int i = 0; i < k; i++) {
           const uint32_t h = seed + uint32_t(i) * 3571u + 5;
-          const double hw = stone ? .09 + .12 * hash01(h, 1, 97) : .118, hh = stone ? .06 + .07 * hash01(h, 2, 97) : .034;
+          const double big = castle ? 1.45 : 1, hw = stone ? (.09 + .12 * hash01(h, 1, 97)) * big : .118, hh = stone ? (.06 + .07 * hash01(h, 2, 97)) * big : .034;
           double a = a0 + W * hash01(h, 3, 97), b = b0 + H * hash01(h, 4, 97);
           if (!stone) b = (std::floor(b / .077) + .5) * .077;
           if (a - hw < f.a0 || a + hw > f.a1 || b - hh < f.b0 || b + hh > f.b1 || !open(s, at(a - hw, b)) || !open(s, at(a + hw, b))) continue;
-          const double top = stone ? .012 + .030 * hash01(h, 5, 97) : .006 + .012 * hash01(h, 5, 97);
+          const double top = stone ? .012 + (castle ? .055 : .026) * hash01(h, 5, 97) : .006 + .012 * hash01(h, 5, 97);
           const V3 c = at(a, b) + F.n * (top * .5 - .01);
           if (stone) {  // a boss: the photograph goes on over it
             V3 q[7], u[7];
@@ -389,6 +389,37 @@ struct Weather {
       }
     }
     foot(s, bag, a0, a1, b0, b1, seed);
+  }
+  // Top of a ruined wall: the last course has gone, single stones are still there.
+  void crown(const RealSkin& s, Bag& bag) const {
+    const Face& F = s.F;
+    if (!castle || F.mat != rRubble || F.n.z < .97 || F.nv != 4) return;
+    double a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+    for (int k = 0; k < 4; k++) {
+      const V3 p = w.verts[F.v0 + k];
+      a0 = std::min(a0, dot(p, s.c.U)), a1 = std::max(a1, dot(p, s.c.U)), b0 = std::min(b0, dot(p, s.c.W)), b1 = std::max(b1, dot(p, s.c.W));
+    }
+    if (std::min(a1 - a0, b1 - b0) > 1.5 || s.mid.z < w.ground(s.mid.x, s.mid.y) + .5) return;
+    double dist;
+    V3 n;
+    Color3 k;
+    if (w.raycast(s.mid + V3{0, 0, .1}, norm(V3{.1, .07, 1}), 40, dist, n, k)) return;
+    const uint32_t seed = key(s.mid.x * 9) * 7919u + key(s.mid.y * 9) * 104729u + key(s.mid.z * 9);
+    const double cell = detail ? .42 : .27;
+    const int na = std::max(1, (int)std::lround((a1 - a0) / cell)), nb = std::max(1, (int)std::lround((b1 - b0) / cell));
+    if (na * nb > 900) return;
+    for (int i = 0; i < na; i++)
+      for (int j = 0; j < nb; j++) {
+        const uint32_t h = seed + uint32_t(i * 911 + j * 5501);
+        const double a = a0 + (a1 - a0) * (i + .5 + .3 * (hash01(h, 1, 105) - .5)) / na, b = b0 + (b1 - b0) * (j + .5 + .3 * (hash01(h, 2, 105) - .5)) / nb;
+        const V3 p = F.n * F.d + s.c.U * a + s.c.W * b;
+        const double tall = .20 * clampv(softNoise((p.x + p.y) * .8, (p.x - p.y) * .8, 106) * 1.7 - .42, 0., 1.) * (.45 + .75 * hash01(h, 3, 105));
+        if (tall < .03 || !air(p + V3{0, 0, .05})) continue;
+        const double t = (hash01(h, 4, 105) - .5) * .7, ha = (a1 - a0) / na * (.40 + .16 * hash01(h, 5, 105)), hb = (b1 - b0) / nb * (.40 + .12 * hash01(h, 6, 105));
+        const V3 x = s.c.U * std::cos(t) + s.c.W * std::sin(t), y = s.c.W * std::cos(t) - s.c.U * std::sin(t);
+        box(bag.fine, s, p + V3{0, 0, tall * .5 - .03}, x * ha, y * hb, norm(V3{(hash01(h, 7, 105) - .5) * .3, (hash01(h, 8, 105) - .5) * .3, 1}) * (tall * .5 + .03),
+            {rConcrete, times(F.c, .78 + .35 * hash01(h, 9, 105))}, h, .34, false);
+      }
   }
   // Where the wall meets the ground: a wedge of dirt with a ragged border, and what has fallen down.
   void foot(const RealSkin& s, Bag& bag, double a0, double a1, double b0, double b1, uint32_t seed) const {
@@ -460,7 +491,7 @@ Relief buildRelief(const World& w, const RealLayout& L, int detail) {
       for (size_t i = size_t(t); i < L.charts.size(); i += size_t(n)) {
         const RealSkin s(w, L, L.charts[i]);
         Bag& b = part[size_t(t)][{int(std::floor(s.mid.x / kCell)), int(std::floor(s.mid.y / kCell))}];
-        M.face(s, b), M.surface(s, b);
+        M.face(s, b), M.surface(s, b), M.crown(s, b);
       }
     });
   for (auto& x : th) x.join();

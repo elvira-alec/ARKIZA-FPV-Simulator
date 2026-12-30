@@ -73,6 +73,11 @@ void main(){
  if(li==4){ // no wall was laid from one load of bricks, and salt blooms where it stays damp
   float gr=lum(alb);alb=mix(alb,vec3(gr)*vec3(1.16,1.,.86),.26+.34*smoothstep(.35,.7,wide.r*.6+mid.g*.4));alb*=mix(.72,1.18,smoothstep(.25,.75,wide.b*.6+big.a*.4));
   float sa=smoothstep(.62,.86,big.g*.5+mid.b*.3+fine.r*.2)*rWear;alb=mix(alb,vec3(.42,.39,.35)*(.6+.6*ht),sa*.42);}
+ if(li==10&&wall){ // old masonry: rain, moss on the side without sun, stones from more than one quarry
+  float run=texture(uNoise,vec2(q.x*.42,wp.z*.022)).b*.6+texture(uNoise,vec2(q.x*1.7,wp.z*.06+.5)).a*.4,mo=smoothstep(.50,.78,big.b*.45+mid.r*.35+.25*(1.-ht)+.10*step(dot(N,sun.xyz),0.));
+  alb*=mix(vec3(.56,.53,.48),vec3(1.10),smoothstep(.28,.62,run+.14*(mid.a-.5)));alb*=mix(vec3(.90,.97,1.08),vec3(1.12,1.,.86),smoothstep(.32,.68,wide.r*.6+mid.g*.4));alb*=mix(.74,1.14,smoothstep(.3,.7,wide.b*.5+big.g*.5));
+  alb=mix(alb,vec3(.060,.072,.026)*(.5+1.1*ht),mo*.6);}
+ if(li!=6){float mx=max(alb.r,max(alb.g,alb.b)),mn=min(alb.r,min(alb.g,alb.b)),s0=(mx-mn)/max(mx,1e-4);if(s0>.38)alb=mx-(mx-alb)*((.38+(s0-.38)*.55)/s0);} // nothing outdoors is as colourful as paint in the tin
  float e=min(min(ed.x,ed.y),min(ed.z,ed.w));
  if(e<.20&&li!=6&&li!=7){ // chipped edges, lighter where fresh and never quite sharp
   float bite=.006+(.006+.055*fine.r*fine.r)*rWear+(li==5?0.:.16*smoothstep(.50,.80,mid.r*.55+fine.g*.45))*rWear*rWear,w=smoothstep(bite,bite*.72,e)*smoothstep(70.,25.,d);

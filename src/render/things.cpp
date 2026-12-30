@@ -170,16 +170,19 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
     double deep;
     const double far_ = std::max(std::fabs(x), std::fabs(y));
     double chance = (.02 * c[0] + .10 * c[1] + .22 * c[2]) / 255. * (far_ > 66 ? .5 : 1);
+    const bool paved = c[0] + c[1] > 150;
+    chance *= clampv((softNoise(x * .19, y * .19, 83) * .6 + softNoise(x * .7, y * .7, 84) * .4 - .36) * 5, .06, 1.9);  // they grow in groups
     if (hash01(s, 7, 71) > chance * 6) continue;
     if (w.contact(p + V3{0, 0, .35}, .16, n, deep) || w.contact(p + V3{0, 0, .09}, .05, n, deep)) continue;  // no floor here
-    if (w.contact(p + V3{0, 0, .5}, .75, n, deep)) chance *= 5;  // along walls nobody treads on them
+    if (w.contact(p + V3{0, 0, .5}, .75, n, deep)) chance *= paved ? 6 : 4;
+    else if (paved) chance *= w.wear < .7 ? .05 : .45;  // along walls nobody treads on them
     if (hash01(s, 7, 71) > chance) continue;
     double free_ = len(p - w.spawn);
     for (auto& t : w.tracks) free_ = std::min(free_, t.pad ? len(p - t.start) : 99.);
     if (free_ < 2.2) continue;
     const Light l =
         look(P.ground, P.groundWay, (x / w.groundLight * .5 + .5) * P.ground.w, (y / w.groundLight * .5 + .5) * P.ground.h);
-    plant(p, kindOf(p, s, c[2] < 90), .7 + .6 * hash01(s, 8, 71), s, l);
+    plant(p, kindOf(p, s, c[2] < 90), (paved ? .4 : .55) + .75 * hash01(s, 8, 71) * hash01(s, 9, 71), s, l);
   }
   // Trees: the same place and height as in the map, seen from the side by a photograph.
   auto tree = [&](V3 foot, double H, char kind, uint32_t s, const Light& l, int n) {
