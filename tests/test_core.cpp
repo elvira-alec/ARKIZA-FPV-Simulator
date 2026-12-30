@@ -208,6 +208,54 @@ int main(int argc, char** argv) {
     }
     CHECK(missed == 0, "%d of 100 flew through a pole at 45 m/s", missed);
   }
+  // --- air left behind: felt when flown back into, gone after a while, the same when a stretch is flown again
+  for (const char* id : {"freestyle5", "light3", "air75"}) {
+    const QuadParams p = buildQuad(db, db.quads.at(id));
+    World w;
+    w.size = 1e9;
+    Craft c;
+    resetQuad(c.s, p, w);
+    c.s.pos = {0, 0, 100};
+    c.s.onGround = false;
+    const float m[4] = {.3f, .3f, .3f, .3f};
+    SimOptions o;
+    uint64_t t = 0;
+    auto held = [&](Craft& q, V3 at, V3 v, int ms, const float* u, uint64_t& k) {
+      double felt = 0;
+      for (int i = 0; i < ms; i++, k++) {
+        q.s.pos = at + v * (i * 1e-3), q.s.vel = v, q.s.q = {}, q.s.w = {};
+        physicsStep(q.s, p, w, u, o, 1, k, 1e-3, &q.wake);
+        for (const V3& a : q.wake.air) felt = std::max(felt, len(a));
+      }
+      return felt;
+    };
+    CHECK(held(c, {0, 0, 100}, {}, 2000, m, t) == 0, "a hover feels only what the propeller model has");
+    CHECK(held(c, {0, 0, 100}, {10, 0, 0}, 2000, m, t) < 0.3, "nothing in clean air ahead");
+    const float off[4] = {};
+    // The trail sinks, that of a big drone faster: come back at several heights and keep the one that meets it best.
+    double soon = 0, low = 0;
+    for (double h = .2; h < 3; h += .3) {
+      Craft q = c;
+      uint64_t k = t;
+      if (const double f = held(q, {19, 0, 100 - h}, {-10, 0, 0}, 700, off, k); f > soon) soon = f, low = 100 - h;
+    }
+    uint64_t a = t, late = t;
+    Craft x = c, z = c;
+    const double again = held(x, {19, 0, low}, {-10, 0, 0}, 700, off, a);
+    held(z, {500, 0, 100}, {}, 2500, off, late);
+    printf("%s: %.1f m/s of its own air on the way back, %.2f after 2.5 s\n", id, soon, held(z, {19, 0, low}, {-10, 0, 0}, 700, off, late));
+    CHECK(soon > 0.5 && soon < 12, "own air on the way back");
+    CHECK(soon == again, "the same again");
+    CHECK(held(z, {0, 0, 98}, {5, 0, 0}, 3000, off, late) == 0, "gone after a while");
+    // Going back in time, as the client does with each packet of the server.
+    Craft now = c, was = c;
+    uint64_t k = t;
+    held(now, {19, 0, low}, {-10, 0, 0}, 500, m, k);
+    was.wake = now.wake;  // even with puffs from later in the list
+    k = t;
+    held(was, {19, 0, low}, {-10, 0, 0}, 500, m, k);
+    CHECK(std::fabs(was.s.motorW[1] - now.s.motorW[1]) < 1e-9, "flown again after going back");
+  }
   // --- ground effect adds thrust near the ground, wash removes it in a descent
   auto lift = [&](double z, double vz, double washS) {
     QuadState s;

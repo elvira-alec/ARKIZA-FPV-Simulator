@@ -1,5 +1,6 @@
 #include "physics.h"
 namespace fpv {
+constexpr double kJet = 0.16, kTrail = 0.5, kRough = 0.25;  // Wake: how fast it widens, and its turbulence
 constexpr double kWashShake = 0.055, kAirShake = 0.009;  // rough air in the wake and everywhere, share of the thrust
 static double table(const double (*t)[2], int n, double x) {
   if (x <= t[0][0]) return t[0][1];
@@ -104,8 +105,80 @@ FcIn sensorRead(QuadState& s, const V3& prevW, const SimOptions& o, uint32_t see
   in.att = s.q;
   return in;
 }
+void Wake::leave(const QuadState& s, const QuadParams& p, const V3& wind, double thrust, uint32_t tick) {
+  Puff& a = puff[tick / kGap % kPuffs];
+  a = {};
+  if (thrust < 0.15 * p.mass * kG) return;
+  // Momentum theory for the four discs together (Glauert). Sinking, it has no answer, the value of a hover stands in.
+  const V3 up = s.q.rot({0, 0, 1}), v = s.vel - wind;
+  const double R = p.propD / 2, h2 = thrust / (2 * kRho * 4 * kPi * R * R), climb = std::max(dot(v, up), 0.0),
+               side = len(v - up * dot(v, up));
+  double in = std::sqrt(h2);
+  for (int i = 0; i < 6; i++) in = 0.5 * (in + h2 / std::sqrt(side * side + (climb + in) * (climb + in)));
+  const V3 way = up * -1;
+  const double go = 2 * in;
+  a.x = float(s.pos.x), a.y = float(s.pos.y), a.z = float(s.pos.z);
+  a.dx = float(way.x), a.dy = float(way.y), a.dz = float(way.z);
+  a.speed = float(go), a.tick = tick;
+  a.across = float(side * side / (side * side + go * go));
+  a.radius = float(R * (std::sqrt(2.0) + (2 - std::sqrt(2.0)) * a.across));  // a hover jet narrows to half the discs
+}
+void Wake::feel(const QuadState& s, const QuadParams& p, const V3& wind, uint32_t seed, uint32_t tick) {
+  for (V3& a : air) a = {};
+  struct Now {
+    V3 at, way;
+    double u, r;
+    bool on;
+  } last{};
+  V3 rotor[4];
+  for (int k = 0; k < 4; k++) rotor[k] = s.pos + s.q.rot(p.motorPos[k]);
+  double most[4] = {};
+  V3 way[4];
+  const uint32_t newest = tick / kGap;
+  for (uint32_t n = 0; n < (uint32_t)kPuffs - 1 && n <= newest; n++) {
+    const Puff& a = puff[(newest - n) % kPuffs];
+    const int age = int(tick - a.tick);
+    Now now{};
+    // Most of the trail is too far away to matter: 5 m to the next puff, the way this one can have gone and its width.
+    const V3 to{s.pos.x - a.x, s.pos.y - a.y, s.pos.z - a.z};
+    const double reach = 5 + 2 * a.radius + (2 * a.speed + len(wind)) * age * 1e-3;
+    if (a.speed > 0 && a.tick / kGap == newest - n && age >= kYoung && age < kOld && dot(to, to) < reach * reach) {
+      // Textbook spreading of turbulent air that keeps its momentum. In line, a jet: speed falls as its width grows.
+      // Laid out sideways, like the trail of a wing: nothing follows from behind, so it falls with the square.
+      const double t = age * 1e-3, x = a.speed * t / a.radius, jet = std::sqrt(1 + 2 * kJet * x), trail = std::cbrt(1 + 3 * kTrail * x),
+                   g = jet + (trail - jet) * a.across, far = (jet - 1) / kJet * (1 - a.across) + (trail - 1) / kTrail * a.across;
+      now.way = {a.dx, a.dy, a.dz};
+      now.at = V3{a.x, a.y, a.z} + now.way * (far * a.radius) + wind * t;
+      now.r = a.radius * g;
+      now.u = a.speed / (g * (1 + (g - 1) * a.across)) * std::min((age - kYoung) / 200.0, 1.0) * std::min((kOld - age) / 500.0, 1.0);
+      now.on = true;
+    }
+    if (now.on && last.on) {  // the air between two puffs belongs to the trail as well
+      const V3 d = last.at - now.at;
+      const double l2 = dot(d, d);
+      if (l2 < 25)
+        for (int k = 0; k < 4; k++) {
+          const V3 e = rotor[k] - now.at;
+          const double f = l2 > 1e-9 ? clampv(dot(e, d) / l2, 0.0, 1.0) : 0, r = now.r + (last.r - now.r) * f;
+          const V3 off = e - d * f;
+          const double q = dot(off, off) / (r * r);
+          if (q > 4) continue;
+          const double u = (now.u + (last.u - now.u) * f) * std::min(2.0, r / a.radius) * std::exp(-2 * q);  // fastest in the middle, same momentum
+          if (u > most[k]) most[k] = u, way[k] = now.way + (last.way - now.way) * f;
+        }
+    }
+    last = now;
+  }
+  const int gust = std::max(6, int(173 * p.propD + .5));
+  for (int k = 0; k < 4; k++)
+    if (most[k] > 0) {  // a quarter of the speed is turbulence, as in every free jet
+      const uint32_t c = 60 + 3 * k;
+      air[k] = (way[k] + V3{smoothNoise(seed, tick, c, gust), smoothNoise(seed, tick, c + 1, gust), smoothNoise(seed, tick, c + 2, gust)} *
+                             kRough) * most[k];
+    }
+}
 void physicsStep(QuadState& s, const QuadParams& p, const World& world, const float motor[4], const SimOptions& o, uint32_t seed,
-                 uint64_t tick, double dt) {
+                 uint64_t tick, double dt, Wake* wake) {
   const double D = p.propD, D4 = D * D * D * D, A = kPi * D * D / 4;
   // Battery: open-circuit voltage, 70% ohmic and 30% polarisation (1.5 s) resistance, solved with the motors.
   const Rules& ru = o.rules;
@@ -128,7 +201,11 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
                                            clampv(0.45 + 0.05 * (s.pos.z - world.ground(s.pos.x, s.pos.y)), 0.45, 1.0);
     wind = {k * std::cos(a), k * std::sin(a), 0};
   }
-  V3 up = s.q.rot({0, 0, 1}), vRel = s.q.inv(s.vel - wind), F, M, shift;
+  V3 up = s.q.rot({0, 0, 1}), vRel = s.q.inv(s.vel - wind), F, M, shift, stir[4];
+  if (wake && o.washStrength > 0) {
+    if (tick % 8 == 0) wake->feel(s, p, wind, seed, (uint32_t)tick);
+    for (int i = 0; i < 4; i++) stir[i] = s.q.inv(wake->air[i]) * o.washStrength;
+  }
   double mass = p.mass;
   double spinH = 0, sumW = 0;
   for (int i = 0; i < 4; i++) {
@@ -139,7 +216,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
       continue;
     }
     double w = s.motorW[i], n = w / (2 * kPi), grip = propGrip(s.prop[i], p.blades);
-    V3 vp = vRel + cross(s.w, p.motorPos[i]);
+    V3 vp = vRel - stir[i] + cross(s.w, p.motorPos[i]);
     const double tip = 1 / (kPi * std::max(n, 20.0) * D), side = std::sqrt(vp.x * vp.x + vp.y * vp.y);
     const Rotor air = rotorAir(p, clampv(vp.z * tip, -0.6 * p.j0 / kPi, 0.6), std::min(side * tip, 0.6));
     double T0 = grip * p.ct0 * kRho * n * n * D4, T = T0 * air.t,
@@ -147,7 +224,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
     T *= p.installed;
     // Descending into the wake: strongest near 0.4-1.4 times hover induced velocity, blown clear by sideways air.
     const double R = D / 2;
-    double vh = std::sqrt(std::max(T0, 1e-6) / (2 * kRho * A)), xd = -vp.z / vh, lat = side / vh;
+    double vh = std::sqrt(std::max(T0, 1e-6) / (2 * kRho * A)), xd = -(vp.z + stir[i].z) / vh, lat = side / vh;
     double target = n > 20 && xd > 0.15 && xd < 2.6
                         ? std::min((xd - 0.15) / 0.5, 1.0) * std::min((2.6 - xd) / 1.2, 1.0) * std::exp(-lat * lat * 0.8)
                         : 0;
@@ -220,6 +297,8 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
     M.z += react;
   }
   (void)sumW;
+  if (wake && tick % Wake::kGap == 0) wake->leave(s, p, wind, F.z, (uint32_t)tick);
+  vRel = vRel - (stir[0] + stir[1] + stir[2] + stir[3]) * 0.25;
   if (mass < p.mass) M += cross(F, shift * (1 / mass));
   s.amps += 0.4;
   s.usedAh = ru.god ? 0 : clampv(s.usedAh + ru.drain * s.amps * dt / 3600, 0.0, cap * 1.05);
@@ -487,7 +566,7 @@ FcIn Craft::sense(const QuadParams& p, const RcInput& rc, uint32_t seq, const Si
 }
 void Craft::apply(const QuadParams& p, const World& w, const FcOut& f, const SimOptions& o, uint64_t tick) {
   out = f;
-  physicsStep(s, p, w, out.motor, o, seed, tick, 1e-3);
+  physicsStep(s, p, w, out.motor, o, seed, tick, 1e-3, &wake);
 }
 void Craft::step(const QuadParams& p, const World& w, const RcInput& rc, uint32_t seq, const SimOptions& o, uint64_t tick,
                  SitlFc* sitl) {

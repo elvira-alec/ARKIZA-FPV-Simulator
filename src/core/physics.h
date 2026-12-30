@@ -30,11 +30,25 @@ struct SimOptions {
   bool sensors = true;
   Rules rules;
 };
+// Air that a quad has pushed down and flown away from: it keeps moving for a while, and flying back into it shakes the
+// quad. One puff every kGap ticks. Where a puff is later follows from its age alone, and its place in the list from the
+// tick, so going back and flying the same inputs again gives the same air (NetSession::reconcile).
+struct Wake {
+  static constexpr int kPuffs = 32, kGap = 80, kYoung = 200, kOld = (kPuffs - 2) * kGap;  // ticks of 1 ms
+  struct Puff {
+    float x, y, z, dx, dy, dz;  // where it left the quad, and the way it goes
+    float speed = 0, radius = 0, across = 0;  // m/s, m, 0 = one jet in line, 1 = laid out sideways by the flight
+    uint32_t tick = 0;
+  } puff[kPuffs];
+  V3 air[4];  // felt by each propeller now, world axes, m/s
+  void leave(const QuadState&, const QuadParams&, const V3& wind, double thrust, uint32_t tick);
+  void feel(const QuadState&, const QuadParams&, const V3& wind, uint32_t seed, uint32_t tick);
+};
 // track: starts on the platform of that track, if it has one, otherwise on the one of the map.
 void resetQuad(QuadState&, const QuadParams&, const World&, int slot = 0, int track = -1);
 FcIn sensorRead(QuadState&, const V3& prevW, const SimOptions&, uint32_t seed, uint64_t tick, double dt);
 void physicsStep(QuadState&, const QuadParams&, const World&, const float motor[4], const SimOptions&, uint32_t seed,
-                 uint64_t tick, double dt);
+                 uint64_t tick, double dt, Wake* wake = nullptr);
 // Two quads that touch: both get the push and the damage. Does nothing for a wreck.
 bool closeBy(const QuadState&, const QuadParams&, const QuadState&, const QuadParams&, double room);
 bool collide(QuadState&, const QuadParams&, QuadState&, const QuadParams&, const Rules&, double dt);
@@ -52,6 +66,7 @@ BenchPoint thrustBench(const QuadParams&, double duty, double volts);
 
 struct Craft {  // one quad with its built-in controller, as both server and client simulate it
   QuadState s;
+  Wake wake;
   BuiltinFc fc;
   FcOut out;
   uint32_t seed = 1;

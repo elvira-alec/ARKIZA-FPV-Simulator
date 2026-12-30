@@ -43,6 +43,7 @@ It is closed source and its physics is its developers' own work, so it was not d
 | Battery | Open-circuit voltage curve, 70 % ohmic and 30 % slow resistance with 1.5 s time constant | Curve from UFine, Tycorun and circuits-diy articles. The split follows an idea in SimITL (GPL). All cell resistances: ESTIMATE. From 2S up 1.3 × the cell resistance + 11 mΩ, from logs: docs/blackbox.md |
 | Ground effect | Cheeseman and Bennett, limited to about 20 % | Textbook formula |
 | Prop wash | 14 % less thrust on average when sinking into your own air, and random changes on top, as strong as in the gyros of real quads | With the propeller model above, 14 % fits the TII flight logs better than 26 % (docs/blackbox.md). Literature reports more than 15 % variation (ScienceDirect). Size and frequency of the random part: ESTIMATE |
+| Air left behind (`Wake`) | One puff every 80 ms, at most 32. It starts as momentum theory says and spreads as a free jet (hover) or like the trail behind a wing (fast flight). Gone after 2.4 s. The newest 0.2 s belong to the propeller model | Widening 0.16 and turbulence 0.25: textbook values of round jets. Widening of the trail 0.5: top of the usual 0.25 to 0.5, ESTIMATE. That a trail is worth having was seen in the design notes of Propwash FPV, the model here is our own. Racing logs cross their own trail 2 % of the time at most and do not confirm it |
 | Wind gusts | Slow random variation, weaker near the ground | ESTIMATE |
 | Damage: strengths, blade wear, arm fatigue, explosion | Impact energy per part | ESTIMATE |
 | Worn and cold battery factors | More resistance, less capacity | ESTIMATE |
@@ -75,7 +76,7 @@ J0 is an ESTIMATE for all of them.
 | Gemfan 3016 | getfpv.com; thrust from the F1404 table | CP |
 | Gemfan 1614 40 mm | https://betafpv.com/products/gemfan-1614-3-blade-propellers-1-0mm-shaft ; two thrust points from rcdrone.top | CT, CP |
 | HQProp Ultralight 40 mm | https://www.rotorama.com/product/hqprop-ultralight-40mm | CT, CP, shaft |
-| Gemfan 1610 two-blade | getfpv.com | CT, CP |
+| Gemfan 1610 two-blade | getfpv.com ; CT raised from 0.165 to 0.200 because of real whoops, see docs/blackbox.md | CT, CP |
 
 ### Batteries, ESCs and frames
 

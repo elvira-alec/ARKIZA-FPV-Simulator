@@ -88,6 +88,20 @@ at least 0.3 s below 12 %. The engine flew cuts of 0.35 to 0.85 s from hover and
 | 3.5-inch (38 cuts in four logs), engine: Seeker3 | 0.7 to 1.5 | 0.1 | 0.9 | 4.9 to 7.1 | 7.5 | 5.3 |
 | Whoop, eight logs | 1.1 to 2.0 | 0.1 | 1.6 | none | 21.9 | 11.5 |
 
+### Whoop with the two-blade propeller
+
+| | Real | Before | Now |
+|---|---|---|---|
+| Meteor75, about 37 g (33 to 41): motor speed in a hover | 24 500 rpm | 27 200 | 24 800 |
+| The same: motor output in a hover, middle value of five 75 mm logs | 44.5 % | 53 % | 47 % |
+| First Air75, 450 and 550 mAh: throttle stick in a hover | 31 and 33 % | 36 and 37 % | 32 and 33 % |
+
+The Meteor75 values were read from public Betaflight logs by the authors of Propwash FPV and are quoted from their documentation (docs/tools/blackbox-calibration.md, Copyright (c) 2026 lardtom, MIT License). The logs themselves could not be downloaded here. The Air75 values are from [a review](https://oscarliang.com/betafpv-air75/). Only the thrust coefficient was changed, for the motor speed. The weight of the Meteor75 is an ESTIMATE.
+
+### Air left behind
+
+Nine TII flights with motion capture, the engine at the recorded places: the drones are in their own trail 2 % of the time at most. Over a whole flight the error of the up and down force stays the same. In the few moments inside the trail it is slightly larger in four flights and smaller in one, so no log confirms the trail yet. After a throttle cut the 5-inch shakes with 4.4 deg/s as before, the Seeker3 with 5.6 (5.3 before, logs 4.9 to 7.1).
+
 ## What changed in the engine because of the logs
 
 - **Duty.** A running motor gets 1.5 % more duty than DShot asks for. Not applied to 1S. Logs of four quads say 1.4 to 2.0 %, the TII quad fits best without it.

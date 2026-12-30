@@ -2,6 +2,11 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## Next
+
+- Air a drone has pushed down stays behind for up to 2.4 seconds, spreading and slowing. Fly back into it and it shakes the drone.
+- The two-blade 40 mm propeller pulls as hard as on real whoops, so they hover with less throttle.
+
 ## 1.0.25
 
 - Menus: what a page does (back, copy, delete, reset) sits in boxes at the bottom, apart from the settings.

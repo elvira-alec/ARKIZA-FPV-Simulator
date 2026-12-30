@@ -27,7 +27,7 @@ props=[
  P('gf3016','Gemfan 3016 tri-blade',76.49,1.6,3,1.18,0.192,0.190,1.5,'https://www.getfpv.com/gemfan-hurricane-3016-durable-3-blade-propeller-1-5mm-shaft-set-of-4.html ; thrust: https://www.ligpower.com/product/f1404-kv3800-fpv-motor.html',['cp0 (from table current and KV)']),
  P('gf1614','Gemfan 1614 40 mm tri-blade',40,1.4,3,0.24,0.280,0.160,1.0,'https://betafpv.com/products/gemfan-1614-3-blade-propellers-1-0mm-shaft ; thrust points: https://rcdrone.top/products/0802-brushless-motors-2026',['ct0 (from two thrust/RPM points, prop not named)','cp0']),
  P('hq40ul','HQProp Ultralight 40 mm tri-blade',40,1.0,3,0.25,0.200,0.105,1.0,'https://www.rotorama.com/product/hqprop-ultralight-40mm',['ct0','cp0','shaft_mm']),
- P('gf1610','Gemfan 1610 40 mm bi-blade',40,1.0,2,0.25,0.165,0.085,1.0,'https://www.getfpv.com/propellers/micro-quad-propellers/gemfan-1610-40mm-2-blade-propeller-clear-gray-1mm-shaft.html',['ct0','cp0']),
+ P('gf1610','Gemfan 1610 40 mm bi-blade',40,1.0,2,0.25,0.200,0.085,1.0,'https://www.getfpv.com/propellers/micro-quad-propellers/gemfan-1610-40mm-2-blade-propeller-clear-gray-1mm-shaft.html',['ct0','cp0']),
 ]
 def B(id,name,s,mah,c,m,ir,v,d,src): return dict(id=id,name=name,cells=s,mah=mah,c_rating=c,mass_g=m,ir_mohm_cell=ir,v_max_cell=v,dims_mm=d,source=src,estimate=['ir_mohm_cell'])
 batteries=[
