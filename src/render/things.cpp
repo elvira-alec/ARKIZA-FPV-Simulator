@@ -132,6 +132,7 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
               r.v1 + (r.v0 - r.v1) * (j + cy[k]) / nz, l[k]);
       }
   }
+  m.cards = (int)m.v.size();
   // --- plants: two or three crossed pictures each
   static const float grow[8] = {1.f, 2.6f, 1.7f, 1.6f, 1.6f, 1.2f, 1.3f, 2.6f};
   auto spot = [&](V3 p, char kind, int tree, double size, uint32_t s, const Light& l) {
@@ -146,7 +147,6 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
     if (spots) {
       spot(p, char('0' + kind), 0, r.h * grow[kind] * size, s, l);
       if (const double q = hash01(s, 34, 71); q < .22) spot(p + V3{(hash01(s, 35, 71) - .5) * .8, (hash01(s, 36, 71) - .5) * .8, .01}, q < .16 ? 'r' : 't', 0, .3 + .7 * hash01(s, 37, 71), s, l);
-      return;
     }
     const double k = grow[kind] * size, W = r.w * k / 2, H = r.h * k, a0 = hash01(s, 1, 71) * kPi;
     const int n = detail || H < .45 ? 2 : 3;
@@ -194,7 +194,7 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
   }
   // Trees: the same place and height as in the map, seen from the side by a photograph.
   auto tree = [&](V3 foot, double H, char kind, uint32_t s, const Light& l, int n) {
-    if (spots) return spot(foot, kind, 2, H, s, l);
+    if (spots) spot(foot, kind, 2, H, s, l);
     const double r = hash01(s, 21, 71);
     const int c = kind == 'p' ? (r < .55 ? 8 : 9) : kind == 'b' ? 11 : kind == 'u' ? 12 : r < .6 ? 10 : 11;
     if (c >= (int)cards.size()) return;

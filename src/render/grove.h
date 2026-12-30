@@ -37,7 +37,7 @@ void main(){float h=jig()/6.2832;if(vk.y>=0.?h>vk.y:h<=-vk.y)discard; // two lev
  if(abs(dt)>1e-14){T=normalize(T*sign(dt)-N*dot(T*sign(dt),N)+1e-6);B=-normalize(B*sign(dt)-N*dot(B*sign(dt),N)+1e-6);vec2 g=(texture(uS,uv).xy*2.-1.)*mix(1.1,.7,leaf);n=normalize(N+T*g.x+B*g.y);}
  vec3 E=lit3(ve.rgb);E=mix(E,vec3(lum(E))*vec3(1.,1.02,.90),.65);
  if(leaf<.5){o=shine(wp,N,vec3(0,0,1),V,T,B,alb*mix(.55,1.,ao),n,.9,.03,1.,E*mix(.35,1.,ao),vec2(0),ve.a,.3*ao);return;}
- float far_=step(1.5,vc.w);vec3 want=alb*clamp(vc.rgb/uMean,.4,1.9);alb=mix(alb,want*lum(alb)/max(lum(want),1e-4)*mix(1.,clamp(lum(vc.rgb)/lum(uMean),.5,2.),.6),.65-.2*far_)*mix(1.,.72,far_);
+ float far_=step(1.5,vc.w);vec3 want=alb*clamp(vc.rgb/uMean,.4,1.9);alb=mix(alb,want*lum(alb)/max(lum(want),1e-4)*mix(1.,clamp(lum(vc.rgb)/lum(uMean),.5,2.),.6),(.65-.2*far_)*smoothstep(.72,.95,alb.g/max(alb.r,.002)))*mix(1.,.72,far_);
  float s=crisp(wp,N,6);if(s<0.)s=.8;s*=mix(1.,.72,far_);s*=ve.a;vec3 S=sunCol.rgb*s;float nl=dot(n,sun.xyz),f=sat(nl*.8+.2),thr=sat(.35-nl*.5)*.55+pow(sat(-dot(V,sun.xyz)),4.)*1.1;
  vec3 amb=E*alb*mix(.18,1.25,ao)*mix(.75,1.1,n.z*.5+.5),H=normalize(V+sun.xyz);float nh=sat(dot(n,H)),a=.20,D=nh*nh*(a*a-1.)+1.;
  vec3 c=amb+alb*S*f+sqrt(alb)*alb*vec3(1.35,1.45,.55)*S*thr*mix(.4,1.,ao)+S*sat(nl)*min(a*a/(PI*D*D)*.03,.35);
@@ -152,11 +152,16 @@ struct GroveGL {
   int drawn = 0;  // triangles in the last picture
 } G;
 std::vector<Spot> gSpots;  // filled by realBuild
+int wanted() {  // FPV_ASSETS is for tests: with it the first picture also waits until everything is there
+  static const char* env = getenv("FPV_ASSETS");
+  return env ? atoi(env) : S.o.assets;
+}
 std::vector<Spot>* groveSpots() {
   gSpots.clear();
-  R.withSpots = G.grown;
-  return G.grown ? &gSpots : nullptr;
+  R.withSpots = wanted() > 0;
+  return R.withSpots ? &gSpots : nullptr;
 }
+bool groveOn() { return G.grown && R.withSpots; }
 void noPack() {
   G.job.reset();
   for (GLuint* t : {&G.colour, &G.relief})
@@ -264,15 +269,14 @@ void plantTrees(const World& w) {
   (void)w;
 }
 void packStep(const World& w) {  // once per picture, after realBuild
-  const char* env = getenv("FPV_ASSETS");  // for tests: also waits until everything is there
-  const int want = env ? atoi(env) : S.o.assets;
+  static const bool env = getenv("FPV_ASSETS") != nullptr;
+  const int want = wanted();
   trimStep(w, want);
   const std::string folder = want ? packFolder(w.light + "/..") : "";
   if (folder.empty()) {
     if (!G.detail) return;
     if (R.hd) R.size = 0;  // the normal pictures again
-    noPack();
-    R.uid = 0, S.smOk[0] = S.smOk[1] = false;
+    noPack(), S.smOk[0] = S.smOk[1] = false;
     return realBuild(w);
   }
   if (!G.tested) {
@@ -284,6 +288,7 @@ void packStep(const World& w) {  // once per picture, after realBuild
     }
     G.tested = true;
   }
+  if (!R.withSpots) R.uid = 0, realBuild(w);
   if (G.dir != w.light || G.detail != want || (!G.job && G.colour && !R.hd)) {
     if (R.hd) R.size = 0, realBuild(w);
     noPack();
@@ -331,7 +336,7 @@ void packStep(const World& w) {  // once per picture, after realBuild
       continue;
     }
     if (part.kind == Pack::kEnd) {
-      if (!G.job->take(part, env != nullptr)) {
+      if (!G.job->take(part, env)) {
         if (G.job->failed) G.job.reset();
         break;
       }
@@ -369,7 +374,6 @@ void packStep(const World& w) {  // once per picture, after realBuild
     }
     if ((k == K::kLeaves || k == K::kSlopes) && ++G.pictures == 2 * (int)G.leaves.size()) {
       G.grown = true, G.uid = 0;
-      if (R.withSpots != G.grown) R.uid = 0, realBuild(w);  // without the cards that stood for plants
     }
   }
   if (G.grown && G.uid != w.uid) G.uid = w.uid, plantTrees(w), S.smOk[0] = S.smOk[1] = false;
@@ -410,7 +414,7 @@ void groveDraw(const Mat4& cull, int cascade, bool mirror) {
     }
     int l = 0;
     while (l < 3 && d > edge[l]) l++;
-    if (t.distant) l = 3;
+    if (t.distant) l = std::max(l, 2);
     if (shade) {
       l = std::min(2, std::max(l, cascade == 0 ? 0 : 2));
       q.c[3] = 1, list[t.model * 4 + std::min(l, has - 1)].push_back(q);
@@ -419,7 +423,7 @@ void groveDraw(const Mat4& cull, int cascade, bool mirror) {
     if (mirror) l = std::max(l, 1);
     if (l < 3 && l >= has) l = has - 1;
     const double w = l < 3 ? (d - edge[l] * .85) / (edge[l] * .15) : 0;
-    if (w > 0 && !t.distant && !(l < 3 && l + 1 >= has && has < 3)) {
+    if (w > 0 && !(l < 3 && l + 1 >= has && has < 3)) {
       q.c[3] = float(1 - w), list[t.model * 4 + l].push_back(q);
       q.c[3] = float(w - 1), list[t.model * 4 + l + 1].push_back(q);
     } else

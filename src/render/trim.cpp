@@ -38,7 +38,12 @@ struct Maker {
       const double a = clampv((dot(f, chart->U) - chart->u0) / std::max(chart->du, 1e-9), .5, chart->w - 3.5),
                    b = clampv((dot(f, chart->W) - chart->w0) / std::max(chart->dw, 1e-9), .5, chart->h - 3.5);
       for (int i = 0; i < 3; i++) x.p[i] = (float)p[k][i], x.n[i] = int8_t(std::lround(n[i] * 127)), x.t[i] = int8_t(std::lround(along[i] * 127));
-      x.uv[0] = float(dot(p[k], along)) + slide, x.uv[1] = (k == 0 || k == 1 ? v0 : v1) + slide * 1.7f;
+      if (s.mat == rWood) {  // the grain follows the piece
+        const V3 across = cross(n, along);
+        for (int i = 0; i < 3; i++) x.t[i] = int8_t(std::lround(across[i] * 127));
+        x.uv[0] = (k == 0 || k == 1 ? v0 : v1) + slide * 1.7f, x.uv[1] = slide - float(dot(p[k], along));
+      } else
+        x.uv[0] = float(dot(p[k], along)) + slide, x.uv[1] = (k == 0 || k == 1 ? v0 : v1) + slide * 1.7f;
       x.lm[0] = float((chart->x + 1.5 + a) / L.w), x.lm[1] = float((chart->y + 1.5 + b) / L.h);
       for (float& e : x.edge) e = 99;
       x.c[0] = c.r, x.c[1] = c.g, x.c[2] = c.b, x.c[3] = 255, x.m[0] = uint8_t(s.mat - rConcrete);

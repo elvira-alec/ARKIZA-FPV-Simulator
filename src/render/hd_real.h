@@ -181,15 +181,16 @@ namespace fpv {
 namespace {
 void trimShapes(const Mat4& cull, bool persp, double reach);  // see grove.h
 void trimGlass();
+bool groveOn();  // real plants stand where the pictures of plants would
 struct RealGL {
-  bool hd = false, withSpots = false;  // the surfaces come from the HD pack; plants are drawn by grove.h
+  bool hd = false, withSpots = false;  // the surfaces come from the HD pack; it is known where the plants stand
   uint32_t uid = 0;
   int size = 0;
   std::string dir;
   Prog wall, ground, sky, eye, thing, far_, grass;
   Tex things;
   GLuint tvao = 0, tvbo = 0;
-  int tn = 0, solid = 0;
+  int tn = 0, solid = 0, cards = 0;
   Tex open;  // how far the camera has opened up
   bool fresh = true;
   GLuint vao = 0, vbo = 0, colour = 0, relief = 0;
@@ -318,7 +319,7 @@ void realBuild(const World& w) {
                                  {loadPicture(dir + "light.jpg"), loadPicture(dir + "way.jpg"), loadPicture(dir + "ground.jpg"),
                                   loadPicture(dir + "groundway.jpg")},
                                  S.o.texSize <= 512, groveSpots());
-  R.tn = (int)tm.v.size(), R.solid = tm.solid;
+  R.tn = (int)tm.v.size(), R.solid = tm.solid, R.cards = tm.cards;
   glBindVertexArray(R.tvao);
   glBindBuffer(GL_ARRAY_BUFFER, R.tvbo);
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(tm.v.size() * sizeof(ThingVtx)), tm.v.data(), GL_STATIC_DRAW);
@@ -419,7 +420,7 @@ void realDraw() {
     common(R.thing, R.light.id, R.way.id);
     R.thing.tex("uThing", 15, R.things.id);
     glBindVertexArray(R.tvao);
-    glDrawArrays(GL_TRIANGLES, 0, R.tn);
+    glDrawArrays(GL_TRIANGLES, 0, groveOn() ? R.cards : R.tn);
   }
   common(R.ground, R.gLight.id, R.gWay.id);
   R.ground.tex("rCover", 15, R.cover.id), R.ground.f("rGl", (float)S.world->groundLight), R.ground.f("rLush", S.world->snowZ < 1e8 ? -(float)S.world->lush : (float)S.world->lush), glUniform3fv(R.ground.at("rEdge"), 1, R.edge);
