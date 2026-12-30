@@ -51,7 +51,7 @@ void main(){
  vec2 dx=dFdx(uv),dy=dFdy(uv),u=uv/TL[li];vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));
  u=dig(u,L,v3,DEP[li]/TL[li],d,dx/TL[li],dy/TL[li]);
  vec3 A=textureGrad(rA,vec3(u,L),dx/TL[li],dy/TL[li]).rgb;vec4 C=textureGrad(rN,vec3(u,L),dx/TL[li],dy/TL[li]); // C.a: roughness, only in the HD pack
- vec3 want=pow(vc,vec3(2.2));vec3 alb=A*min(want/rMean[li],vec3(3.));float rough=min(RG[li]*mix(1.,C.a*2.,rHd),1.),ht=C.b,f0=.04,wet=0.;vec2 g=(C.xy*2.-1.)*1.25;
+ vec3 want=pow(vc,vec3(2.2));vec3 alb=A*min(want/rMean[li],vec3(3.));float rough=min(RG[li]*mix(1.,max(C.a*2.,.35),rHd),1.),ht=C.b,f0=.04,wet=0.;vec2 g=(C.xy*2.-1.)*1.25;
  if(li==3||li==2){ // paint that comes off, first in large sheets and then down to the brick
   float st=mod(wp.z-.15,3.3),da=li==3&&wall?rDado*smoothstep(1.345,1.335,st):0.;alb*=mix(vec3(1.),vec3(.38,.56,.50),da);
   alb*=mix(1.,.45,(li==3&&wall)?rDado*smoothstep(.022,.014,abs(st-1.35)):0.);
@@ -107,9 +107,9 @@ void main(){
  vec2 pw=p+vec2(sin(p.y*.13)+sin(p.x*.053+p.y*.031),sin(p.x*.11+1.)+sin(p.y*.047-p.x*.037))*1.1; // no straight rows of repeats
  vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));vec2 dx=dFdx(pw),dy=dFdy(pw);
  for(int i=0;i<3;i++){w[i]=k[i];hs[i]=-9.;if(w[i]<.02)continue;float t=TL[int(ly[i])];vec2 u=pw/t;u=dig(u,ly[i],v3,DEP[int(ly[i])]/t,d*1.4,dx/t,dy/t);
-  As[i]=textureGrad(rA,vec3(u,ly[i]),dx/t,dy/t).rgb;vec4 C=textureGrad(rN,vec3(u,ly[i]),dx/t,dy/t);float rk=mix(1.,C.a*2.,rHd);
+  As[i]=textureGrad(rA,vec3(u,ly[i]),dx/t,dy/t).rgb;vec4 C=textureGrad(rN,vec3(u,ly[i]),dx/t,dy/t);float rk=mix(1.,max(C.a*2.,.35),rHd);
   vec2 u2=pw.yx/t*.23+.4;As[i]*=mix(vec3(1.),textureGrad(rA,vec3(u2,ly[i]),dy/t*.23,dx/t*.23).rgb/rMean[int(ly[i])],.6*sat(d/25.+.15)); // hides the repeat
-  gs[i]=C.xy*2.-1.;hs[i]=w[i]*1.6+C.b*.55+(i==2?.10*(mid.r-.5):0.);mx=max(mx,hs[i]);gs[i]*=i==2?1.:1.2;w[i]=C.b;rs[i]=RG[int(ly[i])]*rk;}
+  gs[i]=C.xy*2.-1.;hs[i]=w[i]*1.6+C.b*.55+(i==2?.10*(mid.r-.5):0.);mx=max(mx,hs[i]);gs[i]*=i==2?1.:1.2;w[i]=C.b;rs[i]=min(RG[int(ly[i])]*rk,1.);}
  for(int i=0;i<3;i++){float m=max(hs[i]-mx+.16,0.);if(m<=0.)continue;alb+=As[i]*m;g+=gs[i]*m;ht+=w[i]*m;rough+=rs[i]*m;sum+=m;}
  alb/=sum;g/=sum;ht/=sum;rough/=sum;
  vec3 green=mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid.g);alb*=mix(mix(vec3(.72),vec3(1.10),smoothstep(.3,.7,big.g*.5+mid.b*.5)),green,k.b);
