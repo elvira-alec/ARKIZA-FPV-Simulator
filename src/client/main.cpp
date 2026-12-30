@@ -9,8 +9,11 @@
 #include "look.h"
 #include "effects.h"
 #include "trial.h"
+#include "missions.h"
+#include "story.h"
 #include "video_link.h"
 #include "route.h"
+#include "backwards.h"
 #include "update.h"
 #include "session.h"
 #include "scene.h"
@@ -77,6 +80,8 @@ struct Settings : fpv::Look {
   std::map<std::string, fpv::Rates> profiles;
   std::map<std::string, std::string> rateFor;             // quad -> rate profile
   std::map<std::string, fpv::TrialLap> laps;              // "map/track/quad" -> best lap with its splits
+  fpv::Progress prog;                                     // medals, missions, colourways
+  bool medalLine = true;                                  // the next medal in flight
   std::map<std::string, std::vector<fpv::Gate>> courses;  // map -> checkpoints the pilot recorded
   int updates = 0;                                        // 0 ask, 1 by itself, 2 off
   std::string skipVersion, lastVersion;
@@ -136,7 +141,7 @@ struct Settings : fpv::Look {
         f("osd_text_size", osdSize), f("osd_area", osdArea), f("osd_style", osdStyle), f("osd_pointer", pointer),
         f("osd_horizon", horizon), f("osd_color", osdColor), f("course", course), f("course_before_off", lastCourse),
         f("course_arrows", arrows), f("compare_with", versus), f("no_countdown_after_reset", skipCount), f("imperial", imperial),
-        f("osd_sticks", sticks), f("cell_warning_v", warnCell);
+        f("osd_sticks", sticks), f("cell_warning_v", warnCell), f("medal_in_flight", medalLine);
     Look::prefs(f);
     f("volume_master", volMaster), f("volume_motors", volMotor), f("volume_wind", volWind), f("volume_effects", volFx);
     f("sim_speed", simSpeed), f("auto_reset_s", autoReset);
@@ -161,6 +166,7 @@ struct Settings : fpv::Look {
     if (!f) return;
     try {
       json j = json::parse(f);
+      if (j.contains("missions")) prog.load(j["missions"]);  // first, so that nothing damaged further on costs any of it
       skipVersion = j.value("skip_version", ""), lastVersion = j.value("last_version", "");
       news = j.value("version_news", news);
       host = j.value("host", "");
@@ -242,6 +248,7 @@ struct Settings : fpv::Look {
               {"pins", pins},
               {"offline_rules", fpv::rulesToJson(rules)},
               {"bindings", binds}};
+    j["missions"] = prog.save();
     j["servers"] = json::array();
     for (auto& v : servers) j["servers"].push_back({{"host", v.host}, {"token", v.token}, {"port", v.port}});
     prefs([&](const char* k, auto& v) { j["settings"][k] = v; });
@@ -278,6 +285,10 @@ enum class Screen {
   Sound,
   Flight,
   Track,
+  Missions,
+  Medals,
+  Contracts,
+  Rewards,
   Pause,
   Fly
 };
@@ -301,6 +312,11 @@ static bool menuKey(int k) {
       return IsKeyPressed(k) || gPadMenu.hit(P::kBack);
   }
 }
+// Defined in missions_ui.h.
+static std::string upper(std::string t);
+static std::vector<std::string> wrapped(std::string t, size_t per);
+static void medalDot(float x, float y, float s, int medal);
+static void starRow(float x, float y, float s, int n);
 struct App {
   fpv::Database db;
   std::string data;
@@ -472,7 +488,54 @@ struct App {
     findPad();
     st.save();
   }
+  // ---- medals, missions and contracts: missions_ui.h ----
+  fpv::Courses courses;
+  fpv::Tale tale;
+  fpv::Story story;
+  std::map<std::string, std::string> courseName;  // "map/course"
+  std::deque<fpv::News> news;                     // waiting to be shown
+  std::string reverseWant;                        // course to be flown backwards, it then has the map to itself
+  std::string contractWant, panelTop, panelText;
+  int contractStage = 0, goal_ = -1, goalMedal = 0, loaded = -1;
+  float goalMs = 0;  // the next medal on this course
+  double panelT = 0, hintAt = 60;
+  bool touched = false, wrecked = false, wasRace = false;
+  std::vector<int> tracksOfStory;                        // checkpoints of the course that a light follows
+  fpv::QuadParams heavy;                                 // the quad with a parcel
+  std::deque<fpv::TrailPoint> mine;                      // the own trail
+  std::map<double, std::pair<double, double>> ringTurn;  // yaw and pitch
+  std::map<std::string, int> pick;                       // stage chosen for each contract
+  std::set<std::string> back_;                           // courses shown the other way round
+  void loadGoals();
+  void learnCourses();
+  std::string stockDrone(const std::string& quad) const;
+  fpv::Progress::Records bests() const;
+  void tell(const std::vector<fpv::News>&);
+  void nextNews();
+  void aimMedal();
+  void lapNews();
+  void watchLap(const fpv::QuadState&, const fpv::QuadParams&, const fpv::World&, double dt);
+  void flyCourse(const std::string& map, const std::string& track, const std::string& drone);
+  void startContract(const fpv::Contract&, int stage);
+  void beginStory();
+  void showStage();
+  void storyHome();
+  const fpv::QuadParams& flownQuad();
+  void stepStory(const fpv::QuadState&, const fpv::V3& pos, const fpv::Camera&, double dt);
+  void seekGold(const fpv::V3& pos);
+  void drawGoals(const fpv::V3& pos, const fpv::Quat&, const fpv::QuadParams&, const fpv::Camera&, int h);
+  void drawGoalText(const fpv::Camera&, double lapMs, double dt);
+  void drawTask(const fpv::Camera&, float& y);
+  std::string missionText(const fpv::Mission&);
+  int card(int i, float y, float h);
+  void missionsScreen();
+  void medalsScreen();
+  void contractsScreen();
+  void wear(const fpv::Way&);
+  const fpv::Way* worn();
+  void rewardsScreen();
   void drawBanner(double dt) {
+    nextNews();
     if (bannerT <= 0) return;
     bannerT -= dt;
     const float s = u(), k = (float)fpv::clampv(std::min(bannerT / 0.4, (4 - bannerT) / 0.25), 0.0, 1.0);
@@ -559,6 +622,7 @@ struct App {
     craft.fc.sawDisarm = saw;
     craft.fc.rates = st.profiles[st.prof()];
     fpv::resetQuad(craft.s, prm, world, 0, home_);
+    if (story.on()) storyHome();
     trial.restart();
     lastLaps = lastGate = 0;
     flight = 0;
@@ -573,14 +637,19 @@ struct App {
   std::string lapKey(const std::string& track) { return mapId() + "/" + track + "/" + st.quad; }
   void setCourse() {  // the checkpoints that count now
     tracks.clear();
-    if (st.course == 0) tracks = map().tracks;
-    if (st.course == 1 && st.courses.count(mapId())) tracks.push_back({"own", "", st.courses[mapId()]});
+    if (st.course == 0 && !story.on()) tracks = map().tracks;  // a contract has the map to itself
+    if (st.course == 1 && !story.on() && st.courses.count(mapId())) tracks.push_back({"own", "", st.courses[mapId()]});
     recording = false;
-    home_ = -1, homePicked = false;
+    home_ = goal_ = -1, homePicked = false;
     draft.clear();
     const auto& pr = net ? net->params() : prm;
     std::vector<std::vector<fpv::Gate>> g;
     for (auto& t : tracks) g.push_back(t.gates);
+    tracksOfStory.clear();
+    if (story.on())
+      for (auto& c : story.contract().stages)
+        for (auto& t : world.tracks)
+          if (c.type == fpv::Stage::Chase && t.id == c.course) g = {t.gates}, tracksOfStory = {(int)t.gates.size()};
     if (!g.empty())
       route.start(map(), g, pr.frame.ducted ? 0.6 : 0.9);
     else
@@ -595,12 +664,13 @@ struct App {
     trial.vsLast = st.versus == 1;
     route.use(k);
     leaving.reset();
+    aimMedal();
   }
   // Where a reset leads: the platform of the track being flown, or the one of the map (-1).
   void chooseHome(int k) { home_ = st.course == 0 && k >= 0 && k < (int)tracks.size() && tracks[k].pad ? k : -1; }
   void watchHome(fpv::V3 pos, bool flies) {  // after flying away somewhere else, a reset leads to the map's again
     if (trial.racing()) chooseHome(onTrack), homePicked = false;
-    if (home_ >= 0 && !homePicked && !trial.racing() && flies && fpv::len(pos - tracks[home_].start) > 45) home_ = -1;
+    if (home_ >= 0 && !homePicked && !trial.racing() && flies && fpv::len(pos - tracks[home_].start) > 45) home_ = goal_;
   }
   // One step of the flight for the timer. In free flight every start portal is open, and the one flown through decides.
   void timeIt(fpv::V3 a, fpv::V3 b, double speed, int64_t at, bool records) {
@@ -669,6 +739,9 @@ struct App {
     loadMap();
     startFc();
     net.reset();
+    if (fpv::Track r; !reverseWant.empty() && fpv::turnRound(world, st.map, reverseWant, r)) world.tracks = {r};
+    reverseWant.clear();
+    beginStory();
     enterFly();
     respawn();
   }
@@ -773,17 +846,11 @@ struct App {
   std::map<int, std::deque<fpv::TrailPoint>> trails;  // by player, 0 is our own
   static fpv::Color3 pilotColour(int slot) { return fpv::kPaint[fpv::kPilotPaint[slot % fpv::kLobbySize]].c; }
   static const std::map<std::string, std::string>& mapNames() {
-    static const std::map<std::string, std::string> m{{"open", "Lighthouse Island"},
-                                                      {"open2", "Lighthouse Island 2"},
-                                                      {"park", "Castle Ruins"},
-                                                      {"park2", "Castle Ruins 2"},
-                                                      {"race", "Alpine Valley"},
-                                                      {"race2", "Alpine Valley 2"},
-                                                      {"site", "Construction Site"},
-                                                      {"site2", "Construction Site 2"},
-                                                      {"town", "Old Town"},
-                                                      {"town2", "Old Town 2"},
-                                                      {"bando", "Abandoned Factory"}};
+    static const std::map<std::string, std::string> m{
+        {"open", "Lighthouse Island"}, {"open2", "Lighthouse Island 2"}, {"park", "Castle Ruins"},
+        {"park2", "Castle Ruins 2"},   {"race", "Alpine Valley"},        {"race2", "Alpine Valley 2"},
+        {"site", "Construction Site"}, {"site2", "Construction Site 2"}, {"town", "Old Town"},
+        {"town2", "Old Town 2"},       {"bando", "Abandoned Factory"}};
     return m;
   }
   static std::string mapName(const std::string& id) { return mapNames().count(id) ? mapNames().at(id) : id; }
@@ -1014,6 +1081,8 @@ struct App {
     fpv::drawText(bx - fpv::textWidth(t->name, z) / 2, by + z * 1.1f, z, t->name, {240, 244, 246});
     const std::string dist = st.imperial ? TextFormat("%.0f ft", m * 3.28084) : TextFormat("%.0f m", m);
     fpv::drawText(bx - fpv::textWidth(dist, z * .85f) / 2, by + z * 2.4f, z * .85f, dist, {190, 200, 206});
+    if (const auto* c = courses.find(mapId() + "/" + t->id); c && c->stars)
+      starRow(bx - fpv::textWidth("*****", z * .85f) / 2, by + z * 3.6f, z * .85f, c->stars);
   }
   bool freeTab() const {
     for (auto& c : binds.ch)
@@ -1152,6 +1221,11 @@ struct App {
         break;
       case Screen::Paint:
         to = Screen::Quad;
+        break;
+      case Screen::Medals:
+      case Screen::Contracts:
+      case Screen::Rewards:
+        to = Screen::Missions;
         break;
       case Screen::Updates:
       case Screen::Rates:
@@ -1447,6 +1521,7 @@ struct App {
       landFresh = true;
     }
     const bool onQuad = sel == i - 1;
+    if (item(i++, y += d, "Missions", "level " + std::to_string(st.prog.level()), false) == 2) return go(Screen::Missions);
     if (!kWeb && item(i++, y += d, "Online", "", false) == 2) return go(Screen::Server);
     if (item(i++, y += d, "Settings", "", false) == 2) return go(Screen::Settings);
     if (!kWeb && item(i++, y += d, "Quit", "", false) == 2) quit = true;
@@ -1708,12 +1783,16 @@ struct App {
     const char* part[6] = {
         whoop ? "Frame and ducts" : "Frame", whoop ? "Canopy" : "Standoffs", "Motors", "Propellers", "Camera", "Antenna"};
     int i = 0;
+    if (const auto* now = worn(); row(i++, y, "Colourway", now ? now->name : "my own mix", false) == 2)
+      return go(Screen::Rewards);
+    y += d;
     for (int k = 0; k < 6; k++, y += d) {
       const int at = q.paint[k];
       if (int r = row(i++, y, part[k], fpv::kPaint[at].name, true)) {
         auto& own = st.paintFor[st.quad];
         own.resize(q.paint.size());
-        own[k] = (at + r + fpv::kPaints) % fpv::kPaints;
+        do own[k] = (own[k] + r + fpv::kPaints) % fpv::kPaints;
+        while (!st.prog.paintOpen(own[k]));
         st.save();
       }
       if (at) {
@@ -2664,6 +2743,8 @@ struct App {
               ""},
              {"OSD area", pct(st.osdArea), [&](int r) { st.osdArea += 5 * r; }, "Smaller moves the numbers towards the middle."},
              {"Lap times", bit(fpv::kHideLaps), flip(fpv::kHideLaps), ""},
+             {"Next medal", onoff(st.medalLine), [&](int) { st.medalLine = !st.medalLine; },
+              "How far away it is during a lap, with the lap times."},
              {"Link quality", bit(fpv::kHideLink), flip(fpv::kHideLink), ""},
              {"Damage picture", bit(fpv::kHideDamage), flip(fpv::kHideDamage), "Appears when something is damaged."}},
             nullptr);
@@ -2795,7 +2876,7 @@ struct App {
         int k = home_ + 1;
         do k = (k + r + n) % n;
         while (k && !tracks[k - 1].pad);
-        home_ = k - 1, homePicked = true;
+        home_ = k - 1, homePicked = true, goal_ = -1;
       }
     if (net && row(i++, y += d, "Lobbies",
                    net->lobby.name + ", " + std::to_string(net->scores().size()) + " of " + std::to_string(net->lobby.max),
@@ -2803,14 +2884,25 @@ struct App {
       loungeT = 3;
       return go(Screen::Lobby);
     }
-    if (row(i++, y += d, "Track and laps", trackName(), false) == 2) return go(Screen::Track);
+    if (!story.on() && row(i++, y += d, "Track and laps", trackName(), false) == 2) return go(Screen::Track);
+    if (row(i++, y += d, "Missions", "level " + std::to_string(st.prog.level()), false) == 2) return go(Screen::Missions);
+    if (story.on() && row(i++, y += d, "End the contract", "finished stages are kept", false) == 2) {
+      story.stop(), setCourse();
+      scr = Screen::Fly;
+      return;
+    }
     if (row(i++, y += d, "Settings", "", false) == 2) return go(Screen::Settings);
     if (row(i++, y += d, "Leave flight", "", false) == 2) {
       leave();
       return;
     }
     nav(i);
-    y += d * 1.3f;
+    y += d * 1.5f;
+    if (story.on()) {
+      fpv::drawText(s * 4, y, s, upper(story.contract().name) + ", STAGE " + std::to_string(story.at() + 1), {255, 190, 120},
+                    false);
+      for (auto& l : wrapped(story.stage().text, 66)) fpv::drawText(s * 4, y += s * 1.6f, s, l, {220, 226, 230}, false);
+    }
     footer(net ? "The server keeps running, and a controller still flies." : xbox() ? "B or Esc resumes" : "Esc resumes");
   }
   std::string trackName() {
@@ -2868,6 +2960,10 @@ struct App {
         const bool done = st.laps.count(k) && st.laps[k].ms > 0;
         fpv::drawText(s * 16, y, s, t.name, {220, 226, 230}, false);
         fpv::drawText(s * 42, y, s, done ? lapText(st.laps[k].ms) : "-", {220, 226, 230}, false);
+        const std::string key = mapId() + "/" + t.id;
+        const auto* c = courses.find(key);
+        const auto m = st.prog.medals.find(key + "/" + stockDrone(st.quad));
+        starRow(s * 34, y, s, c ? c->stars : 0), medalDot(s * 51, y, s, m == st.prog.medals.end() ? 0 : m->second);
         y += s * 1.4f;
       }
       y += s * 0.8f;
@@ -2890,6 +2986,7 @@ struct App {
   }
   static std::string lapText(float ms) { return TextFormat("%d:%05.2f", (int)ms / 60000, std::fmod(ms, 60000.f) / 1000); }
   void leave() {
+    st.prog.broke(false), story.stop(), panelT = 0;
     net.reset();
     sitl.reset();
     flying = false;
@@ -3270,7 +3367,7 @@ struct App {
           tick++;
           fpv::V3 a = craft.s.pos;
           rcLine[tick & 255] = rc;
-          craft.step(prm, world, rcLine[(tick - st.radioMs) & 255], tick / fpv::kBlock, so, tick, sitl.get());
+          craft.step(flownQuad(), world, rcLine[(tick - st.radioMs) & 255], tick / fpv::kBlock, so, tick, sitl.get());
           if (!craft.s.crashed) { timeIt(a, craft.s.pos, fpv::len(craft.s.vel), tick, st.simSpeed == 100 && !st.rules.god); }
         }
       } catch (std::exception& e) {
@@ -3289,8 +3386,9 @@ struct App {
     if (rst && !paused) homePicked = false;
     if (paused) dt = 0;
     if (w->uid != courseUid) courseUid = w->uid, setCourse();  // the server changed the map
-    if (!paused && pilot.trackPressed && !recording) toggleTrack();
-    if (!paused && pilot.markPressed) mark(pos, s->vel, q, p->frame.ducted);
+    if (story.on() && (pilot.trackPressed || pilot.markPressed) && !paused) note("NOT DURING A CONTRACT");
+    if (!paused && pilot.trackPressed && !recording && !story.on()) toggleTrack();
+    if (!paused && pilot.markPressed && !story.on()) mark(pos, s->vel, q, p->frame.ducted);
     if (trial.passed) {
       trial.passed = false;
       route.forget();
@@ -3307,6 +3405,7 @@ struct App {
         st.laps[trialKey] = trial.best;
         st.save();
       }
+      lapNews();
     }
     if (trial.racing() && !paused && !recording) {  // left the track: back to free flight, the start gate begins again
       const int n = (int)trial.gates.size(), nx = trial.lap.next, pv = (nx + n - 1) % n;
@@ -3327,6 +3426,7 @@ struct App {
     } else {
       leaving.reset();
     }
+    if (!paused) watchLap(*s, *p, *w, dt);
     if (!paused) watchHome(pos, armed && !s->crashed && !rst);
     if (armed) flight += dt;
     if (s->crashed && pilot.reset) flight = 0;
@@ -3367,6 +3467,7 @@ struct App {
       cam.q = fpv::Quat::axis({0, 0, 1}, photo[3] * fpv::kPi / 180) * fpv::Quat::axis({0, 1, 0}, -photo[4] * fpv::kPi / 180);
       cam.fovY = 60;
     }
+    if (!paused) stepStory(*s, pos, cam, dt), seekGold(pos);
     int rw = W, rh = H;
     {
       fpv::OsdData d{};
@@ -3430,6 +3531,7 @@ struct App {
     }
     fpv::drawGroundShadow(pos, p->radius * 0.8);
     if (net) drawTrails(rem);
+    drawGoals(pos, q, *p, cam, rh);
     if (outside) {
       fpv::DrawQuad d;
       d.pos = pos;
@@ -3566,6 +3668,7 @@ struct App {
       if (net && !paused) drawTags(cam, rem);
       if (!paused && !demo) drawPortalName(cam);
       if (net && !paused && photo.empty()) drawBoard();
+      if (!paused && photo.empty()) drawGoalText(cam, o.lapMs, dt);
       if (vw < W)
         fpv::drawRect(0, 0, (W - vw) / 2.f, (float)H, {0, 0, 0}),
             fpv::drawRect((W + vw) / 2.f, 0, (W - vw) / 2.f + 1, (float)H, {0, 0, 0});
@@ -3627,6 +3730,7 @@ struct App {
     lastFrame = t0;
   }
 };
+#include "missions_ui.h"
 // Without a window: for scripts and for the automatic test of the installer.
 static int updateNow() {
   using U = fpv::Updater;
@@ -3692,7 +3796,11 @@ int main(int argc, char** argv) {
       a.demoChase = true;
     else if (k == "--screen")
       scrName = v();
-    else if (k == "--trust-new")
+    else if (k == "--contract") {  // id:stage
+      const std::string s = v();
+      const size_t c = s.find(':');
+      a.contractWant = s.substr(0, c), a.contractStage = c == std::string::npos ? 0 : std::stoi(s.substr(c + 1)) - 1;
+    } else if (k == "--trust-new")
       a.trustNew = true;
     else if (k == "--graphics")
       gfx = std::stoi(v());
@@ -3731,6 +3839,7 @@ int main(int argc, char** argv) {
     a.data = findData();
     a.db.load(a.data);
     for (auto& [k, q] : a.db.quads) a.presets[k] = fpv::buildQuad(a.db, q);
+    a.loadGoals();
     a.applyVideo();
     a.applySound();
     if (!a.demo) fpv::audioStart();  // carries on silently without a sound device
@@ -3746,12 +3855,14 @@ int main(int argc, char** argv) {
         if (!over.token.empty()) s.token = over.token;
       }
     }
-    std::map<std::string, Screen> sc{{"quad", Screen::Quad},       {"rates", Screen::Rates},       {"controls", Screen::Controls},
-                                     {"server", Screen::Server},   {"settings", Screen::Settings}, {"assign", Screen::Assign},
-                                     {"osd", Screen::Osd},         {"graphics", Screen::Graphics}, {"light", Screen::Light},
-                                     {"surface", Screen::Surface}, {"picture", Screen::Picture},   {"view", Screen::View},
-                                     {"sound", Screen::Sound},     {"flight", Screen::Flight},     {"updates", Screen::Updates},
-                                     {"menu", Screen::Menu},       {"colours", Screen::Paint}};
+    std::map<std::string, Screen> sc{
+        {"quad", Screen::Quad},       {"rates", Screen::Rates},         {"controls", Screen::Controls},
+        {"server", Screen::Server},   {"settings", Screen::Settings},   {"assign", Screen::Assign},
+        {"osd", Screen::Osd},         {"graphics", Screen::Graphics},   {"light", Screen::Light},
+        {"surface", Screen::Surface}, {"picture", Screen::Picture},     {"view", Screen::View},
+        {"sound", Screen::Sound},     {"flight", Screen::Flight},       {"updates", Screen::Updates},
+        {"menu", Screen::Menu},       {"colours", Screen::Paint},       {"missions", Screen::Missions},
+        {"medals", Screen::Medals},   {"contracts", Screen::Contracts}, {"rewards", Screen::Rewards}};
     if (!a.demo) {
       if (a.st.lastVersion != fpv::kVersion) {
         a.updFresh = !a.st.lastVersion.empty() && fpv::newerVersion(fpv::kVersion, a.st.lastVersion);
@@ -3866,6 +3977,18 @@ int main(int argc, char** argv) {
             break;
           case Screen::Track:
             a.track();
+            break;
+          case Screen::Missions:
+            a.missionsScreen();
+            break;
+          case Screen::Medals:
+            a.medalsScreen();
+            break;
+          case Screen::Contracts:
+            a.contractsScreen();
+            break;
+          case Screen::Rewards:
+            a.rewardsScreen();
             break;
           case Screen::View:
             a.view();

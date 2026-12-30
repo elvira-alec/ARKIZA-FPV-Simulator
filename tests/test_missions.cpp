@@ -24,7 +24,11 @@ static json someMedals() {
   for (const char* m : {"race", "park", "bando"})
     for (const char* t : {"round", "keep", "ruin", "cross"}) {
       const double b = 60 + 4 * rank;
-      j["tracks"][std::string(m) + "/" + t] = {{"rank", rank + 1}, {"stars", 1 + rank / 3}, {"score", 0.1}, {"why", "x"},
+      j["tracks"][std::string(m) + "/" + t] = {
+          {"rank", rank + 1},
+          {"stars", 1 + rank / 3},
+          {"score", 0.1},
+          {"why", "x"},
           {"times", {{"air75", {b * 1.4, b * 1.2, b, b * .85}}, {"freestyle5", {b, b * .85, b * .7, b * .6}}}}};
       rank++;
     }
@@ -160,7 +164,8 @@ static void rules() {
   for (int i = 0; i < 2; i++) CHECK(!has(t.stageDone("night", "Night Shift", 3), News::Contract));
   CHECK(t.stage["night"] == 2 && !t.paintOpen(31));
   auto end = t.stageDone("night", "Night Shift", 3);
-  CHECK(has(end, News::Contract) && has(end, News::Unlock) && t.closed.count("night") && !t.stage.count("night") && t.paintOpen(31));
+  CHECK(has(end, News::Contract) && has(end, News::Unlock) && t.closed.count("night") && !t.stage.count("night") &&
+        t.paintOpen(31));
   const int before = t.xp;
   for (int i = 0; i < 3; i++) t.stageDone("night", "Night Shift", 3);
   CHECK(t.xp == before);  // again for fun

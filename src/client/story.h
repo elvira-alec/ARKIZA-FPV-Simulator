@@ -10,12 +10,12 @@ namespace fpv {
 using json = nlohmann::json;
 struct Stage {
   enum Type { Find, Order, Scan, Carry, Escape, Chase, Land, kTypes } type = Find;
-  std::string text, hint, item;     // hint: shown when it takes long; item: what is carried
-  std::vector<V3> at, to, from;     // to: where things are brought, from: free spots to look from (Scan)
-  std::vector<int> seq;             // Order: which one comes first
-  bool any = false;                 // Order: no sequence, just all of them
-  bool memory = false;              // Order: the sequence is shown once instead of told
-  bool fragile = false;             // Carry: a hard hit sends it back
+  std::string text, hint, item;  // hint: shown when it takes long; item: what is carried
+  std::vector<V3> at, to, from;  // to: where things are brought, from: free spots to look from (Scan)
+  std::vector<int> seq;          // Order: which one comes first
+  bool any = false;              // Order: no sequence, just all of them
+  bool memory = false;           // Order: the sequence is shown once instead of told
+  bool fragile = false;          // Carry: a hard hit sends it back
   double r = 1.6, secs = 0, hold = 2, below = 0, speed = 9, load = 0;
   // r: near enough; secs: time for the stage once it has begun, 0 = as long as it takes; hold: Scan, Chase, Land;
   // below: highest allowed height above the ground; speed: of the light that is chased; load: share of the quad's weight
@@ -33,18 +33,18 @@ struct Tale {  // the whole file
   const Contract* find(const std::string& id) const;
 };
 V3 onGround(const World&, V3 p);  // from a height above the ground to the real one
-struct Mark {  // something to draw
+struct Mark {                     // something to draw
   enum Look { Orb, Crate, Pad, Stone, Lens, Light, Ring } look;
   V3 p;
   Color3 c;
-  float strength = 1;   // 0 to 1
-  bool seen = false;    // its light shows through walls
+  float strength = 1;  // 0 to 1
+  bool seen = false;   // its light shows through walls
   std::string name;
 };
 struct StoryIn {
-  V3 pos, vel, eye, look;  // look: where the camera points, length one
-  double dt = 0, jolt = 0;   // jolt: sudden change of speed since the last step, m/s
-  bool down = false;         // stands on something
+  V3 pos, vel, eye, look;   // look: where the camera points, length one
+  double dt = 0, jolt = 0;  // jolt: sudden change of speed since the last step, m/s
+  bool down = false;        // stands on something
 };
 struct Cue {
   enum What { Beep, Good, Bad, Load, Unload, Stage, Done } what;
@@ -61,13 +61,13 @@ class Story {
   const Stage& stage() const { return c_.stages[k_]; }
   int at() const { return k_; }
   void step(const StoryIn&, const World&);
-  void restart();                       // the quad was put back or broke: this stage from its beginning
+  void restart();                                            // the quad was put back or broke: this stage from its beginning
   void setLine(std::vector<V3> l) { line_ = std::move(l); }  // Chase: the way of the light
   bool needsLine() const { return on_ && stage().type == Stage::Chase && line_.size() < 2; }
   bool carrying() const { return on_ && has_ >= 0; }
-  double age() const { return age_; }   // seconds in this stage
-  int bars() const { return bars_; }    // Find: 0 to 5
-  std::string state() const;            // a few letters: how far, what is on board, how long
+  double age() const { return age_; }  // seconds in this stage
+  int bars() const { return bars_; }   // Find: 0 to 5
+  std::string state() const;           // a few letters: how far, what is on board, how long
   std::vector<Mark> marks() const;
   // Where a reset leads: the floor below the place where the last stage ended. False: to the platform of the map.
   bool spot(const World&, V3& p, double& yaw) const;

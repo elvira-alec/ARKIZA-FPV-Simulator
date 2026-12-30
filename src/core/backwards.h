@@ -11,16 +11,14 @@ struct Backwards {
 };
 inline const std::vector<Backwards>& backwards() {
   static const std::vector<Backwards> v{
-      {"race", "abbey", 0, 14}, {"race", "arches", 0, 8}, {"race", "cable", 6, 8}, {"race", "cross", 11, 8},
-      {"race", "farm", 0, 8}, {"race", "round", 0, 8},
-      {"park", "church", 0, 8}, {"park", "cross", 0, 8}, {"park", "keep", 0, 12}, {"park", "round", 0, 8},
-      {"park", "ruin", 0, 8}, {"park", "village", 0, 8},
-      {"open", "arches", 0, 8}, {"open", "bando", 0, 8}, {"open", "cross", 0, 8}, {"open", "harbour", 0, 8},
-      {"open", "light", 0, 8}, {"open", "round", 0, 8},
-      {"site", "crane", 0, 8}, {"site", "gantry", 0, 8}, {"site", "hall", 0, 8}, {"site", "north", 0, 8},
-      {"site", "round", 0, 8}, {"site", "shell", 7, 8},
-      {"town", "attic", 0, 8}, {"town", "belfry", 0, 12}, {"town", "cathedral", 0, 8}, {"town", "cross", 0, 8},
-      {"town", "round", 8, 8}, {"town", "wall", 0, 8},
+      {"race", "abbey", 0, 14}, {"race", "arches", 0, 8},  {"race", "cable", 6, 8},     {"race", "cross", 11, 8},
+      {"race", "farm", 0, 8},   {"race", "round", 0, 8},   {"park", "church", 0, 8},    {"park", "cross", 0, 8},
+      {"park", "keep", 0, 12},  {"park", "round", 0, 8},   {"park", "ruin", 0, 8},      {"park", "village", 0, 8},
+      {"open", "arches", 0, 8}, {"open", "bando", 0, 8},   {"open", "cross", 0, 8},     {"open", "harbour", 0, 8},
+      {"open", "light", 0, 8},  {"open", "round", 0, 8},   {"site", "crane", 0, 8},     {"site", "gantry", 0, 8},
+      {"site", "hall", 0, 8},   {"site", "north", 0, 8},   {"site", "round", 0, 8},     {"site", "shell", 7, 8},
+      {"town", "attic", 0, 8},  {"town", "belfry", 0, 12}, {"town", "cathedral", 0, 8}, {"town", "cross", 0, 8},
+      {"town", "round", 8, 8},  {"town", "wall", 0, 8},
   };
   return v;
 }

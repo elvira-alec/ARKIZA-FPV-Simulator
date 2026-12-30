@@ -259,11 +259,12 @@ int main(int argc, char** argv) {
             if (!all) continue;
             Flown f = fly(w, t, whole(legs, small ? 9 : 13, small ? 9 : 14, small ? 5 : 8), p);
             res.push_back({f.ok, name + ": " + quad + " " + f.why});
-            snprintf(b, sizeof b,
-                     "%-13s %-10s %2zu gates %4.0f m, room %.2f (%d), turn %.1f m (%d), %s %.1f s, off %.2f m, %.0f km/h, planned "
-                     "%.2f s%s\n",
-                     name.c_str(), quad, n, way, room, nr, turn, nt, f.ok ? "flown" : "FAILED", f.secs, f.off, f.top * 3.6, plan,
-                     narrow.c_str());
+            snprintf(
+                b, sizeof b,
+                "%-13s %-10s %2zu gates %4.0f m, room %.2f (%d), turn %.1f m (%d), %s %.1f s, off %.2f m, %.0f km/h, planned "
+                "%.2f s%s\n",
+                name.c_str(), quad, n, way, room, nr, turn, nt, f.ok ? "flown" : "FAILED", f.secs, f.off, f.top * 3.6, plan,
+                narrow.c_str());
             log += b;
           }
           std::lock_guard<std::mutex> l(mu);

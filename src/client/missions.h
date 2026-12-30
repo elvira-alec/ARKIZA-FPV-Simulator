@@ -15,7 +15,7 @@ enum Medal { kNoMedal, kBronze, kSilver, kGold, kAce };
 const char* medalName(int medal);
 // data/medals.json: how hard every course is and what time earns which medal.
 struct CourseInfo {
-  int rank = 999, stars = 0;                         // 1 is the easiest of all; 1 to 5 stars, 0 = not known
+  int rank = 999, stars = 0;                          // 1 is the easiest of all; 1 to 5 stars, 0 = not known
   std::map<std::string, std::array<float, 4>> times;  // drone -> ms for bronze, silver, gold, ace
 };
 class Courses {
@@ -23,18 +23,18 @@ class Courses {
   std::map<std::string, CourseInfo> all;  // "map/course"
   void load(const json&);                 // leaves out what makes no sense
   void know(const std::string& key) { all[key]; }
-  const CourseInfo* find(const std::string& key) const;                              // a course flown backwards has its own entry
-  float time(const std::string& key, const std::string& drone, int medal) const;     // ms, 0 when there is none
+  const CourseInfo* find(const std::string& key) const;                           // a course flown backwards has its own entry
+  float time(const std::string& key, const std::string& drone, int medal) const;  // ms, 0 when there is none
   int medal(const std::string& key, const std::string& drone, float ms) const;
-  float score(const std::string& key, const std::string& drone, float ms) const;     // 0 to 4, like medals with fractions
-  std::vector<std::string> on(const std::string& map) const;                         // its courses, the easiest first
+  float score(const std::string& key, const std::string& drone, float ms) const;  // 0 to 4, like medals with fractions
+  std::vector<std::string> on(const std::string& map) const;                      // its courses, the easiest first
 };
 struct Mission {
   enum Kind { Beat, Clean, Row, Fly, Better, Tour, Chain, kKinds };
   int kind = Fly, tier = 0, need = 1, have = 0;
-  std::string map, track, drone;         // drone: empty = any
-  float ms = 0;                          // Beat, Row and Better: the lap has to be faster
-  std::vector<std::string> list, done;   // Tour and Chain: courses in any order
+  std::string map, track, drone;        // drone: empty = any
+  float ms = 0;                         // Beat, Row and Better: the lap has to be faster
+  std::vector<std::string> list, done;  // Tour and Chain: courses in any order
   int xp() const { return tier == 0 ? 100 : tier == 1 ? 200 : 350; }
 };
 struct LapEvent {
@@ -71,28 +71,28 @@ class Progress {
   using Records = std::map<std::string, float>;  // "map/course/drone" -> ms
   int xp = 0, finished = 0, swaps = 1;
   uint32_t serial = 0;
-  std::map<std::string, int> medals;            // like Records: the best medal ever, kept when the record is cleared
-  std::vector<fpv::Mission> board;              // easy, medium, hard
-  std::map<std::string, int> stage;             // contract -> stages finished
-  std::set<std::string> closed;                 // contracts finished once
-  std::map<std::string, std::set<int>> found;   // map -> golden propellers
-  std::map<std::string, int> hidden;            // map -> how many there are (from data/contracts.json)
-  int contracts = 0;                            // how many there are
-  std::string title;                            // empty: the newest one
-  int trail = 0;                                // paint of the own trail, 0 = off
+  std::map<std::string, int> medals;           // like Records: the best medal ever, kept when the record is cleared
+  std::vector<fpv::Mission> board;             // easy, medium, hard
+  std::map<std::string, int> stage;            // contract -> stages finished
+  std::set<std::string> closed;                // contracts finished once
+  std::map<std::string, std::set<int>> found;  // map -> golden propellers
+  std::map<std::string, int> hidden;           // map -> how many there are (from data/contracts.json)
+  int contracts = 0;                           // how many there are
+  std::string title;                           // empty: the newest one
+  int trail = 0;                               // paint of the own trail, 0 = off
   int level() const { return levelOf(xp); }
   static int levelOf(int xp);
-  static int xpFor(int level);                  // needed to reach it
-  int count(int medal) const;                   // medals of at least this kind
+  static int xpFor(int level);  // needed to reach it
+  int count(int medal) const;   // medals of at least this kind
   bool owns(Way::Need, int n, int medal, const char* what) const;
   bool owns(const Way& w) const { return owns(w.need, w.n, w.medal, w.what); }
   bool owns(const Title& t) const { return owns(t.need, t.n, t.medal, t.what); }
-  bool paintOpen(int paint) const;              // free ones, and those of every colourway that is open
-  std::string rank() const;                     // the title in use
+  bool paintOpen(int paint) const;  // free ones, and those of every colourway that is open
+  std::string rank() const;         // the title in use
   // Records from before count at once.
   std::vector<News> sync(const Courses&, const Records&);
   std::vector<News> lap(const Courses&, const Records&, const LapEvent&);
-  void broke(bool crash);                       // the lap was not finished
+  void broke(bool crash);                                               // the lap was not finished
   void fill(const Courses&, const Records&, const std::string& drone);  // three on the board
   bool swap(int i, const Courses&, const Records&, const std::string& drone);
   std::vector<News> stageDone(const std::string& contract, const std::string& name, int stages);

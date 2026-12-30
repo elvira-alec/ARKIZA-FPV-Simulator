@@ -12,7 +12,9 @@ void Courses::load(const json& j) {
   for (auto& [key, e] : j["tracks"].items()) {
     if (!e.is_object() || std::count(key.begin(), key.end(), '/') != 1) continue;
     CourseInfo c;
-    auto whole = [&](const char* k, int d) { return e.contains(k) && e[k].is_number() ? (int)std::lround(e[k].get<double>()) : d; };
+    auto whole = [&](const char* k, int d) {
+      return e.contains(k) && e[k].is_number() ? (int)std::lround(e[k].get<double>()) : d;
+    };
     c.rank = whole("rank", 999), c.stars = clampv(whole("stars", 0), 0, 5);
     if (e.contains("times") && e["times"].is_object())
       for (auto& [drone, t] : e["times"].items()) {
@@ -199,7 +201,9 @@ std::vector<News> Progress::sync(const Courses& c, const Records& r) {
       medals[k] = m, n++, best = std::max(best, m);
       for (int i = had + 1; i <= m; i++) xp += kMedalXp[i];
     }
-    if (n) out.push_back({News::Medal, std::to_string(n) + (n > 1 ? " MEDALS" : " MEDAL"), "for the laps you have already flown", best});
+    if (n)
+      out.push_back(
+          {News::Medal, std::to_string(n) + (n > 1 ? " MEDALS" : " MEDAL"), "for the laps you have already flown", best});
   });
 }
 static bool advance(Mission& m, const LapEvent& e, std::string& step) {
@@ -399,8 +403,16 @@ json Progress::save() const {
   j["medals"] = medals, j["contract_stage"] = stage, j["contracts_done"] = closed, j["found"] = found;
   j["board"] = json::array();
   for (auto& m : board)
-    j["board"].push_back({{"kind", m.kind}, {"tier", m.tier}, {"need", m.need}, {"have", m.have}, {"map", m.map},
-                          {"track", m.track}, {"drone", m.drone}, {"ms", m.ms}, {"list", m.list}, {"done", m.done}});
+    j["board"].push_back({{"kind", m.kind},
+                          {"tier", m.tier},
+                          {"need", m.need},
+                          {"have", m.have},
+                          {"map", m.map},
+                          {"track", m.track},
+                          {"drone", m.drone},
+                          {"ms", m.ms},
+                          {"list", m.list},
+                          {"done", m.done}});
   return j;
 }
 void Progress::load(const json& j) {

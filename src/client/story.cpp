@@ -276,7 +276,11 @@ std::vector<Mark> Story::marks() const {
       for (int i = 0; i < (int)s.at.size(); i++) {
         const bool lit = !blink || (now < (int)s.seq.size() && s.seq[now] == i);
         if (s.any && done_[i]) continue;
-        v.push_back({s.any ? Mark::Crate : Mark::Stone, s.at[i], done_[i] ? kDim : s.any ? kGoldC : kFew[i % 6], lit ? 1.f : 0.15f, !done_[i], s.any ? s.item : ""});
+        v.push_back({s.any ? Mark::Crate : Mark::Stone, s.at[i],
+                     done_[i] ? kDim
+                     : s.any  ? kGoldC
+                              : kFew[i % 6],
+                     lit ? 1.f : 0.15f, !done_[i], s.any ? s.item : ""});
       }
       break;
     }
