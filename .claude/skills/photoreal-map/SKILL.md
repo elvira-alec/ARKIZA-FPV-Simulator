@@ -41,6 +41,8 @@ pictures and from light worked out in advance. That is why it looks real and sti
    Prove it, do not judge it from the map file: `build/x64/test_tracks data MAP` plans the arrows and flies every course with
    the 5-inch and the Air75. Then look at the start platform and at the arrows of each course in pictures. Repeat both after
    every change of shapes or objects, because a new wall can close a line that worked.
+   When all courses are final, `build/x64/rank_tracks data docs/tracks.md` (own target, up to 20 minutes) works out their
+   difficulty and medal times in `data/medals.json`; the test fails for a course that has none.
 5. **Light.** `tools/bake.sh CACHE MAP 48` to look at (about a minute), 256 rays for a release. Needed after every change of
    shapes or `things`; otherwise the game falls back to even light.
 6. **Look** at Low and High in the same spots: outside, a big room, the darkest corridor, the roof.
