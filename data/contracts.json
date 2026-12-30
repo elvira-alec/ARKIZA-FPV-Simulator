@@ -129,7 +129,7 @@
     {"type": "escape", "at": [[-61, -10, 3.5], [-61, -27, 3.5], [-61, -44, 3.5], [-37, -62, 4.2], [-37, -34, 4.5]], "secs": 20, "below": 9, "r": 2,
      "text": "Wrong order after all: the gates are closing. Under the bridge, under the gantry, out. Stay low.",
      "hint": "The clock starts at the first ring, north of the bridge pier."},
-    {"type": "land", "at": [[-2, 8, 13]], "r": 2, "hold": 3,
+    {"type": "land", "at": [[-2, 8, 14]], "r": 2, "hold": 3,
      "text": "Land on top of the unfinished frame and sign the papers."}
    ]
   }
