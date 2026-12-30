@@ -142,10 +142,15 @@ void M(vec2 u,out vec3 c,out float h,out float r,out float a){
   if(id>=1.&&abs(p.y)<wd*(.85+.15*k)&&abs(f-.5)<.40*(1.-pow(abs(p.y)/wd,2.)*.85)){a=1.;c=vec3(.36+.26*k)*(1.25-abs(f-.5)*.9);}r=.55;}
  else if(L==17){float b=fbm(u,vec2(5),5);float w=ns(vec2(u.x*3.+b*1.2,u.y*22.+b*5.)*1.,vec2(3,22));h=.45*w+.3*b+.2*fbm(u,vec2(60),2);c=vec3(.46+.08*b+.05*w);r=.95;}
  else if(L==18){float b=fbm(u,vec2(4),6);h=b*.8+.2*fbm(u,vec2(50),2);c=vec3(.48+.05*b);r=.55;}
+ else if(L==20){ // thin meadow grass: brightness, how dry the blade is, height along the blade
+  a=0.;h=0.;for(int i=0;i<54;i++){float k=h1(vec2(i,21)),x0=.10+.80*h1(vec2(i,22)),ln=mix(.30,.98,k*k),bn=(h1(vec2(i,23))-.5)*(.22+.5*k);float y=u.y/ln;if(y>=1.)continue;float x=x0+bn*y*y+.012*sin(y*5.+k*9.),d=abs(u.x-x);
+    bool ear=k>.80;float w=ear?mix(.0022,.0085*sin(PI*sat_((y-.78)/.22)),step(.78,y)):.0068*(1.-y*y)+.0012;
+    if(d<w){a=1.;c=vec3(.42+.40*h1(vec2(i,24))+(u.x>x?.16:0.),ear?1.:step(.80,h1(vec2(i,25)))*.7,u.y);h=.5;}else a=max(a,sat_(1.-(d-w)/px));}
+  if(a<1.)c=vec3(.6,.15,u.y);r=.6;}
  else{float b=fbm(u,vec2(7),5);h=.6+.15*b;c=vec3(.46+.08*b);r=.8;}
 }
 void main(){vec3 c,x;float h,r,a,hx,hy,q,w;M(t,c,h,r,a);float e=1.5*px;M(fract(t+vec2(e,0)),x,hx,q,w);M(fract(t+vec2(0,e)),x,hy,q,w);
- float s=L==13||L==14||L==15||L==16?.0:.022;vec2 g=vec2(h-hx,h-hy)*s/e;vec3 n=normalize(vec3(g,1.));oA=vec4(clamp(c,0.,1.),a);oB=vec4(n.xy*.5+.5,clamp(h,0.,1.),r);}
+ float s=L==13||L==14||L==15||L==16||L==20?.0:.022;vec2 g=vec2(h-hx,h-hy)*s/e;vec3 n=normalize(vec3(g,1.));oA=vec4(clamp(c,0.,1.),a);oB=vec4(n.xy*.5+.5,clamp(h,0.,1.),r);}
 )";
 inline const char* kNoise = R"(#version 330 core
 in vec2 t;out vec4 o;
@@ -202,7 +207,7 @@ void main(){vec2 o=tile.xy+iP.xy;vec4 s=textureLod(uSplat,(o/terr.x)*.5+.5,0.);f
  gl_Position=vp*vec4(wp-eye.xyz,1.);}
 )";
 inline const char* kDepthF = R"(
-in vec3 uv;in vec4 vm;in vec4 vc;void main(){if(vm.y>.5&&texture(uA,vec3(uv.xy,vm.x)).a<(abs(vm.x-14.)<.5?.16:.35))discard;}
+in vec3 uv;in vec4 vm;in vec4 vc;void main(){vec2 u=abs(vm.x-13.)<.5&&o4.z*o4.w>.5?fract(uv.xy*2.):uv.xy;if(vm.y>.5&&texture(uA,vec3(u,vm.x)).a<(abs(vm.x-14.)<.5?.16:.35))discard;}
 )";
 inline const char* kSurfaceF = R"(
 in vec3 wp;in vec3 vn;in vec3 vt;in vec3 uv;in vec4 vc;in vec4 vm;out vec4 o;
@@ -242,7 +247,8 @@ void main(){
 #else
  float L=floor(vm.x+.5); // blended across the triangle it is only almost a whole number
  if(vm.y>.5){ // leaf card
-  vec4 A=texture(uA,vec3(uv.xy,L));vec2 fx=fwidth(uv.xy)*float(textureSize(uA,0).x);A.a*=1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*(L==14.?.75:.35);if(A.a<.45)discard;alb*=A.rgb*2.;n=N;thin=1.;rg=.62;f0=.04;cav=.55+.45*vm.z;if(!gl_FrontFacing&&L<14.5)n=normalize(N+V*.3);
+  bool small=abs(L-13.)<.5&&o4.z*o4.w>.5;vec2 lu=small?fract(uv.xy*2.):uv.xy,ld=small?vec2(2.):vec2(1.);vec4 A=textureGrad(uA,vec3(lu,L),dFdx(uv.xy)*ld,dFdy(uv.xy)*ld);vec2 fx=fwidth(uv.xy)*ld*float(textureSize(uA,0).x);A.a*=1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*(L==14.?.75:.35);if(A.a<.45)discard;alb*=A.rgb*2.;n=N;thin=1.;rg=.62;f0=.04;cav=.55+.45*vm.z;if(!gl_FrontFacing&&L<14.5)n=normalize(N+V*.3);
+  if(o4.z*o4.w>.5&&L<14.5){alb*=1.55*mix(vec3(1.12,.98,.80),vec3(.92,1.,.88),texture(uNoise,wp.xy*.07+wp.z*.05).g);rg=.8;} // leaves let the sky through
   if(L>14.5&&L<15.5){alb=pow(vc.rgb,vec3(2.2))*A.rgb*1.8;vec4 s=texture(uSplat,(wp.xy/terr.x)*.5+.5);cav=.35+.65*vc.a;n=normalize(mix(vec3(0,0,1),N,.35));}
  }else if(vm.z>.5&&L>18.5){ // window pane: slightly wavy glass in front of a dark room
   vec3 q=texture(uNoise,vec2(wp.x+wp.y,wp.z)*.09).rgb-.5,R=reflect(-V,N);n=normalize(N+q*.12);o=light(wp,n,N,V,alb*.22,.05,.26,0.,1.);
@@ -359,17 +365,33 @@ vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){vec4 c=texture(uCol,t);float z=texture(uDep,t).r;vec4 q=ivp*vec4(vec3(t,z)*2.-1.,1.);vec3 p=q.xyz/q.w;float d=length(p);
  float ao=mix(1.,texture(uAo,t).r,k.x);c.rgb*=mix(1.,ao,mix(.25,1.,c.a));
  if(contact>.5&&z<.99999&&d<70.&&c.a<.85)c.rgb*=mix(1.,mix(touch(p,d),1.,smoothstep(45.,70.,d)),1.-c.a);
- if(z<.99999){vec3 v=p/d;float l=d/clip.y;float f=(1.-exp(-l*l))*.90;vec3 h=normalize(vec3(v.xy,max(v.z,.04)));c.rgb=mix(c.rgb,skyBase(h),f);}
- c.rgb+=texture(uRays,t).rgb*k.y*.6;c.rgb+=texture(uBloom,t).rgb*k.z;
+ if(z<.99999){vec3 v=p/d;float l=d/clip.y;float f=(1.-exp(-l*l))*mix(.90,.74,o4.z*step(.5,o4.w));vec3 h=normalize(vec3(v.xy,max(v.z,.04)));c.rgb=mix(c.rgb,skyBase(h),f);}
+ c.rgb+=texture(uRays,t).rgb*k.y*mix(.6,.34,o4.z*step(.5,o4.w));c.rgb+=texture(uBloom,t).rgb*k.z;
  if(glare.z>0.){vec2 r=(t-glare.xy)*vec2(res.x*res.w,1.);float a=dot(r,r);c.rgb+=sunCol.rgb*glare.z*(.040/(1.+a*70.)+.012/(1.+a*9.)+.020/(1.+a*30.+abs(r.x*r.y)*2600.));} // veil and star of a small lens
  if(o4.x>.5){ // film response: highlights lose their colour the way they do in a camera
   vec3 x=mat3(.842479,.0423282,.0423757,.0784336,.8784686,.0784336,.0792237,.0791661,.879143)*max(c.rgb*k.w*o4.y*(o4.z>.5?texelFetch(uEye,ivec2(0),0).r:1.),1e-6);
   x=clamp((log2(x)+12.47393)/16.5,0.,1.);vec3 a=x*x,b=a*a;x=15.5*b*a-40.14*b*x+31.96*b-6.868*a*x+.4298*a+.1191*x-.00232;
-  x=pow(max(x,0.),vec3(1.46));x=mix(vec3(lum(x)),x,1.26);
+  x=pow(max(x,0.),vec3(o4.z*o4.w>.5?1.62:1.46));x=mix(vec3(lum(x)),x,1.26);
   x=mat3(1.196879,-.0528969,-.0529716,-.0980209,1.1519031,-.0980435,-.0990297,-.0989612,1.1510737)*x;o=vec4(clamp(x,0.,1.),1.);return;}
  vec3 x=aces(c.rgb*k.w);float l=lum(x),s=max(x.r,max(x.g,x.b))-min(x.r,min(x.g,x.b));
  x=mix(vec3(l),x,1.20-.16*s);x*=mix(vec3(.955,.995,1.075),vec3(1.025,1.,.965),smoothstep(0.,.65,l));x=mix(x,x*x*(3.-2.*x),.10); // cool shadows, warm light, some more punch
  o=vec4(pow(x,vec3(1./2.2)),1.);}
+)";
+// Every picture is taken a fraction of a pixel aside and laid over the ones before, moved to where things are now. Thin bars,
+// wires and leaves come out whole and stand still, which no filter on a single picture can do.
+inline const char* kSteadyF = R"(
+in vec2 t;out vec4 o;uniform sampler2D uTex,uDep,uHist;uniform vec4 k; // offset of this picture, share of the new picture, history there
+vec3 Y(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),c.r-c.b,dot(c,vec3(-.25,.5,-.25)));}
+vec3 RGB(vec3 c){float a=c.x-c.z;return vec3(a+c.y*.5,c.x+c.z,a-c.y*.5);}
+void main(){vec2 e=res.zw;ivec2 p=ivec2(gl_FragCoord.xy),m=ivec2(res.xy)-1;vec3 c=texelFetch(uTex,p,0).rgb,y=Y(c),a=y,b=y*y;float z=texelFetch(uDep,p,0).r;vec2 at_=t;
+ for(int i=0;i<8;i++){int j=i<4?i:i+1;ivec2 d=ivec2(j%3-1,j/3-1);vec3 q=Y(texelFetch(uTex,clamp(p+d,ivec2(0),m),0).rgb);a+=q;b+=q*q;if(d.x*d.y!=0){float w=texelFetch(uDep,clamp(p+d,ivec2(0),m),0).r;if(w<z){z=w;at_=t+vec2(d)*e;}}}
+ a/=9.;b=sqrt(max(b/9.-a*a,0.));vec4 w=ivp*vec4(vec3(at_,z)*2.-1.,1.);vec4 r=pvp*vec4(w.xyz/w.w+eye.xyz-peye.xyz,1.);vec2 v=at_-k.xy*.5-(r.xy/r.w*.5+.5),h=t-v;
+ if(k.w<.5||r.w<=0.||any(lessThan(h,vec2(0)))||any(greaterThan(h,vec2(1)))){o=vec4(c,1.);return;}
+ vec2 s=h*res.xy,g=floor(s-.5)+.5,f=s-g,w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),n=w1+w2,q=(g+w2/n)*e,q0=(g-1.)*e,q3=(g+2.)*e; // sharp lookup
+ vec3 x=texture(uHist,vec2(q.x,q0.y)).rgb*n.x*w0.y+texture(uHist,vec2(q0.x,q.y)).rgb*w0.x*n.y+texture(uHist,q).rgb*n.x*n.y+texture(uHist,vec2(q3.x,q.y)).rgb*w3.x*n.y+texture(uHist,vec2(q.x,q3.y)).rgb*n.x*w3.y;
+ x/=n.x*w0.y+w0.x*n.y+n.x*n.y+w3.x*n.y+n.x*w3.y;
+ float px=length(v*res.xy);vec3 u=b*mix(1.35,1.,sat(px*.1))+.004,l=Y(max(x,0.))-a;vec3 over=abs(l)/u;l/=max(1.,max(over.x,max(over.y,over.z)));
+ o=vec4(max(RGB(mix(a+l,y,mix(k.z,k.z*2.5,sat(px*.04)))),0.),1.);}
 )";
 inline const char* kFinalF = R"(
 in vec2 t;out vec4 o;uniform sampler2D uTex,uDep;uniform vec4 k; // fxaa, motion blur, lens, sharpen

@@ -15,6 +15,7 @@ struct HdOptions {
   bool photo = false;                                               // colours, weathering and film response as in a photograph
   int bloom = 50, exposure = 100, sharpen = 0, blur = 0, lens = 0;  // percent
   int particles = 1;                                                // 0 off to 4 very many
+  int fine = 0;  // 0 off, 1 fine grass and distant rock, 2 also crisp sun shadows and steady edges, 3 also close-up grain
   double range = 1;
 };
 inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 extreme (4 stands for the pilot's own choice)
@@ -25,13 +26,14 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
     o.shadowSize = 1024, o.texSize = 256, o.textures = o.splat = o.masks = o.sss = o.wear = o.wind = o.fxaa = false;
   }
   if (l == 1) o.grass = 1, o.rays = 0, o.bloom = 40;
-  if (l == 2) o.reflections = 2, o.ao = 2, o.rays = 1, o.texSize = 1024, o.grass = 3, o.water = 2, o.clouds = 2, o.particles = 2;
+  if (l == 2) o.reflections = 2, o.ao = 2, o.rays = 1, o.texSize = 1024, o.grass = 3, o.water = 2, o.clouds = 2, o.particles = 2,
+    o.fine = 1;
   if (l >= 3)
     o.shadows = 3, o.shadowSize = 4096, o.reflections = 2, o.ao = 3, o.gi = 2, o.rays = 2, o.displacement = 2, o.texSize = 1024,
-    o.trees = 2, o.grass = 4, o.water = 2, o.clouds = 2, o.particles = 3;
+    o.trees = 2, o.grass = 4, o.water = 2, o.clouds = 2, o.particles = 3, o.fine = 2, o.sharpen = 30;
   if (l >= 5)
-    o.photo = true, o.shadows = 4, o.rays = 3, o.particles = 4, o.sharpen = 25,
-    o.lens = 25;  // looks real for a step more than ultra
+    o.photo = true, o.shadows = 4, o.rays = 3, o.particles = 4, o.fine = 3, o.sharpen = 40,
+    o.lens = 15;  // looks real for a step more than ultra
   return o;
 }
 const char* hdStart();  // null when ready, otherwise why this computer cannot run it

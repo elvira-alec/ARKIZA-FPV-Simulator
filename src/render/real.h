@@ -49,7 +49,7 @@ struct LandVtx {
   float c[3];  // linear; {1, 1, 1} is the grass of the map itself
   float wild;  // 0: the grass of the map, 1: only the colour counts
 };
-std::vector<LandVtx> landMesh(const World&, int detail);  // triangles
+std::vector<LandVtx> landMesh(const World&, int detail);  // triangles; 0 fine, 1 for weak computers
 std::vector<uint8_t> groundCover(const World&, int n);         // RGBA: asphalt, gravel, grass, puddles; n by n, whole terrain
 double softNoise(double x, double y, uint32_t seed);  // 0 to 1, smooth
 extern const char* const kRealNames[kReals];

@@ -2663,6 +2663,8 @@ struct App {
         {sw("Procedural textures", h.textures, ""),
          num("Texture detail", h.texSize, {256, 512, 1024, 2048}, " px", "2048 needs about 1 GB of video memory."),
          level("Displacement", h.displacement, {"off", "normal", "fine", "finest"}, "Stones and joints with real depth."),
+         level("Fine detail", h.fine, {"off", "grass", "crisp", "finest"},
+               "Thin grass blades and rock far away, then sharp sun shadows and steady edges, then grain close up."),
          sw("Texture splatting", h.splat, "Grass, earth, rock and paths blend into each other."),
          sw("Edge wear", h.wear, "Chipped and worn edges."),
          sw("Alpha masks", h.masks, "Cut-out leaves. Off also removes grass and fractal trees."),

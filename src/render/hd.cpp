@@ -98,7 +98,7 @@ struct Tex {
   GLuint id = 0;
   int w = 0, h = 0;
 };
-enum { kLayers = 20, kProbe = 96, kProbeZ = 8 };
+enum { kLayers = 21, kProbe = 96, kProbeZ = 8 };
 struct Gi {  // baked bounce light; the thread only touches this block
   std::atomic<bool> stop{false}, done{false};
   std::atomic<int> rows{0};
@@ -115,9 +115,11 @@ struct State {
   HdOptions o;
   bool on = false, ready = false, tried = false, active = false;
   std::string why;
-  Prog mat, noise, stat, terr, plant, sOnly, sDepth, pDepth, grass, sky, water, ao, rays, blur, down, resolve, final_;
+  Prog mat, noise, stat, terr, plant, sOnly, sDepth, pDepth, grass, sky, water, ao, rays, blur, down, resolve, steady, final_;
   GLuint ubo = 0, empty = 0, instBuf = 0, raw = 0;
-  Tex noiseT, height, splat, flow, col, dep, col2, dep2, ldr, refl, reflD, aoT[2], raysT[2], bloom[5];
+  Tex noiseT, height, splat, flow, col, dep, col2, dep2, ldr, refl, reflD, aoT[2], raysT[2], bloom[5], hist[2];
+  int turn = 0;  // which of the two holds the last picture
+  float aside[2] = {};
   double dt = 0;
   GLuint fCol = 0, fCopy = 0, fLdr = 0, fRefl = 0, fAny = 0;
   GLuint matA = 0, matB = 0, sm = 0, fSm = 0, g[3] = {};
@@ -143,6 +145,7 @@ struct State {
   V3 eye, prevEye;
   Mat4 prevVp;
   bool hasPrev = false;
+  int frames = 0;  // since the last time everything changed
   int w = 0, h = 0, rq = -1;
   GLint out = 0;
   V3 smC[2];
@@ -666,13 +669,18 @@ void giUpload() {
   }
   S.giMix = 1e-3;
 }
+bool steady() { return S.o.fxaa && S.o.fine > 1; }
 void sizes(int w, int h) {
-  if (S.w == w && S.h == h && S.rq == S.o.reflections * 2 + (S.o.ao > 3)) return;
-  S.w = w, S.h = h, S.rq = S.o.reflections * 2 + (S.o.ao > 3);
+  if (S.w == w && S.h == h && S.rq == S.o.reflections * 2 + (S.o.ao > 3) + steady() * 8) return;
+  S.w = w, S.h = h, S.rq = S.o.reflections * 2 + (S.o.ao > 3) + steady() * 8;
   S.hasPrev = false;
   for (Tex* t : {&S.col, &S.dep, &S.col2, &S.dep2, &S.ldr, &S.refl, &S.reflD, &S.aoT[0], &S.aoT[1], &S.raysT[0], &S.raysT[1]})
     drop(*t);
   for (auto& t : S.bloom) drop(t);
+  for (auto& t : S.hist) {
+    drop(t);
+    if (steady()) t = tex(w, h, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, nullptr, true, false);
+  }
   const int a = std::max(1, w / 2), b = std::max(1, h / 2), rw = S.o.reflections > 1 ? w : a, rh = S.o.reflections > 1 ? h : b;
   auto hdr = [](int x, int y) { return tex(x, y, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, nullptr, true, false); };
   auto dp = [](int x, int y) {
@@ -887,7 +895,8 @@ void opaque(bool mirror) {
     }
     static const double far_[6] = {0, 26, 38, 52, 72, 105};
     const double R = far_[S.o.grass] * S.o.range;
-    S.grass.use();
+    Prog& blades = realMap(*S.world) && S.o.fine ? realGrass() : S.grass;
+    blades.use();
     glBindVertexArray(S.grassB.vao);
     const World& w = *S.world;
     for (int j = (int)std::floor((S.eye.y - R) / 12); j * 12 < S.eye.y + R; j++)
@@ -895,7 +904,7 @@ void opaque(bool mirror) {
         double x = i * 12, y = j * 12, g = w.ground(x + 6, y + 6);
         if (std::max(std::fabs(x + 6), std::fabs(y + 6)) > w.terrain.half - 8 || std::fabs(S.eye.z - g) > R + 20) continue;
         if (!inside(S.full, {x, y, g - 12}, {x + 12, y + 12, g + 12}, true)) continue;
-        S.grass.f("tile", (float)x, (float)y, (float)R, 0);
+        blades.f("tile", (float)x, (float)y, (float)R, 0);
         glDrawArraysInstanced(GL_TRIANGLES, 0, S.grassB.n, S.grassN);
       }
   }
@@ -920,7 +929,7 @@ const char* hdStart() {
     S.pDepth = link(VC + kPlantV, C + kDepthF);
     S.sky = link(F, C + kSkyF), S.water = link(VC + kWaterV, C + kWaterF), S.ao = link(F, C + kAoF), S.rays = link(F, C + kRaysF);
     S.blur = link(F, C + kBlurF), S.down = link(F, C + kDownF), S.resolve = link(VC + kGlareV, C + kResolveF),
-    S.final_ = link(F, C + kFinalF);
+    S.final_ = link(F, C + kFinalF), S.steady = link(F, C + kSteadyF);
     glGenBuffers(1, &S.ubo), glGenBuffers(1, &S.instBuf), glGenVertexArrays(1, &S.empty);
     for (GLuint* f : {&S.fCol, &S.fCopy, &S.fLdr, &S.fRefl, &S.fAny, &S.fSm}) glGenFramebuffers(1, f);
     glGenSamplers(1, &S.raw);
@@ -997,7 +1006,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   fr.fogCol[3] = pc.r / 255.f, fr.skyLow[3] = pc.g / 255.f, fr.skyTop[3] = pc.b / 255.f, fr.waterCol[3] = (float)layer;
   V3 sun = norm(T.sun);
   for (int i = 0; i < 3; i++) fr.sun[i] = (float)sun[i], fr.eye[i] = (float)c.pos[i], fr.peye[i] = (float)S.prevEye[i];
-  fr.sun[3] = (float)world.waterZ, fr.eye[3] = (float)std::fmod(t, 3600.0);
+  fr.sun[3] = (float)world.waterZ, fr.eye[3] = (float)std::fmod(t, 3600.0), fr.peye[3] = float(S.frames % 8);
   const double n = .03, far_ = 1700, y = std::tan(c.fovY * kPi / 360), x = y * w / h;
   V3 f = c.q.rot({1, 0, 0}), l = c.q.rot({0, 1, 0}), u = c.q.rot({0, 0, 1});
   Mat4 V, P, I;
@@ -1006,21 +1015,33 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   P.m[0] = float(1 / x), P.m[5] = float(1 / y), P.m[10] = float(-(far_ + n) / (far_ - n)), P.m[11] = -1,
   P.m[14] = float(-2 * far_ * n / (far_ - n));
   fr.vp = mul(P, V);
+  Mat4 still = fr.vp;
+  S.aside[0] = S.aside[1] = 0;
+  if (steady()) {
+    static const float at[8][2] = {{.5f, .333f}, {.25f, .667f}, {.75f, .111f}, {.125f, .444f}, {.625f, .778f}, {.375f, .222f}, {.875f, .556f}, {.0625f, .889f}};
+    static int n8 = 0;
+    n8 = (n8 + 1) % 8;
+    S.aside[0] = (at[n8][0] * 2 - 1) / w, S.aside[1] = (at[n8][1] * 2 - 1) / h;
+    P.m[8] = -S.aside[0], P.m[9] = -S.aside[1];
+    fr.vp = mul(P, V);
+  }
   Mat4 iv, ip;  // exact inverses, a general one would lose too much precision
   for (int i = 0; i < 3; i++)
     for (int j = 0; j < 3; j++) iv.m[i * 4 + j] = V.m[j * 4 + i];
   iv.m[15] = 1;
+  ip.m[12] = float(-x * S.aside[0]), ip.m[13] = float(-y * S.aside[1]);
   ip.m[0] = float(x), ip.m[5] = float(y), ip.m[14] = -1, ip.m[11] = float(-(far_ - n) / (2 * far_ * n)),
   ip.m[15] = float((far_ + n) / (2 * far_ * n));
   fr.ivp = mul(iv, ip);
-  fr.pvp = S.hasPrev ? S.prevVp : fr.vp;
+  fr.pvp = S.hasPrev ? S.prevVp : still;
   if (!S.hasPrev)
     for (int i = 0; i < 3; i++) fr.peye[i] = fr.eye[i];
   Mat4 tr;
   for (int i = 0; i < 4; i++) tr.m[i * 5] = 1;
   for (int i = 0; i < 3; i++) tr.m[12 + i] = float(-c.pos[i]);
   S.full = mul(fr.vp, tr);
-  S.prevVp = fr.vp, S.prevEye = c.pos, S.hasPrev = true;
+  S.frames = S.hasPrev ? S.frames + 1 : 0;
+  S.prevVp = still, S.prevEye = c.pos, S.hasPrev = true;
   glBindVertexArray(0);
   materials(S.o.texSize);
   const bool grow = S.o.trees > 0 && S.o.masks;
@@ -1061,8 +1082,8 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   set(fr.o2, S.o.sss, S.o.gi ? S.giMix : 0, S.o.water, S.o.clouds);
   set(fr.o3, S.o.textures, S.o.wind ? 1 : 0, 0, S.o.clouds ? 1 : 0);
   set(fr.smr, 28, std::min(180.0, t4.half), 1.0 / std::max(1, S.o.shadowSize), S.o.shadows > 2);
-  set(fr.o4, photoLook(), 1.95, 0, 0);
-  if (realMap(world)) fr.o4[0] = 1, fr.o4[1] = 1.75f, fr.o4[2] = 1, fr.o3[3] = 0;
+  set(fr.o4, photoLook(), 1.95, 0, S.o.fine);
+  if (realMap(world)) fr.o4[0] = 1, fr.o4[1] = S.o.fine ? 1.95f : 1.75f, fr.o4[2] = 1, fr.o3[3] = 0;
   S.dt = dt;
   S.active = true;
   return true;
@@ -1178,6 +1199,15 @@ static void draw() {
   S.resolve.f("veil", S.o.bloom * .02f), S.resolve.f("contact", S.o.shadows > 3);
   S.resolve.f("k", S.o.ao ? 1.f : 0.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f, S.o.exposure * .0056f * gameEye(*S.world, S.dt));
   full();
+  if (steady()) {
+    const int o = S.turn ^= 1;
+    target(S.fAny, S.hist[o].id, w, h);
+    S.steady.use(), S.steady.tex("uTex", 0, S.ldr.id), S.steady.tex("uDep", 1, S.dep.id), S.steady.tex("uHist", 2, S.hist[1 - o].id);
+    S.steady.f("k", S.aside[0], S.aside[1], .09f, S.frames > 0);
+    full();
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, S.fAny), glBindFramebuffer(GL_DRAW_FRAMEBUFFER, S.fLdr);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  }
   target(S.fLdr, 0, w, h);
   // hand back to rlgl as it expects things
   glBindSampler(10, 0);
@@ -1197,7 +1227,7 @@ static void end() {
   sendFrame();
   S.final_.use();
   S.final_.tex("uTex", 0, S.ldr.id), S.final_.tex("uDep", 1, S.dep.id);
-  S.final_.f("k", S.o.fxaa, S.o.blur * .01f, renderOptions().game ? 0.f : S.o.lens * .01f, S.o.sharpen * .01f);
+  S.final_.f("k", S.o.fxaa && !steady(), S.o.blur * .01f, renderOptions().game ? 0.f : S.o.lens * .01f, S.o.sharpen * .01f);
   full();
   for (int i = 1; i >= 0; i--) glActiveTexture(GL_TEXTURE0 + i), glBindTexture(GL_TEXTURE_2D, 0);
   glBindVertexArray(0), glUseProgram(0);

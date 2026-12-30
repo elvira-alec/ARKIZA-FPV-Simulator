@@ -125,11 +125,19 @@ double softNoise(double x, double y, uint32_t s) {
   auto h = [&](int a, int b) { return hash01(uint32_t(a), uint32_t(b), s); };
   return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
 }
-static double landHeight(const World& w, double x, double y, double s, double rim) {
+static double landHeight(const World& w, double x, double y, double s, double rim, bool fine = false) {
   auto hill = [&](double f, uint32_t k) { return softNoise(x * f + 71, y * f + 37, k); };
   auto ease = [](double a, double b, double v) { return v = clampv((v - a) / (b - a), 0., 1.), v * v * (3 - 2 * v); };
-  double ridge = 0, k = .55, f = .0034;
-  for (int i = 0; i < 4; i++, k *= .5, f *= 2.1) ridge += k * (1 - std::fabs(2 * hill(f, 90 + i) - 1));
+  double ridge = 0, k = .55, f = .0034, x0 = x, y0 = y;
+  if (fine) {  // bent ridges with shoulders and gullies instead of cones
+    const double dx = 150 * (hill(.0052, 101) - .5) + 30 * (hill(.017, 102) - .5), dy = 150 * (hill(.0052, 103) - .5) + 30 * (hill(.017, 104) - .5);
+    x += dx, y += dy;
+  }
+  for (int i = 0; i < (fine ? 6 : 4); i++, k *= .5, f *= 2.1) {
+    const double v = 2 * hill(f, 90 + i) - 1;
+    ridge += k * (1 - (fine ? std::sqrt(v * v + .012) : std::fabs(v)));
+  }
+  x = x0, y = y0;
   const double P = w.theme.peaks, near_ = ease(0, .12, s);
   return rim * (1 - ease(.0, .35, s)) + near_ * (10 + 26 * std::min(1., P + .3)) * (hill(.011, 95) * .7 + hill(.027, 96) * .3 - .22) +
          P * (ease(.18, .75, s) * 70 * hill(.0055, 97) + ease(.38, .95, s) * 330 * ridge * ridge);
@@ -141,9 +149,14 @@ V3 landAt(const World& w, double a, double s) {
 }
 std::vector<LandVtx> landMesh(const World& w, int detail) {
   if (w.ground(-w.terrain.half, -w.terrain.half) < w.waterZ) return {};  // an island
-  const int N = detail ? 88 : 200, R = detail ? 13 : 26;
+  const int N = detail ? 88 : 360, R = detail ? 13 : 52;
   std::vector<LandVtx> g(size_t(N) * (R + 1));
-  auto P = [&](int i, int r) { return landAt(w, double((i + N) % N) / N, double(r) / R); };
+  auto P = [&](int i, int r) {
+    const double a = double((i + N) % N) / N, s = double(r) / R;
+    V3 p = landAt(w, a, s);
+    if (!detail && s > .36) p.z = landHeight(w, p.x, p.y, s, 0, true);
+    return p;
+  };
   auto ease = [](double a, double b, double v) { return v = clampv((v - a) / (b - a), 0., 1.), v * v * (3 - 2 * v); };
   for (int r = 0; r <= R; r++)
     for (int i = 0; i < N; i++) {

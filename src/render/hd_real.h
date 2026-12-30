@@ -7,6 +7,18 @@ layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) 
 out vec3 wp;out vec2 uv;out vec2 lm;out vec4 ed;flat out vec3 vn;flat out vec3 vt;flat out vec3 vc;flat out float vl;invariant gl_Position;
 void main(){wp=aP;uv=aUv;lm=aL;ed=aE;vn=aN;vt=aT;vc=aC.rgb;vl=floor(aM.x*255.+.5);gl_Position=vp*vec4(aP-eye.xyz,1.);}
 )";
+// Sharp sun shadows for the upper levels.
+inline const char* kRealSun = R"(
+float jig(){return ign(gl_FragCoord.xy+peye.w*5.588)*6.2832;}
+float crisp(vec3 wp,vec3 n,int taps){ // as sharp as the sun really is: a pipe close by keeps its shadow, a roof far above has a soft edge
+ float a=jig();mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));vec3 p=(sm[0]*vec4(wp+n*.03,1.)).xyz*.5+.5;
+ if(all(greaterThan(p,vec3(.01)))&&all(lessThan(p,vec3(.99)))){float s=0.,k=0.;
+  for(int i=0;i<taps;i++){float z=texture(uSmRaw,vec3(p.xy+R*PD[i]*.11/smr.x,0.)).r;if(z<p.z-.00015)s+=z,k+=1.;}
+  if(k<.5)return 1.;float r=clamp((p.z-s/k)*400.*.0055,.010,.10)/smr.x;
+  s=0.;for(int i=0;i<taps;i++)s+=texture(uSm,vec4(p.xy+R*PD[i+16-taps]*r,0.,p.z-.0001));return s/float(taps);}
+ p=(sm[1]*vec4(wp+n*.18,1.)).xyz*.5+.5;if(any(lessThan(p,vec3(.01)))||any(greaterThan(p,vec3(.99))))return -1.;
+ float s=0.;for(int i=0;i<4;i++)s+=texture(uSm,vec4(p.xy+R*PD[i*3]*smr.z*.8,1.,p.z-.0003));return s*.25;}
+)";
 // Shared by walls and ground.
 inline const char* kRealLight = R"(
 uniform sampler2DArray rA,rN;uniform sampler2D rL,rW,rSky;uniform float rTurn,rFar;
@@ -15,7 +27,8 @@ const float DEP[13]=float[13](.012,.022,.022,.007,.016,.003,.045,.010,.004,.012,
 const float RG[13]=float[13](.86,.80,.88,.62,.90,.72,.60,.85,.28,.92,.92,.84,.95);
 vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);} // some light always finds its way in
 vec3 skyAt(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,-1.,1.))/PI*16./9.;vec3 c=textureLod(rSky,vec2(u,min(v,.93)),l).rgb;return c*c*4.;}
-float sunReal(vec3 wp,vec3 n,float baked){return sat((baked-.07)/.88);} // nothing here moves: sharper than a shadow map, and free
+float sunReal(vec3 wp,vec3 n,float baked){float b=sat((baked-.07)/.88);if(o4.w<1.5||o1.x<.5)return b; // nothing here moves, so the baked shadow is free
+ float s=crisp(wp,n,8);return s<0.?b:s*smoothstep(0.,.14,b);} // edges a hand wide are better from the shadow map
 vec2 dig(vec2 u,float L,vec3 v,float dep,float d,vec2 dx,vec2 dy){ // relief: march the view ray through the heights
  float f=sat((22.-d)/9.)*o1.y;if(f<4.||v.z<.08)return u;float n=floor(mix(f,f*.5,v.z));vec2 st=-v.xy/v.z*dep/n;st*=min(1.,.6/max(length(v.xy/v.z)*.2,.01));float h=1.,dh=1./n,k=1.,pk=1.,ph=1.;vec2 q=u;
  for(float i=0.;i<n;i++){k=textureGrad(rN,vec3(q,L),dx,dy).b;if(k>=h)break;ph=h;pk=k;q+=st;h-=dh;}
@@ -64,6 +77,9 @@ void main(){
  if((li==9||li==0)&&N.z>.6){float mo=smoothstep(.62,.95,N.z)*smoothstep(.56,.76,big.b*.6+mid.r*.45)*texture(rW,lm).b*rWear;alb=mix(alb,vec3(.060,.078,.022)*(.6+ht),mo*.7);}
  alb*=mix(1.,.55,wet);rough=mix(rough,.07,smoothstep(.4,1.,wet));g*=1.-smoothstep(.5,1.,wet);f0=mix(f0,.03,wet);
  g=clamp(g,vec2(-.95),vec2(.95));vec3 gn=normalize(vec3(g,1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
+ if(o4.w>.5&&li!=5&&li!=6&&li<9)alb*=mix(vec3(1.),textureLod(rA,vec3(u.yx*.31+.4,L),4.5).rgb/rMean[li],.45*sat(d/16.-.25)); // hides the repeat
+ if(o4.w>2.5&&d<5.){float cl=sat(1.6-d*.4)*(1.-wet);vec2 uf=u*5.3+.17;alb*=mix(vec3(1.),clamp(texture(rA,vec3(uf,L)).rgb/rMean[li],.4,1.9),.38*cl);g+=(texture(rN,vec3(uf,L)).xy*2.-1.)*.55*cl;} // grain where the photograph runs out of pixels
+ g=clamp(g,vec2(-.95),vec2(.95));gn=normalize(vec3(g,1.));n=normalize(T*gn.x+B*gn.y+N*gn.z);
  vec3 E=lit3(texture(rL,lm).rgb);vec3 W=texture(rW,lm).rgb;float cav=mix(1.,.62+.38*smoothstep(.0,.55,ht),1.-wet);
  float open=sat(lum(E)*1.3-.25)*step(-.2,N.z);
  o=shine(wp,N,gn,V,T,B,alb,n,rough,f0,cav,E,W.xy*2.-1.,W.b,open);}
@@ -75,7 +91,8 @@ void main(){wp=aP;vn=aN.xyz;uv=aUv;le=aE;leaf=aN.w;gl_Position=vp*vec4(aP-eye.xy
 inline const char* kThingF = R"(
 in vec3 wp;in vec3 vn;in vec2 uv;in vec4 le;in float leaf;out vec4 o;uniform sampler2D uThing;
 void main(){vec4 A=texture(uThing,uv);if(A.a<.42)discard;vec3 V=normalize(eye.xyz-wp),N=normalize(vn),T=normalize(cross(N,vec3(.31,.2,.93))),B=cross(N,T);
- vec3 E=lit3(le.rgb);o=shine(wp,N,vec3(0,0,1),V,T,B,A.rgb,N,mix(.72,1.,leaf),mix(.035,0.,leaf),1.,E,vec2(0),le.a,sat(lum(E)*1.9-.1)*(1.-leaf));}
+ vec3 E=lit3(le.rgb);float ro=.72;if(o4.w>.5){float card=step(.995,N.z);ro=mix(ro,1.,card);E=mix(E,vec3(lum(E))*vec3(1.,1.02,.93),.6*max(card,leaf));A.rgb*=mix(vec3(1.),vec3(.66,.64,.62),leaf);} // leaves are no mirrors, and green in the shade as well
+ o=shine(wp,N,vec3(0,0,1),V,T,B,A.rgb,N,mix(ro,1.,leaf),mix(.035,0.,leaf),1.,E,vec2(0),le.a,sat(lum(E)*1.9-.1)*(1.-leaf));}
 )";
 inline const char* kRealGroundV = R"(
 layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;out vec3 wp;out vec3 vn;void main(){wp=aP;vn=aN;gl_Position=vp*vec4(aP-eye.xyz,1.);}
@@ -104,6 +121,32 @@ void main(){
  E=mix(E,rEdge,out_);W=mix(W,vec3(.5,.5,1.),out_);
  o=shine(wp,N,gn,V,T,B,alb,n,rough,mix(.035,.022,wet),mix(1.,.55+.45*smoothstep(0.,.5,ht),1.-wet),E,W.xy*2.-1.,W.b,1.);}
 )";
+// Meadow of thin blades. It takes colour and light from the ground it stands on, so that it has no border far away.
+inline const char* kRealGrassV = R"(
+layout(location=0) in vec3 aP;layout(location=1) in vec3 aUv;layout(location=2) in vec3 aN;layout(location=6) in vec4 iP;
+uniform vec4 tile;uniform sampler2D rCover,rL,rW;uniform vec3 rMean[13];uniform float rLush,rGl;out vec3 wp;out vec3 vn;out vec3 uv;flat out vec3 vc;flat out vec4 ve;
+vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);}
+void main(){vec2 o=tile.xy+iP.xy;vec4 s=textureLod(rCover,o/terr.x*.5+.5,0.);float d=distance(o,eye.xy),big_=textureLod(uNoise,o*.021,0.).r,mid_=textureLod(uNoise,o*.13+.2,0.).g,tall=textureLod(uNoise,o*.043+.6,0.).b;
+ float k=sat((tile.z-d)/(tile.z*.35))*step(.45+.3*fract(iP.z*7.3),min(s.b,textureLod(uSplat,o/terr.x*.5+.5,0.).g)*(1.-s.r));float z=ground(o);
+ if(k<=.01||z<sun.w+.15||max(abs(o.x),abs(o.y))>rGl-3.){gl_Position=vec4(2.,2.,2.,1.);return;}
+ float c=cos(iP.w),sn=sin(iP.w);vec3 p=aP*(.75+.5*iP.z)*vec3(.92,.92,mix(.30,1.,tall*tall*.9+.35*fract(iP.z*5.1))*k*.92);p.xy=mat2(c,sn,-sn,c)*p.xy;
+ float t=eye.w;vec2 gu,w=vec2(sin(t*1.7+o.x*.35+o.y*.2),cos(t*1.3+o.y*.4))*.5+.35*((gu=textureLod(uNoise,o*.02+t*.04,0.).rg)*2.-1.);
+ p.xy+=w*o3.y*.14*aUv.y*aUv.y*(.4+tall);wp=vec3(o,z-.02)+p;vn=normalize(vec3(mat2(c,sn,-sn,c)*aN.xy,.9));uv=vec3(aUv.xy,1.);
+ vec2 l=clamp(o/rGl*.5+.5,.004,.996);ve=vec4(lit3(textureLod(rL,l,0.).rgb),textureLod(rW,l,0.).b);
+ vec3 green=mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big_)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid_);
+ vc=rMean[12]*green*vec3(.90,1.04,.88)*mix(.85,1.25,fract(iP.z*13.7))*(1.+(gu.x-.5)*.25*o3.y);gl_Position=vp*vec4(wp-eye.xyz,1.);}
+)";
+inline const char* kRealGrassF = R"(
+in vec3 wp;in vec3 vn;in vec3 uv;flat in vec3 vc;flat in vec4 ve;out vec4 o;uniform float rLush;
+void main(){vec4 A=texture(uA,vec3(uv.xy,20.));vec2 fx=fwidth(uv.xy)*float(textureSize(uA,0).x);A.a*=1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*.22;
+ if(A.a<(o4.w>1.5?.16+.62*jig()/6.2832:.40))discard;
+ vec3 V=eye.xyz-wp;float d=length(V);V/=d;float up=uv.y,b=sat((ve.a-.07)/.88);
+ if(o1.x>.5){float s=o4.w>1.5?crisp(wp,vec3(0,0,1),4):cascade(0,wp,vec3(0,0,1),jig(),3);if(s>=0.)b=s*smoothstep(0.,.14,b);}
+ vec3 alb=vc*mix(.55,1.9,A.r);alb=mix(alb,vec3(lum(alb))*vec3(1.6,1.32,.80),A.g*mix(.85,.40,abs(rLush)));float deep=mix(mix(.28,1.12,smoothstep(0.,.75,up)),1.,sat(d/60.));
+ vec3 n=normalize(vec3(vn.xy*(dot(vn,V)<0.?-.55:.55),1.));float nl=sat(dot(n,sun.xyz)*.8+.12),th=pow(sat(-dot(V,sun.xyz)),3.)*up;
+ vec3 amb=ve.rgb*alb*deep,S=sunCol.rgb*b*mix(deep,1.,.3);vec3 c=amb+alb*S*nl+sqrt(alb)*alb*vec3(1.5,1.6,.7)*S*th*1.4;
+ o=vec4(c,lum(amb)/max(lum(c),1e-4));}
+)";
 // Fields, woods and mountains around the map.
 inline const char* kRealFarV = R"(
 layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;layout(location=4) in vec4 aC;out vec3 wp;out vec3 vn;out vec4 vc;void main(){wp=aP;vn=aN;vc=aC;gl_Position=vp*vec4(aP-eye.xyz,1.);}
@@ -115,6 +158,10 @@ void main(){vec3 V=eye.xyz-wp;float d=length(V);V/=d;vec3 N=normalize(vn);vec2 p
  vec3 own=texture(rA,vec3(p/TL[12],12.)).rgb*mix(mix(vec3(1.05,.93,.70),vec3(.72,.86,.55),smoothstep(.35,.65,big.r)),vec3(.50,.74,.32),abs(rLush)*.8)*mix(.55,.95,mid.g);
  vec3 wild=vc.rgb*vc.rgb*mix(.62,1.38,mix(big.g*.55+mid.b*.45,far4.r*.5+big.b*.5,smoothstep(150.,700.,d)));
  N=normalize(N+vec3((far4.xy-.5)*.5*smoothstep(150.,500.,d),0.));
+ if(o4.w>.5&&vc.a>.3){ // rock with ledges and gullies, snow lies where it can
+  vec2 q=N.z>.8?p:abs(N.x)>abs(N.y)?wp.yz:wp.xz;vec3 r1=texture(rN,vec3(q/170.,10.)).rgb,r2=texture(rN,vec3(q.yx/47.+.3,10.)).rgb;float ht=r1.b*.55+r2.b*.45,st=smoothstep(.93,.72,N.z),white=smoothstep(.35,.75,lum(vc.rgb));
+  wild*=mix(1.,mix(.45,1.55,ht),mix(.35,1.,st));wild=mix(wild,vec3(.15,.143,.135)*mix(.5,1.5,ht),white*st*smoothstep(.62,.40,ht+.25*(far4.b-.5)+.6*(N.z-.72)));
+  vec2 gr=(r1.xy+r2.xy-1.)*mix(.35,1.1,st);vec3 T=normalize(cross(vec3(0,0,1),N)+1e-4);N=normalize(N+T*gr.x+cross(N,T)*gr.y);}
  vec3 alb=mix(own,wild,smoothstep(.0,1.,vc.a+(big.b-.5)*.5*step(.01,vc.a)*step(vc.a,.99)));
  o=vec4(alb*(sunCol.rgb*max(dot(N,sun.xyz),0.)+rEdge*(.6+.4*N.z)),.5);}
 )";
@@ -136,7 +183,7 @@ struct RealGL {
   uint32_t uid = 0;
   int size = 0;
   std::string dir;
-  Prog wall, ground, sky, eye, thing, far_;
+  Prog wall, ground, sky, eye, thing, far_, grass;
   Tex things;
   GLuint tvao = 0, tvbo = 0;
   int tn = 0, solid = 0;
@@ -170,11 +217,12 @@ void realBuild(const World& w) {
     const std::string C = kCommon;
     std::string VC = C;
     for (size_t q; (q = VC.find("gl_FragCoord")) != std::string::npos;) VC.replace(q, 12, "vec4(0.)");
-    R.wall = link(VC + kRealV, C + kRealLight + kRealF), R.ground = link(VC + kRealGroundV, C + kRealLight + kRealGroundF);
-    R.thing = link(VC + kThingV, C + kRealLight + kThingF);
+    R.wall = link(VC + kRealV, C + kRealSun + kRealLight + kRealF), R.ground = link(VC + kRealGroundV, C + kRealSun + kRealLight + kRealGroundF);
+    R.thing = link(VC + kThingV, C + kRealSun + kRealLight + kThingF);
+    R.grass = link(VC + kRealGrassV, C + kRealSun + kRealGrassF);
     R.eye = link(kFull, C + kRealEyeF), R.open = tex(1, 1, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false);
-    R.far_ = link(VC + kRealFarV, C + kRealLight + kRealFarF);
-    R.sky = link(kFull, C + kRealLight + kRealSkyF);
+    R.far_ = link(VC + kRealFarV, C + kRealSun + kRealLight + kRealFarF);
+    R.sky = link(kFull, C + kRealSun + kRealLight + kRealSkyF);
   }
   const int size = S.o.texSize <= 512 ? 512 : 1024;
   const std::string dir = w.light + "/";
@@ -376,6 +424,13 @@ void realDraw() {
 void realSky() {
   R.sky.use(), R.sky.tex("rSky", 14, R.pano.id), R.sky.f("rTurn", R.turn);
   full();
+}
+Prog& realGrass() {
+  Prog& p = R.grass;
+  p.use(), p.tex("rL", 2, R.gLight.id), p.tex("rW", 3, R.gWay.id), p.tex("rCover", 15, R.cover.id);
+  glUniform3fv(p.at("rMean"), 13, R.mean[0]);
+  p.f("rGl", (float)S.world->groundLight), p.f("rLush", (float)S.world->lush);
+  return p;
 }
 void realDepth() {
   glBindVertexArray(R.vao);
