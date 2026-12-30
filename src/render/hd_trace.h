@@ -143,7 +143,7 @@ void main(){ivec2 p=min(ivec2(gl_FragCoord.xy*size_),ivec2(res.xy)-1);o=vec4(0.)
  vec3 v=place(p,z);vec4 q=texelFetch(gN,p,0);vec3 n=oct3(q.xy),g=oct3(q.zw),V=-normalize(v),h=n;float d=length(v),ro=m.x;
  if(ro>.09){vec2 x=dice(gl_FragCoord.xy,2.);x.y*=.92;float a=ro*ro,c=sqrt((1.-x.y)/(1.+(a*a-1.)*x.y)),s=sqrt(max(1.-c*c,0.)),f=x.x*6.2832;vec3 X=normalize(cross(abs(n.z)<.9?vec3(0,0,1):vec3(1,0,0),n));h=X*cos(f)*s+cross(n,X)*sin(f)*s+n*c;}
  vec3 r=reflect(-V,h);float up=dot(r,g);if(up<.015)r=normalize(r+g*(.03-up));vec3 s=eye.xyz+v+g*(.004+d*d*3e-6);
- int id=-1;vec2 bc=vec2(0);const float far_=1600.;float t=trace(tRoot.x,s,r,far_,false,id,bc);t=trace(tRoot.y,s,r,t,false,id,bc);vec3 c;float a=drones(s,r,t,ign(gl_FragCoord.xy));
+ int id=-1;vec2 bc=vec2(0);const float far_=1600.;float t=trace(tRoot.x,s,r,far_,false,id,bc);t=trace(tRoot.y,s,r,t,false,id,bc);vec3 c;float a=drones(s,r,t,dice(gl_FragCoord.xy,5.).x);
  if(a<t)c=vec3(.03)*(skyTop.rgb+skyLow.rgb),t=a;else if(t<far_){c=seen(s+r*t,r,t+d,id,bc,true);float l=t/clip.y;c=mix(c,skySeen(normalize(vec3(r.xy,max(r.z,.04))),4.),(1.-exp(-l*l))*.8);}
  else c=skySeen(r,1.+ro*6.);
  if(m.w>.9){vec4 e=textureLod(uRef,clamp((vec2(p)+.5)*res.zw+n.xy*vec2(.10,.14)*sat(.3+12./d),.002,.998),0.);if(e.a>0.&&e.a<d+t)c=e.rgb;}
