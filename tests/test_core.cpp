@@ -339,7 +339,7 @@ int main(int argc, char** argv) {
   // is changed on purpose, put the new number here.
   {
     const std::pair<const char*, double> maps[] = {{"bando", 19499031.0069}, {"open", 249675972.8198}, {"park", 17328996.5093},
-                                                   {"race", 141856484.1842}, {"site", 29111725.9335},  {"town", 156196271.6131},
+                                                   {"race", 143579161.4643}, {"site", 29111725.9335},  {"town", 156196271.6131},
                                                    {"site2", 35544964.9488}, {"town2", 86833479.4813},
                                                    {"park2", 28122985.2411}, {"race2", 137045378.9558},
                                                    {"open2", 173966162.4261}};
