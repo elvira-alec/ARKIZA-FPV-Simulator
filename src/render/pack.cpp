@@ -22,7 +22,8 @@ bool plain(const std::string& s) {  // a name, not a path
 }
 std::vector<uint8_t> four(const Picture& p, uint8_t a = 255) {
   std::vector<uint8_t> o(size_t(p.w) * p.h * 4);
-  for (size_t i = 0; i < size_t(p.w) * p.h; i++) o[i * 4] = p.px[i * 3], o[i * 4 + 1] = p.px[i * 3 + 1], o[i * 4 + 2] = p.px[i * 3 + 2], o[i * 4 + 3] = a;
+  for (size_t i = 0; i < size_t(p.w) * p.h; i++)
+    o[i * 4] = p.px[i * 3], o[i * 4 + 1] = p.px[i * 3 + 1], o[i * 4 + 2] = p.px[i * 3 + 2], o[i * 4 + 3] = a;
   return o;
 }
 }  // namespace
@@ -84,8 +85,10 @@ Pack::Pack(const std::string& folder, const std::string& map, int detail, const 
       q.v.resize(c[0]), q.i.resize(c[1]);
       get(p.data(), p.size() * 2), get(nn.data(), nn.size()), get(uv.data(), uv.size() * 2), get(e.data(), e.size()), get(q.i.data(), q.i.size() * 4);
       for (size_t a = 0; a < c[0]; a++)
-        q.v[a] = {{p[a * 3], p[a * 3 + 1], p[a * 3 + 2], int16_t(nn[a * 4 + 3] > 0)}, {nn[a * 4], nn[a * 4 + 1], nn[a * 4 + 2], 0},
-                  {uv[a * 2], uv[a * 2 + 1]}, {e[a * 2], e[a * 2 + 1], 0, 0}};
+        q.v[a] = {{p[a * 3], p[a * 3 + 1], p[a * 3 + 2], int16_t(nn[a * 4 + 3] > 0)},
+                  {nn[a * 4], nn[a * 4 + 1], nn[a * 4 + 2], 0},
+                  {uv[a * 2], uv[a * 2 + 1]},
+                  {e[a * 2], e[a * 2 + 1], 0, 0}};
       for (uint32_t x : q.i) good = good && x < c[0];
       g.lod.push_back(std::move(q));
     }
@@ -130,9 +133,7 @@ void Pack::run() {
       } else
         model(i - 27);
     }
-  } catch (const std::exception&) {
-    failed = true;
-  }
+  } catch (const std::exception&) { failed = true; }
   if (--busy == 0) give(Piece{});
 }
 void Pack::give(Piece&& p) {

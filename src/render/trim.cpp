@@ -16,7 +16,7 @@ struct Maker {
   const World& w;
   const RealLayout& L;
   std::map<std::pair<int, int>, std::vector<RealVtx>> cells;  // 24 m each
-  const Chart* chart = nullptr;                              // whose light the next pieces take
+  const Chart* chart = nullptr;                               // whose light the next pieces take
   uint32_t seed = 1, count = 0;
   double any() { return hash01(seed, ++count, 84); }
   bool solid(V3 p, double r = 1e-4) const {
@@ -37,8 +37,7 @@ struct Maker {
       const V3 f = p[k] - F.n * (dot(p[k], F.n) - F.d);
       const double a = clampv((dot(f, chart->U) - chart->u0) / std::max(chart->du, 1e-9), .5, chart->w - 3.5),
                    b = clampv((dot(f, chart->W) - chart->w0) / std::max(chart->dw, 1e-9), .5, chart->h - 3.5);
-      for (int i = 0; i < 3; i++)
-        x.p[i] = (float)p[k][i], x.n[i] = int8_t(std::lround(n[i] * 127)), x.t[i] = int8_t(std::lround(along[i] * 127));
+      for (int i = 0; i < 3; i++) x.p[i] = (float)p[k][i], x.n[i] = int8_t(std::lround(n[i] * 127)), x.t[i] = int8_t(std::lround(along[i] * 127));
       x.uv[0] = float(dot(p[k], along)) + slide, x.uv[1] = (k == 0 || k == 1 ? v0 : v1) + slide * 1.7f;
       x.lm[0] = float((chart->x + 1.5 + a) / L.w), x.lm[1] = float((chart->y + 1.5 + b) / L.h);
       for (float& e : x.edge) e = 99;
@@ -85,7 +84,8 @@ struct Maker {
         const double off = .009 * (r() - .5), out0 = .006 * r(), out1 = .006 * r(), w = wide * (.93 + .07 * r()), k = .9 + .2 * r(), gone = r();
         const double tilt = std::min(.008, .012 * (e - x)) * (r() - .5);
         if (l < 1.6 || gone > .035)
-          board(A + t * (x + (x > 0 ? .003 : 0)) + n * out0 - in * std::min(0., -off - tilt), A + t * e + n * out1 - in * std::min(0., -off + tilt), in, n, from, w, thick, {s.mat, times(s.c, k)});
+          board(A + t * (x + (x > 0 ? .003 : 0)) + n * out0 - in * std::min(0., -off - tilt), A + t * e + n * out1 - in * std::min(0., -off + tilt),
+                in, n, from, w, thick, {s.mat, times(s.c, k)});
         x = e;
       }
       return;
@@ -117,9 +117,12 @@ Trim buildTrim(const World& w, const RealLayout& L) {
   for (size_t i = 0; i < L.charts.size(); i++) chartOf[L.charts[i].face] = (int)i;
   const V3 Z{0, 0, 1};
   const bool ruin = w.wear > .8, old = w.id.find("town") == 0;
-  const Skin iron{rSheet, {38, 40, 44}}, rust{rRust, {92, 60, 43}}, zinc{rSheet, {118, 124, 128}}, cable{rSheet, {30, 30, 32}}, sealing{rSheet, {150, 152, 150}};
+  const Skin iron{rSheet, {38, 40, 44}}, rust{rRust, {92, 60, 43}}, zinc{rSheet, {118, 124, 128}}, cable{rSheet, {30, 30, 32}},
+      sealing{rSheet, {150, 152, 150}};
   std::set<std::array<int, 3>> done;  // ridges and pipes that two faces share
-  auto once = [&](V3 p, int what, double cell = .25) { return done.insert({int(std::lround(p.x / cell)) * 4 + what, int(std::lround(p.y / cell)), int(std::lround(p.z / cell))}).second; };
+  auto once = [&](V3 p, int what, double cell = .25) {
+    return done.insert({int(std::lround(p.x / cell)) * 4 + what, int(std::lround(p.y / cell)), int(std::lround(p.z / cell))}).second;
+  };
   for (auto& c : L.charts) {
     const Face& F = w.faces[c.face];
     M.chart = &c;
@@ -175,7 +178,10 @@ Trim buildTrim(const World& w, const RealLayout& L) {
     if (!upright && !roof) continue;
     const Skin own{F.mat, F.c};
     const double dark = hash01(M.seed, 1, 67);
-    const Skin edge = ruin ? rust : F.mat == rBrick || old ? Skin{rConcrete, times({196, 188, 168}, .85 + .2 * dark)} : F.mat == rWood ? Skin{rWood, times(F.c, .7)} : Skin{rConcrete, times(F.c, F.mat == rRubble ? 1.15 : .86)};
+    const Skin edge = ruin                     ? rust
+                      : F.mat == rBrick || old ? Skin{rConcrete, times({196, 188, 168}, .85 + .2 * dark)}
+                      : F.mat == rWood         ? Skin{rWood, times(F.c, .7)}
+                                               : Skin{rConcrete, times(F.c, F.mat == rRubble ? 1.15 : .86)};
     const V3 inner = mid;
     const int ne = (int)p.size();
     std::vector<char> real_(size_t(ne), 0);
@@ -214,7 +220,8 @@ Trim buildTrim(const World& w, const RealLayout& L) {
               const V3 q = A + t * (l * (i + .5) / n + .012 * (u2 - .5)) + F.n * (.004 + .008 * u2) + down * (.02 * (u1 - .5));
               std::vector<std::pair<double, double>> arc;
               for (int j = 0; j <= 4; j++) arc.push_back({.075 * std::cos(kPi * j / 4), .045 * std::sin(kPi * j / 4)});
-              M.draw(q - down * .30, q + down * .035 + t * (.016 * (u1 - .5)), t, F.n, arc, {F.mat, times(F.c, .84 + .28 * hash01(M.seed, uint32_t(i), 70))});
+              M.draw(q - down * .30, q + down * .035 + t * (.016 * (u1 - .5)), t, F.n, arc,
+                     {F.mat, times(F.c, .84 + .28 * hash01(M.seed, uint32_t(i), 70))});
             }
           }
           if (outside && l > 1.5) {  // half-round gutter close under the edge
@@ -223,14 +230,15 @@ Trim buildTrim(const World& w, const RealLayout& L) {
               std::vector<std::pair<double, double>> arc;
               for (int j = 0; j <= 6; j++) arc.push_back({.05 * std::cos(kPi * j / 6), -.055 * std::sin(kPi * j / 6)});
               M.draw(A + h * .05 - Z * .07, B + h * .05 - Z * .07, h, Z, arc, ruin ? rust : zinc);
-              std::reverse(arc.begin(), arc.end());
-              for (auto& q : arc) q.first *= .9, q.second *= .9;
               M.tube(A + h * .1 - Z * .07, B + h * .1 - Z * .07, .008, ruin ? rust : zinc, 5);
             }
           }
         } else if (!level && free_ >= 2 && l > .6) {  // the slanting edge: a board that covers the thickness of the roof
           const V3 s = norm(cross(t, F.n)), u = dot(s, o) > 0 ? s : -s;
-          M.draw(A, B, u, F.n, {{-.09, 0}, {-.09, .028}, {.022, .028}, {.022, -.13}, {-.002, -.13}}, F.mat == rSheet ? zinc : old ? Skin{F.mat, times(F.c, .9)} : Skin{rWood, {92, 74, 58}});
+          M.draw(A, B, u, F.n, {{-.09, 0}, {-.09, .028}, {.022, .028}, {.022, -.13}, {-.002, -.13}},
+                 F.mat == rSheet ? zinc
+                 : old           ? Skin{F.mat, times(F.c, .9)}
+                                 : Skin{rWood, {92, 74, 58}});
         }
         continue;
       }
@@ -243,22 +251,26 @@ Trim buildTrim(const World& w, const RealLayout& L) {
       const bool top = o.z > .9, low = o.z < -.9, side = std::fabs(t.z) > .9;
       double room = 0;  // how far the face reaches back from this edge, at its narrower end
       for (double x = .02; x < .45 && M.solid(A + t * .05 - o * x - F.n * .02) && M.solid(B - t * .05 - o * x - F.n * .02); x += .02) room = x;
-      const double left = M.solid(A - t * .1 - o * .05 - F.n * .03) && M.air(A - t * .1 - o * .05 + F.n * .03) ? .1 : 0, right = M.solid(B + t * .1 - o * .05 - F.n * .03) && M.air(B + t * .1 - o * .05 + F.n * .03) ? .1 : 0;
+      const double left = M.solid(A - t * .1 - o * .05 - F.n * .03) && M.air(A - t * .1 - o * .05 + F.n * .03) ? .1 : 0,
+                   right = M.solid(B + t * .1 - o * .05 - F.n * .03) && M.air(B + t * .1 - o * .05 + F.n * .03) ? .1 : 0;
       if (room < .05) continue;
       if (l < .45 || H < .3) continue;
       if (ruin) {  // bare concrete: steel angles that protected the edges are still there now and then
-        if ((gap || low) && F.mat != rBrick && hash01(M.seed, uint32_t(k) + uint32_t(std::lround(m.x * 7 + m.y * 13)), 71) < .5 && l < 4) M.board(A, B, -o, F.n, 0, std::min(.05, room), .008, rust, true);
+        if ((gap || low) && F.mat != rBrick && hash01(M.seed, uint32_t(k) + uint32_t(std::lround(m.x * 7 + m.y * 13)), 71) < .5 && l < 4)
+          M.board(A, B, -o, F.n, 0, std::min(.05, room), .008, rust, true);
         continue;
       }
       if (top && !gap) {  // coping
         if (l > .6 && F.mat != rWood) M.board(A, B, -o, F.n, 0, std::min(.10, room), .035, edge, true);
       } else if (top) {  // sill: it stands out a little more and is wider than the opening
-        if (l < 4.5) M.draw(A + F.n * (.006 * M.any()), B + F.n * (.006 * M.any()), o, F.n, {{-.07, 0}, {-.07, .04}, {-.012, .05}, {0, .048}, {0, 0}}, edge);
+        if (l < 4.5)
+          M.draw(A + F.n * (.006 * M.any()), B + F.n * (.006 * M.any()), o, F.n, {{-.07, 0}, {-.07, .04}, {-.012, .05}, {0, .048}, {0, 0}}, edge);
       } else if (low && m.z > w.ground(m.x, m.y) + .4)
         M.board(A - t * left, B + t * right, -o, F.n, 0, std::min(.13, room), .026, edge, true);  // lintel
       else if ((side && gap) || (!side && !low))
         M.board(A, B, -o, F.n, 0, std::min(side ? .09 : .14, room), .022, edge, true);
-      else if (std::fabs(t.z) > .9995 && F.mat != rWood && !gap && outside && H > .5 && hash01(uint32_t(std::lround(m.x)) * 31u + uint32_t(std::lround(m.y)), 2, 72) < .55) {  // quoins on the corner
+      else if (std::fabs(t.z) > .9995 && F.mat != rWood && !gap && outside && H > .5 &&
+               hash01(uint32_t(std::lround(m.x)) * 31u + uint32_t(std::lround(m.y)), 2, 72) < .55) {  // quoins on the corner
         const double z0 = std::min(A.z, B.z), z1 = std::max(A.z, B.z);
         const int turn = std::fabs(F.n.x) > .7;
         for (int i = (int)std::ceil(z0 / .3); (i + 1) * .3 <= z1 + .001; i++) {
@@ -266,7 +278,8 @@ Trim buildTrim(const World& w, const RealLayout& L) {
           const double wide = std::min((i + turn) % 2 ? .40 : .24, room);
           const double q1 = hash01(M.seed, uint32_t(i), 76), q2 = hash01(M.seed, uint32_t(i), 77);
           if (q1 < .03) continue;
-          M.board(a - o * (.008 * q1) + Z * (.004 * q2), b - o * (.008 * q2) - Z * (.005 * q1), -o, F.n, -.016, wide - .05 * q2, .013 + .010 * q1, {edge.mat, times(edge.c, .84 + .28 * hash01(M.seed, uint32_t(i), 73))});
+          M.board(a - o * (.008 * q1) + Z * (.004 * q2), b - o * (.008 * q2) - Z * (.005 * q1), -o, F.n, -.016, wide - .05 * q2, .013 + .010 * q1,
+                  {edge.mat, times(edge.c, .84 + .28 * hash01(M.seed, uint32_t(i), 73))});
         }
       }
     }
@@ -275,7 +288,9 @@ Trim buildTrim(const World& w, const RealLayout& L) {
         const int n = (int)std::lround(W / .55);
         for (int i = 1; i < n; i++) {
           const double a = a0 + W * i / n;
-          if (M.solid(at(a, b0 + .06) - F.n * .02) && M.solid(at(a, b1 - .06) - F.n * .02) && M.air(at(a, (b0 + b1) / 2) + F.n * .03) && M.air(at(a, b0 + .1) + F.n * .03)) M.draw(at(a, b0 + .02), at(a, b1 - .02), c.U, F.n, {{-.012, 0}, {-.008, .026}, {.008, .026}, {.012, 0}}, {F.mat, times(F.c, .95)});
+          if (M.solid(at(a, b0 + .06) - F.n * .02) && M.solid(at(a, b1 - .06) - F.n * .02) && M.air(at(a, (b0 + b1) / 2) + F.n * .03) &&
+              M.air(at(a, b0 + .1) + F.n * .03))
+            M.draw(at(a, b0 + .02), at(a, b1 - .02), c.U, F.n, {{-.012, 0}, {-.008, .026}, {.008, .026}, {.012, 0}}, {F.mat, times(F.c, .95)});
         }
       }
       continue;
@@ -299,7 +314,9 @@ Trim buildTrim(const World& w, const RealLayout& L) {
       if (outside && w.ground(mid.x, mid.y) + .2 < b1) {
         if (hash01(M.seed, 4, 67) < .75) {
           const double g = std::max(b0, w.ground(mid.x, mid.y));
-          runs(g + .16, .03, [&](V3 A, V3 B) { M.board(A - Z * (g + .16 - b0), B - Z * (g + .16 - b0), Z, F.n, 0, std::min(g - b0 + .38, H), .03, {edge.mat, times(edge.c, .8)}, true); });
+          runs(g + .16, .03, [&](V3 A, V3 B) {
+            M.board(A - Z * (g + .16 - b0), B - Z * (g + .16 - b0), Z, F.n, 0, std::min(g - b0 + .38, H), .03, {edge.mat, times(edge.c, .8)}, true);
+          });
         }
       } else if (!outside && (F.mat == rPlaster || F.mat == rOffice))
         runs(b0 + .05, .015, [&](V3 A, V3 B) { M.board(A - Z * .05, B - Z * .05, Z, F.n, 0, .10, .014, {rWood, {128, 104, 80}}); });
@@ -316,7 +333,8 @@ Trim buildTrim(const World& w, const RealLayout& L) {
           const double r = q ? .008 : .012, d = r + .012;
           V3 last = A + F.n * d - Z * (q * .035);
           for (int i = 1; i <= n * 3; i++) {  // it sags a little between the clips
-            const double s = double(i) / (n * 3), sag = .012 * std::sin(kPi * std::fmod(s * n, 1.)) * (1 + hash01(M.seed, uint32_t(i / 3 + q * 50), 75));
+            const double s = double(i) / (n * 3),
+                         sag = .012 * std::sin(kPi * std::fmod(s * n, 1.)) * (1 + hash01(M.seed, uint32_t(i / 3 + q * 50), 75));
             const V3 x = A + t * (l * s) + F.n * d - Z * (q * .035 + sag);
             M.tube(last, x, r, q ? Skin{rSheet, {64, 60, 56}} : cable, 5), last = x;
           }
