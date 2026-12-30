@@ -2,6 +2,10 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.21
+
+- Fixed: on Medium, High and Extreme most buildings of the five older maps were invisible since 1.0.20, though a drone still hit them.
+
 ## 1.0.20
 
 - All drones are shown at their true size next to each other, in the menu, on the start screen and from outside.

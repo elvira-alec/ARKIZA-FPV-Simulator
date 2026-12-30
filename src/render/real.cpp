@@ -25,7 +25,7 @@ RealLayout realLayout(const World& w) {
   for (auto& s : w.solids)
     for (uint32_t f = s.f0; f < s.f0 + s.nf; f++) {
       const Face& F = w.faces[f];
-      if (F.mat < rConcrete || F.mat >= rEnd) continue;
+      if (!photographed(F.mat)) continue;
       Chart c;
       c.face = f;
       axes(w, F, c.U, c.W);

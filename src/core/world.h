@@ -40,6 +40,7 @@ enum Real : uint8_t {
   rRubble,
   rEnd
 };
+constexpr bool photographed(uint8_t mat) { return mat >= rConcrete && mat < rEnd; }  // 255 is none of them
 struct Solid {
   V3 lo, hi;
   uint32_t f0;
