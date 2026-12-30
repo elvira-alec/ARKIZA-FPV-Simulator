@@ -117,6 +117,7 @@ struct State {
   Prog mat, noise, stat, terr, plant, sOnly, sDepth, pDepth, grass, sky, water, ao, rays, blur, down, resolve, final_;
   GLuint ubo = 0, empty = 0, instBuf = 0, raw = 0;
   Tex noiseT, height, splat, flow, col, dep, col2, dep2, ldr, refl, reflD, aoT[2], raysT[2], bloom[5];
+  double dt = 0;
   GLuint fCol = 0, fCopy = 0, fLdr = 0, fRefl = 0, fAny = 0;
   GLuint matA = 0, matB = 0, sm = 0, fSm = 0, g[3] = {};
   int matSize = 0, smSize = 0;
@@ -1017,7 +1018,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   S.uid = world.uid;
   if (realMap(world)) {
     glGetError();
-    realBuild(world), realFrame(world, dt, fr);
+    realBuild(world), realFrame(fr);
   }
   if (S.giQ != S.o.gi) bake(world);
   giUpload();
@@ -1040,7 +1041,8 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   set(fr.o3, S.o.textures, S.o.wind ? 1 : 0, 0, S.o.clouds ? 1 : 0);
   set(fr.smr, 28, std::min(180.0, t4.half), 1.0 / std::max(1, S.o.shadowSize), S.o.shadows > 2);
   set(fr.o4, S.o.photo, 1.95, 0, 0);
-  if (realMap(world)) fr.o4[0] = 1, fr.o4[1] = float(1.75 + 2.6 * std::pow(1 - R.open, 1.5)), fr.o3[3] = 0;
+  if (realMap(world)) fr.o4[0] = 1, fr.o4[1] = 1.75f, fr.o4[2] = 1, fr.o3[3] = 0;
+  S.dt = dt;
   S.active = true;
   return true;
 }
@@ -1142,6 +1144,7 @@ static void draw() {
     }
     glDisable(GL_BLEND);
   }
+  if (realMap(*S.world)) realEye(S.dt);
   glBindFramebuffer(GL_FRAMEBUFFER, S.fAny);  // resolve without the depth buffer attached, it is being read
   target(S.fAny, S.ldr.id, w, h);
   S.resolve.use();
@@ -1150,6 +1153,7 @@ static void draw() {
   glActiveTexture(GL_TEXTURE0 + 14);
   glBindTexture(GL_TEXTURE_2D, S.bloom[0].id);
   glUniform1i(S.resolve.at("uBloom"), 14);
+  if (realMap(*S.world)) S.resolve.tex("uEye", 13, R.open.id);
   S.resolve.f("veil", S.o.bloom * .02f), S.resolve.f("contact", S.o.shadows > 3);
   S.resolve.f("k", S.o.ao ? 1.f : 0.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f, S.o.exposure * .0056f);
   full();

@@ -8,7 +8,7 @@ struct Skin {
   C c;
 };
 const Skin sConcrete{rConcrete, {126, 121, 113}}, sFloor{rFloor, {104, 98, 89}}, sPlaster{rPlaster, {168, 162, 147}},
-    sOffice{rOffice, {172, 170, 154}}, sBrick{rBrick, {122, 80, 63}}, sRust{rRust, {92, 60, 43}}, sSheet{rSheet, {118, 104, 90}},
+    sOffice{rOffice, {172, 170, 154}}, sBrick{rBrick, {114, 84, 71}}, sRust{rRust, {92, 60, 43}}, sSheet{rSheet, {118, 104, 90}},
     sWood{rWood, {104, 88, 70}}, sTiles{rTiles, {164, 167, 158}}, sRoof{rRoof, {80, 78, 73}}, sRubble{rRubble, {118, 110, 99}},
     sGreen{rSheet, {74, 98, 84}}, sBlue{rSheet, {66, 88, 112}}, sOchre{rSheet, {146, 104, 58}};
 struct Cut {

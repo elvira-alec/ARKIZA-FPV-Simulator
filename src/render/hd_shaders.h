@@ -347,7 +347,7 @@ void main(){vec2 e=k.xy;vec3 c=texture(uTex,t).rgb*4.;c+=texture(uTex,t+e).rgb+t
  if(k.z>0.){float l=max(c.r,max(c.g,c.b));c=min(c,vec3(12.))*smoothstep(k.z,k.z*2.2,l);}o=vec4(c,k.w);}
 )";
 inline const char* kResolveF = R"(
-in vec2 t;flat in vec3 glare;out vec4 o;uniform sampler2D uCol,uDep,uAo,uRays,uBloom;uniform vec4 k; // ao, rays, bloom, exposure
+in vec2 t;flat in vec3 glare;out vec4 o;uniform sampler2D uCol,uDep,uAo,uRays,uBloom,uEye;uniform vec4 k; // ao, rays, bloom, exposure
 uniform float contact;
 float lin(float z){return clip.z*clip.w/(clip.w-z*(clip.w-clip.z));}
 float touch(vec3 p,float d){ // short march towards the sun through the depth buffer: shadows of blades, joints and pebbles
@@ -363,7 +363,7 @@ void main(){vec4 c=texture(uCol,t);float z=texture(uDep,t).r;vec4 q=ivp*vec4(vec
  c.rgb+=texture(uRays,t).rgb*k.y*.6;c.rgb+=texture(uBloom,t).rgb*k.z;
  if(glare.z>0.){vec2 r=(t-glare.xy)*vec2(res.x*res.w,1.);float a=dot(r,r);c.rgb+=sunCol.rgb*glare.z*(.040/(1.+a*70.)+.012/(1.+a*9.)+.020/(1.+a*30.+abs(r.x*r.y)*2600.));} // veil and star of a small lens
  if(o4.x>.5){ // film response: highlights lose their colour the way they do in a camera
-  vec3 x=mat3(.842479,.0423282,.0423757,.0784336,.8784686,.0784336,.0792237,.0791661,.879143)*max(c.rgb*k.w*o4.y,1e-6);
+  vec3 x=mat3(.842479,.0423282,.0423757,.0784336,.8784686,.0784336,.0792237,.0791661,.879143)*max(c.rgb*k.w*o4.y*(o4.z>.5?texelFetch(uEye,ivec2(0),0).r:1.),1e-6);
   x=clamp((log2(x)+12.47393)/16.5,0.,1.);vec3 a=x*x,b=a*a;x=15.5*b*a-40.14*b*x+31.96*b-6.868*a*x+.4298*a+.1191*x-.00232;
   x=pow(max(x,0.),vec3(1.46));x=mix(vec3(lum(x)),x,1.26);
   x=mat3(1.196879,-.0528969,-.0529716,-.0980209,1.1519031,-.0980435,-.0990297,-.0989612,1.1510737)*x;o=vec4(clamp(x,0.,1.),1.);return;}

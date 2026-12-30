@@ -43,9 +43,9 @@ void main(){
  if(li==3||li==2){ // paint that comes off, first in large sheets and then down to the brick
   float st=mod(wp.z-.15,3.3),da=li==3&&wall?smoothstep(1.345,1.335,st):0.;alb*=mix(vec3(1.),vec3(.38,.56,.50),da);
   alb*=mix(1.,.45,(li==3&&wall)?smoothstep(.022,.014,abs(st-1.35)):0.);
-  float m=big.r*.62+mid.g*.40+fine.b*.10+(ht-.5)*.10+(li==3?.02:-.12)+.07*smoothstep(.5,0.,st)*float(wall),k=smoothstep(.635,.650,m);
-  if(k>0.){vec2 u2=uv/TL[2];vec3 A2=textureGrad(rA,vec3(u2,li==3?2.:4.),dx/TL[2],dy/TL[2]).rgb,C2=textureGrad(rN,vec3(u2,li==3?2.:4.),dx/TL[2],dy/TL[2]).rgb;
-   alb=mix(alb,A2*(li==3?.85:1.)*mix(.45,1.,smoothstep(.65,.68,m)),k);g=mix(g,(C2.xy*2.-1.)*1.2,k);rough=mix(rough,.92,k);}
+  float m=big.r*.62+mid.g*.40+fine.b*.10+(ht-.5)*.10+(wall?(li==3?-.015:-.05):-.05)+.07*smoothstep(.5,0.,st)*float(wall),k=smoothstep(.635,.650,m);
+  if(k>0.){float un=wall?(li==3?2.:4.):0.;vec2 u2=uv/TL[int(un)];vec3 A2=textureGrad(rA,vec3(u2,un),dx/TL[int(un)],dy/TL[int(un)]).rgb,C2=textureGrad(rN,vec3(u2,un),dx/TL[int(un)],dy/TL[int(un)]).rgb;
+   alb=mix(alb,A2*(wall?(li==3?.85:.8):1.15)*mix(.45,1.,smoothstep(.65,.68,m)),k);g=mix(g,(C2.xy*2.-1.)*1.2,k);rough=mix(rough,.92,k);}
   else alb*=mix(1.18,1.,smoothstep(.60,.632,m)*.0+step(m,.622)); // the lifted rim catches the light
  }
  if(li<=4||li==9){ // water runs down from every ledge; dirt gathers where nobody walks
@@ -64,7 +64,7 @@ void main(){
  alb*=mix(1.,.55,wet);rough=mix(rough,.07,smoothstep(.4,1.,wet));g*=1.-smoothstep(.5,1.,wet);f0=mix(f0,.03,wet);
  g=clamp(g,vec2(-.95),vec2(.95));vec3 gn=normalize(vec3(g,1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
  vec3 E=texture(rL,lm).rgb;E*=E*3.;vec3 W=texture(rW,lm).rgb;float cav=mix(1.,.62+.38*smoothstep(.0,.55,ht),1.-wet);
- float open=sat(lum(E)*1.6-.2)*step(.0,1.);
+ float open=sat(lum(E)*1.6-.2)*step(-.2,N.z);
  o=shine(wp,N,gn,V,T,B,alb,n,rough,f0,cav,E,W.xy*2.-1.,W.b,li==1?sat(open+.25*wet):open);}
 )";
 inline const char* kRealGroundV = R"(
@@ -97,13 +97,21 @@ in vec2 t;out vec4 o;
 void main(){vec4 q=ivp*vec4(t*2.-1.,1.,1.);vec3 d=normalize(q.xyz/q.w);vec3 c=skyAt(d,0.);c=mix(fogCol.rgb,c,smoothstep(-.05,-.004,d.z));
  c+=sunCol.rgb*smoothstep(.99990,.99996,dot(d,sun.xyz))*30.;o=vec4(c,0.);}
 )";
+// The camera opens up in the dark like every FPV camera: one pixel that follows the brightness of the picture.
+inline const char* kRealEyeF = R"(
+in vec2 t;out vec4 o;uniform sampler2D uCol;
+void main(){float s=0.,w=0.;for(int i=0;i<64;i++){vec2 u=fract(vec2(float(i)+.5,float(i)*24.+.5)/vec2(64.,39.)+eye.w*vec2(.37,.61));float k=1.2-dot(u-.5,u-.5)*2.;s+=log(clamp(lum(textureLod(uCol,u,0.).rgb),.002,4.))*k;w+=k;}
+ o=vec4(clamp(pow(.20/exp(s/w),.72),.85,9.));}
+)";
 }  // namespace fpv::glsl
 namespace fpv {
 namespace {
 struct RealGL {
   uint32_t uid = 0;
   int size = 0;
-  Prog wall, ground, sky;
+  Prog wall, ground, sky, eye;
+  Tex open;  // how far the camera has opened up
+  bool fresh = true;
   GLuint vao = 0, vbo = 0, colour = 0, relief = 0;
   int n = 0;
   Tex light, way, gLight, gWay, cover, pano;
@@ -112,8 +120,6 @@ struct RealGL {
   float turn = 0;
   double rimZ = 0;
   std::vector<Buf> apron;
-  double open = 1;  // how much of the sky the camera sees, for its exposure
-  double nextLook = 0, want = 1;
 } R;
 const char* const kLayer[13] = {"concrete", "floor", "plaster", "office", "brick", "rust",   "sheet",
                                 "wood",     "tiles", "roof",    "rubble", "asphalt", "grass"};
@@ -136,6 +142,7 @@ void realBuild(const World& w) {
     std::string VC = C;
     for (size_t q; (q = VC.find("gl_FragCoord")) != std::string::npos;) VC.replace(q, 12, "vec4(0.)");
     R.wall = link(VC + kRealV, C + kRealLight + kRealF), R.ground = link(VC + kRealGroundV, C + kRealLight + kRealGroundF);
+    R.eye = link(kFull, C + kRealEyeF), R.open = tex(1, 1, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false);
     R.sky = link(kFull, C + kRealLight + kRealSkyF);
   }
   const int size = S.o.texSize <= 512 ? 512 : 1024;
@@ -201,7 +208,7 @@ void realBuild(const World& w) {
     }
   }
   if (R.uid == w.uid) return;
-  R.uid = w.uid;
+  R.uid = w.uid, R.fresh = true;
   const RealLayout L = realLayout(w);
   const RealMesh m = realMesh(w, L);
   R.n = (int)m.v.size();
@@ -260,24 +267,18 @@ void realBuild(const World& w) {
   const V3 sun = w.theme.sun;
   R.turn = float(w.theme.skySun / 360 + std::atan2(sun.y, sun.x) / (2 * kPi));
 }
-void realFrame(const World& w, double dt, FrameData& fr) {
+void realFrame(FrameData& fr) {
   for (int i = 0; i < 3; i++) fr.skyTop[i] = R.skyTop[i], fr.skyLow[i] = R.skyLow[i], fr.fogCol[i] = R.fog[i];
   fr.sunCol[0] = 3.23f, fr.sunCol[1] = 2.87f, fr.sunCol[2] = 2.05f;
-  // The camera opens up inside, like every FPV camera does.
-  if ((R.nextLook -= dt) <= 0) {
-    R.nextLook = .1;
-    int free_ = 0;
-    const int n = 32;
-    for (int i = 0; i < n; i++) {
-      const double z = 1 - (i + .5) / n * 1.15, a = i * 2.39996, s = std::sqrt(std::max(0., 1 - z * z));
-      double t;
-      V3 k;
-      Color3 c;
-      free_ += !w.raycast(S.eye, {s * std::cos(a), s * std::sin(a), z}, 60, t, k, c);
-    }
-    R.want = clampv(double(free_) / n / .55, 0., 1.);
-  }
-  R.open += (R.want - R.open) * std::min(1., dt * 2.2);
+}
+void realEye(double dt) {
+  target(S.fAny, R.open.id, 1, 1);
+  R.eye.use(), R.eye.tex("uCol", 0, S.col.id);
+  glEnable(GL_BLEND), glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+  glBlendColor(0, 0, 0, R.fresh ? 1.f : (float)std::min(1., dt * 3.5));
+  full();
+  glDisable(GL_BLEND), glBlendColor(0, 0, 0, 0);
+  R.fresh = false;
 }
 void realDraw() {
   auto common = [&](Prog& p, GLuint l, GLuint way) {

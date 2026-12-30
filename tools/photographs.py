@@ -46,7 +46,7 @@ for ours, (n, a, b) in LAYERS.items():
     h = Image.fromarray((np.clip((h - lo) / max(hi - lo, 1e-6), 0, 1) * 255).astype(np.uint8)).resize((b, b), Image.LANCZOS)
     r, g, _ = nor.split()
     save(Image.merge('RGB', (r, g, h)), ours + '_n.jpg', 84)
-hdr = cv2.imread(get(f'HDRIs/hdr/2k/{SKY}_2k.hdr'), -1)[..., 2::-1].astype(np.float64)
+hdr = cv2.imread(get(f'HDRIs/hdr/4k/{SKY}_4k.hdr'), -1)[..., 2::-1].astype(np.float64)
 H, W = hdr.shape[:2]
 lum = hdr @ np.array([.2126, .7152, .0722])
 gain = .42 / np.median(lum[:H // 2 - 40])
@@ -63,6 +63,6 @@ soft = np.minimum(hdr, np.maximum(1, 4 / np.maximum(lum, 1e-9) * 1)[..., None] *
 bake = cv2.resize(np.where((d < 3)[..., None], np.median(hdr[(d > 3) & (d < 5)], axis=0), np.minimum(hdr, 8)).astype(np.float32), (512, 256), interpolation=cv2.INTER_AREA)
 with open(os.path.join(cache, 'sky.pfm'), 'wb') as f:
     f.write(b'PF\n512 256\n-1.0\n' + bake[::-1].astype('<f4').tobytes())
-top = soft[:H * 9 // 16]
-save(Image.fromarray((np.sqrt(np.clip(top / 4, 0, 1)) * 255 + .5).astype(np.uint8)), 'sky.jpg', 86)
+top = soft[:H * 9 // 16]  # below that is always ground
+save(Image.fromarray((np.sqrt(np.clip(top / 4, 0, 1)) * 255 + .5).astype(np.uint8)), 'sky.jpg', 80)
 print('total %.2f MB' % (total / 1e6))
