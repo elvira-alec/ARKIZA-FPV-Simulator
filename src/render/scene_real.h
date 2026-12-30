@@ -25,7 +25,8 @@ static struct {
   } walls, floor, dome, things;
   int first[kReals + 1] = {}, near_ = 0;  // corners of the map itself, the land around follows
   float haze[3] = {};
-  double open = 1, want = 1, look = 0, last = 0;
+  double open = 0, want = 0, look = 0, last = 0;  // how bright the view is, as a logarithm
+  bool start = true;
 } gR;
 constexpr double kLowLight = 5;  // brightest value of the folded light
 const V3 kLowSun{3.23, 2.87, 2.05};
@@ -128,7 +129,7 @@ void lowFree() {
   }
 }
 void lowBuild(const World& w) {
-  gR.uid = w.uid, gR.ok = false;
+  gR.uid = w.uid, gR.ok = false, gR.start = true, gR.look = 0;
   if (w.light.empty()) return gOpt.game ? lowFree() : void();
   const std::string dir = w.light + "/";
   Picture lp = loadPicture(dir + "light.jpg"), wp = loadPicture(dir + "way.jpg"), gl = loadPicture(dir + "ground.jpg"),
@@ -376,25 +377,41 @@ void lowBuild(const World& w) {
   gR.ok = true;
 }
 void lowDraw(const World& w) {
-  // The camera opens up where it sees little sky. A few rays ten times a second are enough to know.
+  // The camera answers to how bright the view is, like the one of the other levels. Reading the picture back would make a small
+  // computer wait, a few rays ten times a second are enough to know: is it sky, in the sun or in the shade.
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(),
                dt = clampv(now - gR.last, 0., 1.);
   gR.last = now;
   if ((gR.look -= dt) <= 0) {
     gR.look = .1;
-    int seen = 0;
-    const int n = 20;
-    for (int i = 0; i < n; i++) {
-      const double z = 1 - (i + .5) / n * 1.15, a = i * 2.39996, s = std::sqrt(std::max(0., 1 - z * z));
-      double t;
-      V3 k;
-      Color3 c;
-      seen += !w.raycast(gEye, {s * std::cos(a), s * std::sin(a), z}, 60, t, k, c);
+    double t;
+    V3 k;
+    Color3 c;
+    int sky = 0;
+    for (int i = 0; i < 12; i++) {
+      const double z = 1 - (i + .5) / 12 * 1.05, a = i * 2.39996, s = std::sqrt(std::max(0., 1 - z * z));
+      sky += !w.raycast(gEye, {s * std::cos(a), s * std::sin(a), z}, 60, t, k, c);
     }
-    gR.want = clampv(double(seen) / n / .5, 0., 1.);
+    const double open = clampv(sky / 6., .02, 1.);  // light of the sky that gets here
+    const V3 f = norm({gMvp[3], gMvp[7], gMvp[11]}), x = norm({gMvp[0], gMvp[4], gMvp[8]}), y = cross(x, f);
+    double sum = 0;
+    for (int i = 0; i < 24; i++) {
+      const V3 d = norm(f + x * (((i % 6) + .5) / 3 - 1) * 1.1 + y * ((i / 6 + .5) / 2 - 1) * .65);
+      double l = .55;
+      if (w.raycast(gEye, d, 200, t, k, c)) {
+        double far_;
+        V3 n;
+        Color3 q;
+        const double nl = dot(k, w.theme.sun);
+        const bool lit = nl > 0 && !w.raycast(gEye + d * t + k * .05, w.theme.sun, 120, far_, n, q);
+        l = toLight(int(.3 * c.r + .6 * c.g + .1 * c.b)) * (.40 * open + (lit ? 2.8 * nl : 0));
+      }
+      sum += std::log(clampv(l, .004, 2.));
+    }
+    gR.want = sum / 24;
   }
-  gR.open += (gR.want - gR.open) * (1 - std::exp(-dt * 2.5));
-  const float bright = float(1.05 + 9 * std::pow(1 - gR.open, 3.5));
+  gR.open += (gR.want - gR.open) * (gR.start ? 1 : 1 - std::exp(-dt * 3.5)), gR.start = false;
+  const float bright = (float)std::min(8., .33 * std::exp(-.5 * gR.open + .7 * std::max(0., -3.2 - gR.open)));  // fitted to the level High on six maps
   rlEnableShader(gR.shader);
   Matrix M{};
   const float* d = gMvp;

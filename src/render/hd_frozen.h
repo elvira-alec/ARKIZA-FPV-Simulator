@@ -42,15 +42,17 @@ vec3 skyAt(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,
 )";
 inline const char* kFrozenV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) in vec2 aA;layout(location=7) in vec4 aC;layout(location=8) in vec4 aM;
-uniform float TL[13];out vec3 uv;out vec3 at_;out vec3 tint;flat out float own;flat out float pane;out vec3 v;
-void main(){v=aP-eyeM();pane=aM.w;float l=floor(aM.x*255.+.5);uv=vec3(aUv/TL[int(l)],l);at_=vec3(aA,floor(aM.y*255.+.5));own=aM.z;tint=aC.rgb;tint*=tint*tint*8.;gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
+uniform float TL[13];out vec3 uv;out vec3 at_;out vec3 tint;flat out float own;flat out float pane;out vec3 v;out vec3 wp;out vec2 lm;
+void main(){v=aP-eyeM();pane=aM.w;float l=floor(aM.x*255.+.5);uv=vec3(aUv/TL[int(l)],l);at_=vec3(aA,floor(aM.y*255.+.5));own=aM.z;wp=aP;lm=(aC.rg*256.+aC.ba)*(255./65535.);tint=aC.rgb;tint*=tint*tint*8.;if(pane>.3&&pane<.7)tint=vec3(1.);gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
 )";
 inline const char* kFrozenF = R"(
-in vec3 uv;in vec3 at_;in vec3 tint;flat in float own;flat in float pane;in vec3 v;out vec4 o;uniform sampler2DArray rA;uniform vec3 rMean[13];uniform float fine_;
+in vec3 uv;in vec3 at_;in vec3 tint;flat in float own;flat in float pane;in vec3 v;in vec3 wp;in vec2 lm;uniform sampler2D rL;out vec4 o;uniform sampler2DArray rA;uniform vec3 rMean[13];uniform float fine_;
 void main(){float d=length(v);vec3 c;vec2 dx=dFdx(uv.xy),dy=dFdy(uv.xy);
  if(own>.5)c=textureGrad(rA,uv,dx,dy).rgb/rMean[int(uv.z)];
- else{c=thaw(texture(uIce,at_,-.6).r,texture(uTone,at_).rg);float k=pane>.5?0.:sat(1.6-d*.13);
-  if(pane>.5){vec3 N=normalize(cross(dFdx(v),dFdy(v))),R=reflect(v/d,N);float fr=.045+.955*pow(1.-min(abs(dot(N,v))/d,1.),5.);c=c*(1.-fr)+skyAt(vec3(R.xy,abs(R.z)),1.5)*smoothstep(-.03,.10,R.z)*fr*1.15;} // the sky in a pane moves with the pilot, so it cannot be painted
+ else{c=thaw(texture(uIce,at_,-.6).r,texture(uTone,at_).rg);float k=pane>.7?0.:sat(1.6-d*.13);
+  if(pane>.3&&pane<.7){float wet=smoothstep(.565,.61,texture(uNoise,wp.xy*.052+.21).r*.7+texture(uNoise,wp.xy*.19+.37).r*.25); // floors where the roof lets the rain in
+   if(wet>0.){k*=1.-wet;vec3 E=texture(rL,lm).rgb;E*=E*E*3.;vec3 R=v/d;R.z=abs(R.z);c+=mix(E*.8,skyAt(R,1.5),sat(lum(E)*1.3-.25))*(.03+.97*pow(1.-clamp(R.z,.02,1.),5.))*.89*wet;}}
+  if(pane>.7){vec3 N=normalize(cross(dFdx(v),dFdy(v))),R=reflect(v/d,N);float fr=.045+.955*pow(1.-min(abs(dot(N,v))/d,1.),5.);c=c*(1.-fr)+skyAt(vec3(R.xy,abs(R.z)),1.5)*smoothstep(-.03,.10,R.z)*fr*1.15;} // the sky in a pane moves with the pilot, so it cannot be painted
 if(k>0.){vec3 g=textureGrad(rA,uv,dx,dy).rgb/max(textureLod(rA,uv,fine_).rgb,.004);c*=mix(1.,clamp(lum(g),.55,1.7),k);}} // close by the photograph adds what the frozen picture is too coarse for
  o=vec4(c*tint,.5);}
 )";
@@ -62,8 +64,10 @@ in vec3 wp;out vec4 o;uniform sampler2DArray rA;uniform sampler2D rCover;uniform
 void main(){vec2 p=wp.xy;float d=length(eyeM()-wp);vec2 q=p/place.x;bool in_=max(abs(q.x),abs(q.y))<.998;vec2 dx=dFdx(p),dy=dFdy(p);vec3 c;
  if(in_){vec2 s=step(0.,q),f=(q+1.-s)*(1.-2.*place.z)+place.z;float e=(1.-2.*place.z)/place.x;vec3 a=vec3(f,place.y+s.x+s.y*2.);c=thaw(textureGrad(uIce,a,dx*e,dy*e).r,textureGrad(uTone,a,dx*e,dy*e).rg);}
  else{float e=.5/place.w;vec3 a=vec3(p*e+.5,place.y+4.);c=thaw(textureGrad(uIce,a,dx*e,dy*e).r,textureGrad(uTone,a,dx*e,dy*e).rg);}
- float k=sat(1.5-d*.055);
- if(k>0.){vec4 w=textureLod(rCover,p/terr.x*.5+.5,0.);int l=w.x>max(w.y,w.z)?11:w.y>w.z?10:12;vec2 u=(p+vec2(sin(p.y*.13)+sin(p.x*.053+p.y*.031),sin(p.x*.11+1.)+sin(p.y*.047-p.x*.037))*1.1)/TL[l];
+ float k=sat(1.5-d*.055);vec4 w=in_?textureLod(rCover,p/terr.x*.5+.5,0.):vec4(0.);
+ if(w.a>.3){float wet=smoothstep(.45,.62,w.a+.25*(texture(uNoise,p*.13+.2).r-.5)-.06*(1.-w.a))*sat(1.-w.z*2.);vec3 V=(eyeM()-wp)/d,R=reflect(-V,vec3(0.,0.,1.)); // the sky in a puddle moves with the pilot
+  if(wet>0.)c+=skyAt(R,1.35)*(.022+.978*pow(1.-clamp(V.z,.02,1.),5.))*.92*wet;k*=1.-wet;}
+ if(k>0.){int l=w.x>max(w.y,w.z)?11:w.y>w.z?10:12;vec2 u=(p+vec2(sin(p.y*.13)+sin(p.x*.053+p.y*.031),sin(p.x*.11+1.)+sin(p.y*.047-p.x*.037))*1.1)/TL[l];
   vec3 g=textureGrad(rA,vec3(u,l),dx/TL[l],dy/TL[l]).rgb;c*=mix(1.,clamp(lum(g)/max(lum(textureLod(rA,vec3(u,l),fine_).rgb),.004),.5,1.8),k);}
  o=vec4(c,.5);}
 )";
@@ -120,7 +124,7 @@ void freezeMap() {
       pf.replace(q, a.size(), b);
     }
     I.pane = link(VC + kFreezePaneV, C + kRealSun + kRealLight + pf);
-    I.wall = link(VC + kFrozenV, C + kThaw + kFrozenSky + kFrozenF), I.ground = link(VC + kFrozenGroundV, C + kThaw + kFrozenGroundF);
+    I.wall = link(VC + kFrozenV, C + kThaw + kFrozenSky + kFrozenF), I.ground = link(VC + kFrozenGroundV, C + kThaw + kFrozenSky + kFrozenGroundF);
     I.thing = link(VC + kThingV, C + kFrozenThingF);
   }
   iceFree();
@@ -504,6 +508,13 @@ void freezeMap() {
     const V3 n = norm({a.n[0] / 127., a.n[1] / 127., a.n[2] / 127.});
     if (!piece && dot(n, F.n) > .999) {
       o.c[0] = o.c[1] = o.c[2] = root(1);
+      if (a.m[0] == 1 && F.n.z > .5 && w.photoTrees && !isPane[ci]) {  // may be wet: the place in the light picture instead of a tint
+        o.m[3] = 128;
+        for (int q = 0; q < 2; q++) {
+          const int at_ = int(clampv(double(a.lm[q]), 0., 1.) * 65535 + .5);
+          o.c[q] = uint8_t(at_ >> 8), o.c[q + 2] = uint8_t(at_);
+        }
+      }
       continue;
     }
     double e[3] = {.4, .4, .4}, s = 1;
@@ -557,7 +568,7 @@ void frozenDraw() {
     glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
     p.f("fine_", (float)std::max(0., std::log2(S.o.texSize / 2.5 / dens)));  // the step of the photograph as coarse as the frozen picture
   };
-  common(I.wall, I.dens);
+  common(I.wall, I.dens), I.wall.tex("rL", 3, R.light.id);
   glEnable(GL_CULL_FACE);
   realWalls(S.full, true, reliefReach());
   glDisable(GL_CULL_FACE);

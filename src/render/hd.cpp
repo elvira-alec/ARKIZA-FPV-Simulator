@@ -467,6 +467,12 @@ void buildThings(const World& w) {
       const float l = .3f * t.i.c[0] + .6f * t.i.c[1] + .1f * t.i.c[2], own[3] = {.86f, 1, .55f};
       for (int k = 0; k < 3; k++) t.i.c[k] = (l * own[k] * .6f + t.i.c[k] * .4f) * .72f;
     }
+    for (double k : {.45, .7, .95}) {  // does a house or another tree keep the sun away
+      double far_;
+      V3 n;
+      Color3 c;
+      t.i.s[3] += w.raycast(p.pos + V3{0, 0, h * k} + w.theme.sun * (std::max(r, h * .5) * 1.4), w.theme.sun, 160, far_, n, c) ? 0.f : 1 / 3.f;
+    }
     double R = r * 1.5;
     t.lo = p.pos - V3{R, R, .5}, t.hi = p.pos + V3{R, R, h * 1.1};
     S.trees.push_back(t);
@@ -772,6 +778,7 @@ void drawPlants(Prog& pr, const Mat4& cull, bool persp, bool mirror, int lodBias
     auto it = S.plants.find(key);
     if (it == S.plants.end())
       it = S.plants.emplace(key, upload(hd::plant(char(key / 100), key / 10 % 10, key % 10, std::min(S.o.trees, 2)))).first;
+    pr.f("crown", float(it->second.lo.z * .4 + it->second.hi.z * .6), float(std::max({it->second.hi.x, it->second.hi.y, (it->second.hi.z - it->second.lo.z) * .45, .05})));
     glBindVertexArray(it->second.vao);
     glBindBuffer(GL_ARRAY_BUFFER, S.instBuf);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(v.size() * sizeof(Inst)), v.data(), GL_STREAM_DRAW);
@@ -782,7 +789,6 @@ void drawPlants(Prog& pr, const Mat4& cull, bool persp, bool mirror, int lodBias
     }
     glDrawArraysInstanced(GL_TRIANGLES, 0, it->second.n, (GLsizei)v.size());
   }
-  (void)pr;
 }
 double away(V3 lo, V3 hi) {
   const V3 d{std::max({lo.x - S.eye.x, S.eye.x - hi.x, 0.0}), std::max({lo.y - S.eye.y, S.eye.y - hi.y, 0.0}), 0};
@@ -950,7 +956,7 @@ const char* hdStart() {
     for (size_t q; (q = VC.find("gl_FragCoord")) != std::string::npos;) VC.replace(q, 12, "vec4(0.)");
     S.mat = link(F, kMaterials), S.noise = link(F, kNoise);
     S.stat = link(VC + kStaticV, C + kSurfaceF), S.terr = link(VC + kStaticV, C + "#define TERRAIN\n" + kSurfaceF);
-    S.plant = link(VC + kPlantV, C + kSurfaceF), S.grass = link(VC + kGrassV, C + kSurfaceF);
+    S.plant = link(VC + kPlantV, C + "#define PLANT\n" + kSurfaceF), S.grass = link(VC + kGrassV, C + kSurfaceF);
     S.sOnly = link(VC + kStaticV, C + "void main(){}"), S.sDepth = link(VC + kStaticV, C + kDepthF),
     S.pDepth = link(VC + kPlantV, C + kDepthF);
     S.sky = link(F, C + kSkyF), S.water = link(VC + kWaterV, C + kWaterF), S.ao = link(F, C + kAoF), S.rays = link(F, C + kRaysF);
@@ -1235,6 +1241,7 @@ static void draw() {
   glBindTexture(GL_TEXTURE_2D, S.bloom[0].id);
   glUniform1i(resolve.at("uBloom"), 14);
   if (realMap(*S.world)) resolve.tex("uEye", 13, R.open.id);
+  resolve.f("haze", frozen() ? 1.f : 0.f);
   resolve.f("veil", S.o.bloom * .02f), resolve.f("contact", S.o.shadows > 3);
   resolve.f("k", !S.o.ao ? 0.f : S.traced && S.o.rayLight ? .5f : 1.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f, S.o.exposure * .0056f * gameEye(*S.world, S.dt));
   full();

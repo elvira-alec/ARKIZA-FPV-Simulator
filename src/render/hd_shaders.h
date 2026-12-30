@@ -39,7 +39,8 @@ float cascade(int c,vec3 wp,vec3 n,float rot,int taps){
  float s=0.;for(int i=0;i<taps;i++){if(i==6&&(s<.001||s>5.999))return s/6.; // all in light or all in shadow, as almost everywhere: no need to ask on
   s+=texture(uSm,vec4(p.xy+R*PD[i]*r,float(c)+o5.x,p.z-.00025));}
  return s/float(taps);}
-float sunVis(vec3 wp,vec3 n){float cs=cloudShade(wp);if(o1.x<.5)return cs;
+float shade_=1.; // worked out before the flight, for levels without a shadow map
+float sunVis(vec3 wp,vec3 n){float cs=cloudShade(wp);if(o1.x<.5)return cs*shade_;
  float rot=igt(gl_FragCoord.xy)*6.2832;int taps=o1.x<1.5?4:o1.x<2.5?8:16;
  float s=cascade(0,wp,n,rot,taps);if(s<0.)s=cascade(1,wp,n,rot,taps);return (s<0.?1.:s)*cs;}
 vec3 skyBase(vec3 d){float z=max(d.z,0.);vec3 c=mix(skyLow.rgb,skyTop.rgb,pow(z,.55));c=mix(fogCol.rgb,c,smoothstep(-.02,.16,d.z));
@@ -192,13 +193,14 @@ void main(){wp=aP;vn=aN;vt=aT;uv=aUv;vc=aC;vm=vec4(floor(aM.x*255.+.5),aM.yzw);
 )";
 inline const char* kPlantV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec3 aUv;layout(location=2) in vec3 aN;layout(location=3) in vec3 aT;layout(location=4) in vec4 aC;layout(location=5) in vec4 aM;
-layout(location=6) in vec4 iP;layout(location=7) in vec4 iS;layout(location=8) in vec4 iC;
+layout(location=6) in vec4 iP;layout(location=7) in vec4 iS;layout(location=8) in vec4 iC;uniform vec2 crown; // middle and size of the plant
 out vec3 wp;out vec3 vn;out vec3 vt;out vec3 uv;out vec4 vc;out vec4 vm;uniform float depthPass;uniform mat4 lm;
 void main(){float c=cos(iP.w),s=sin(iP.w);mat2 R=mat2(c,s,-s,c);vec3 p=aP*vec3(iS.x,iS.x,iS.y);p.xy=R*p.xy;
  float t=eye.w,ph=iS.z*6.28;
  if(o3.y>0.){vec2 w=vec2(sin(t*1.1+ph+iP.x*.05),cos(t*.9+ph+iP.y*.05))*.5+vec2(sin(t*2.7+ph),0.)*.2;p.xy+=w*o3.y*aM.z*aM.z*.45;p+=aM.y*o3.y*.05*sin(t*vec3(4.1,3.7,5.3)+aP.yzx*3.+ph);}
  wp=iP.xyz+p;vn=vec3(R*aN.xy,aN.z);vt=vec3(R*aT.xy,aT.z);uv=aUv;vm=vec4(floor(aM.x*255.+.5),aM.y,1.,0.);
  vc=vec4(aM.y>.5?iC.rgb*(aC.rgb*2.):aC.rgb,1.);
+ if(o1.x<.5){vec3 r=vec3(aP.xy,aP.z-crown.x)/crown.y;r.xy=R*r.xy;float l=length(r);vm.w=iS.w*mix(.10,1.,smoothstep(-.25,.70,dot(r,sun.xyz)));vm.z=mix(.15,1.,smoothstep(.25,.95,l+.25*r.z));} // the crown shades itself: bright towards the sun, dark inside
  if(depthPass>.5){gl_Position=lm*vec4(wp,1.);return;}
  vec3 q=wp;if(o3.z>.5)q.z=2.*sun.w-q.z;gl_Position=vp*vec4(q-eye.xyz,1.);}
 )";
@@ -234,6 +236,10 @@ void surf(float L,vec2 u,vec3 N,vec3 T,vec3 V,float d,float bump,inout vec3 alb,
  vec4 A=textureGrad(uA,vec3(u,L),dx,dy),C=textureGrad(uB,vec3(u,L),dx,dy);
  alb*=mix(vec3(1.),mix(A.rgb*2.,sqrt(A.rgb*2.),.45*o4.x),o3.x);vec2 g=(C.xy*2.-1.)*bump*o3.x*(L==0.?.45:1.);n=normalize(T*g.x+B*g.y+N*sqrt(max(1.-dot(g,g),.05)));rg=C.a;ht=C.b;cav=mix(1.,(L==0.?.8:.55)+(L==0.?.2:.45)*smoothstep(.15,.6,C.b),o3.x*(1.-.35*o4.x));}
 void main(){
+#ifdef PLANT
+ shade_=vm.w;
+#endif
+
  if(o3.z>.5&&wp.z<sun.w-.02)discard;
  vec3 E=eye.xyz;if(o3.z>.5)E.z=2.*sun.w-E.z;vec3 V=E-wp;float d=length(V);V/=d;
  vec3 N=normalize(vn),T=normalize(vt-N*dot(vt,N)+1e-5),n,alb=real(pow(vc.rgb,vec3(2.2)));float rg=.85,cav=1.,f0=.035,thin=0.,ht=.5;
@@ -259,7 +265,7 @@ void main(){
  float L=floor(vm.x+.5); // blended across the triangle it is only almost a whole number
  if(vm.y>.5){ // leaf card
   bool small=abs(L-13.)<.5&&o4.z*o4.w>.5;vec2 lu=small?fract(uv.xy*2.):uv.xy,ld=small?vec2(2.):vec2(1.);vec4 A=textureGrad(uA,vec3(lu,L),dFdx(uv.xy)*ld,dFdy(uv.xy)*ld);vec2 fx=fwidth(uv.xy)*ld*float(textureSize(uA,0).x);A.a*=1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*(L==14.?.75:.35);if(A.a<.45)discard;alb*=A.rgb*2.;n=N;thin=1.;rg=.62;f0=.04;cav=.55+.45*vm.z;if(!gl_FrontFacing&&L<14.5)n=normalize(N+V*.3);
-  if(o4.z*o4.w>.5&&L<14.5){alb*=1.55*mix(vec3(1.12,.98,.80),vec3(.92,1.,.88),texture(uNoise,wp.xy*.07+wp.z*.05).g);rg=.8;if(o1.x<.5)alb*=mix(.22,.72,vm.z);} // leaves let the sky through
+  if(o4.z*o4.w>.5&&L<14.5){alb*=1.55*mix(vec3(1.12,.98,.80),vec3(.92,1.,.88),texture(uNoise,wp.xy*.07+wp.z*.05).g);rg=.8;} // leaves let the sky through
   if(L>14.5&&L<15.5){alb=pow(vc.rgb,vec3(2.2))*A.rgb*1.8;vec4 s=texture(uSplat,(wp.xy/terr.x)*.5+.5);cav=.35+.65*vc.a;n=normalize(mix(vec3(0,0,1),N,.35));}
  }else if(vm.z>.5&&L>18.5){ // window pane: slightly wavy glass in front of a dark room
   vec3 q=texture(uNoise,vec2(wp.x+wp.y,wp.z)*.09).rgb-.5,R=reflect(-V,N);n=normalize(N+q*.12);o=light(wp,n,N,V,alb*.22,.05,.26,0.,1.);
@@ -382,7 +388,7 @@ void main(){vec2 e=k.xy;vec3 c=texture(uTex,t).rgb*4.;c+=texture(uTex,t+e).rgb+t
  if(k.z>0.){float l=max(c.r,max(c.g,c.b));c=min(c,vec3(12.))*smoothstep(k.z,k.z*2.2,l);}o=vec4(c,k.w);}
 )";
 inline const char* kResolveF = R"(
-in vec2 t;flat in vec3 glare;out vec4 o;uniform sampler2D uCol,uDep,uAo,uRays,uBloom,uEye;uniform vec4 k; // ao, rays, bloom, exposure
+in vec2 t;flat in vec3 glare;out vec4 o;uniform float haze;uniform sampler2D uCol,uDep,uAo,uRays,uBloom,uEye;uniform vec4 k; // ao, rays, bloom, exposure
 uniform float contact;
 #ifdef TRACED
 uniform sampler2D gM;uniform float lens;
@@ -414,7 +420,9 @@ c.rgb*=mix(1.,ao,mix(.25,1.,c.a));
 #ifdef TRACED
  float seen=pow(texture(gM,t).z,3.)*4.;c.rgb=mix(skyLow.rgb*(z<.99999?min(seen*1.2,1.):1.),c.rgb,mix(1.,texture(uRays,t).a,k.y)); // mist takes the light of its surroundings
 #endif
- c.rgb+=texture(uRays,t).rgb*k.y*mix(.6,.34,o4.z*step(.5,o4.w));c.rgb+=texture(uBloom,t).rgb*k.z;
+ c.rgb+=texture(uRays,t).rgb*k.y*mix(.6,.34,o4.z*step(.5,o4.w));
+ if(haze>0.){float mu=dot(p/d,sun.xyz);c.rgb+=sunCol.rgb*haze*min(d,130.)*(.4784/(4.*PI*pow(1.5184-1.44*mu,1.5))+.035)*.0016;} // sunlit air in one step, without the beams
+ c.rgb+=texture(uBloom,t).rgb*k.z;
  if(glare.z>0.){vec2 r=(t-glare.xy)*vec2(res.x*res.w,1.);float a=dot(r,r);c.rgb+=sunCol.rgb*glare.z*(.040/(1.+a*70.)+.012/(1.+a*9.)+.020/(1.+a*30.+abs(r.x*r.y)*2600.));} // veil and star of a small lens
 #ifdef TRACED
  if(glare.z*lens>0.){vec2 as_=vec2(res.x*res.w,1.),g=(glare.xy-.5)*as_,q2=(t-.5)*as_;float w=glare.z*lens;vec3 f=vec3(0); // light thrown to and fro between the glasses of the lens

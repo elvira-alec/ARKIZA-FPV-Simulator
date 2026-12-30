@@ -47,7 +47,7 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
     o.trees = 3, o.clouds = 3, o.blur = 15;
   if (l == 7)  // looks like extreme and costs next to nothing: nearly everything is worked out before take-off
     o.frozen = 200, o.shadowSize = 1024, o.shadows = o.ao = o.gi = o.rays = o.displacement = 0, o.reflections = 1, o.trees = 1, o.grass = 3, o.water = o.clouds = 1, o.particles = 2,
-    o.fine = 1, o.bloom = 40, o.sharpen = 45, o.lens = 8;
+    o.fine = 1, o.bloom = 40, o.sharpen = 32, o.lens = 8;
   return o;
 }
 const char* hdStart();  // null when ready, otherwise why this computer cannot run it

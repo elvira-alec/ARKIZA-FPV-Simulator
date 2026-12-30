@@ -16,6 +16,8 @@ The newest part is shown in the game when it offers the update. One short line f
 - Finer windows with rooms behind the glass, stone frames, roof edges, gutters and pipes on Extreme, extreme+ and Extreme performance.
 - Water on the photographed maps mirrors the shore, houses and hills. It showed the ground the wrong way up before.
 - extreme+: puddles, glass and water mirror the finished walls, with all stains, wear and windows.
+- Low: the camera adjusts to the light like on the other levels. Sunny places are no longer washed out.
+- Extreme performance: puddles shine, trees shade themselves, sunlit haze in the air, calmer edges.
 - Browser version: build errors fixed.
 - Ultra and Extreme: sharp sun shadows and steady thin edges, Extreme adds grain close up. New graphics setting Fine detail.
 - Missions: always three to choose from, easy, medium and hard, with levels and titles.

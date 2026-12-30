@@ -112,6 +112,10 @@ On a machine without a graphics card painting takes minutes. `FPV_FROZEN=200,2` 
 
 Extreme+ paints the same picture and its rays look into it (`iceBudget()`, `#define ICE` in `hd_trace.h`). A mirror must never rebuild a wall from its layers: whatever the wall shader adds would be missing in the puddle. To check, make the ground a perfect mirror for one test and compare the wall with its reflection. Trees and grass are not in the puddles; the lake shows trees through `tracePlants()`.
 
+What the frozen level cannot paint is added live and must follow the shader of Extreme: sky in panes, sky in puddles (ground and indoor floors), haze (`haze` in `kResolveF`), shade of the trees (`iS.w`, `crown`). Change one, change the other, and compare both levels on the same view, by numbers as well: the mean of a wall in the shade shows more than the eye.
+
+Low has a light meter of its own (`lowDraw`): rays into the view, fitted to the brightness of High on twelve views. Check it again when lights or colours change.
+
 The lake is a second picture painted upside down. Every vertex shader for it needs `turned()` and the clip distance, every pixel shader `eyeM()`; the depth pass must use the same words, or surfaces flicker.
 
 ## Budget
