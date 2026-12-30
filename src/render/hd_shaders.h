@@ -257,7 +257,7 @@ void main(){
  float L=floor(vm.x+.5); // blended across the triangle it is only almost a whole number
  if(vm.y>.5){ // leaf card
   bool small=abs(L-13.)<.5&&o4.z*o4.w>.5;vec2 lu=small?fract(uv.xy*2.):uv.xy,ld=small?vec2(2.):vec2(1.);vec4 A=textureGrad(uA,vec3(lu,L),dFdx(uv.xy)*ld,dFdy(uv.xy)*ld);vec2 fx=fwidth(uv.xy)*ld*float(textureSize(uA,0).x);A.a*=1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*(L==14.?.75:.35);if(A.a<.45)discard;alb*=A.rgb*2.;n=N;thin=1.;rg=.62;f0=.04;cav=.55+.45*vm.z;if(!gl_FrontFacing&&L<14.5)n=normalize(N+V*.3);
-  if(o4.z*o4.w>.5&&L<14.5){alb*=1.55*mix(vec3(1.12,.98,.80),vec3(.92,1.,.88),texture(uNoise,wp.xy*.07+wp.z*.05).g);rg=.8;} // leaves let the sky through
+  if(o4.z*o4.w>.5&&L<14.5){alb*=1.55*mix(vec3(1.12,.98,.80),vec3(.92,1.,.88),texture(uNoise,wp.xy*.07+wp.z*.05).g);rg=.8;if(o1.x<.5)alb*=mix(.22,.72,vm.z);} // leaves let the sky through
   if(L>14.5&&L<15.5){alb=pow(vc.rgb,vec3(2.2))*A.rgb*1.8;vec4 s=texture(uSplat,(wp.xy/terr.x)*.5+.5);cav=.35+.65*vc.a;n=normalize(mix(vec3(0,0,1),N,.35));}
  }else if(vm.z>.5&&L>18.5){ // window pane: slightly wavy glass in front of a dark room
   vec3 q=texture(uNoise,vec2(wp.x+wp.y,wp.z)*.09).rgb-.5,R=reflect(-V,N);n=normalize(N+q*.12);o=light(wp,n,N,V,alb*.22,.05,.26,0.,1.);

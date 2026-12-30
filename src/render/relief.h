@@ -2,7 +2,7 @@
 // bricks behind it, stones that stand out of the wall, dirt and rubble where walls meet the ground. Only drawn: chips lie inside the
 // walls and everything else stands out by a few centimetres, so neither collisions nor the baked light know of it. No OpenGL.
 #pragma once
-#include "real.h"
+#include "trim.h"
 namespace fpv {
 struct ReliefCell {  // a neighbourhood: near by the detailed triangles are drawn, far away the plain ones
   V3 lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
@@ -11,7 +11,8 @@ struct ReliefCell {  // a neighbourhood: near by the detailed triangles are draw
 struct Relief {
   std::vector<RealVtx> v;
   std::vector<ReliefCell> cells;
+  std::vector<GlassVtx> glass;  // panes, when asked for
 };
 // detail: 0 everything, 1 for weak computers: only what changes an outline or a large surface.
-Relief buildRelief(const World&, const RealLayout&, int detail);
+Relief buildRelief(const World&, const RealLayout&, int detail, bool trim = false);  // trim: with the fine shapes of trim.h
 }  // namespace fpv

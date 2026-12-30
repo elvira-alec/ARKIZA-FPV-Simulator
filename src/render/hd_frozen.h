@@ -4,9 +4,13 @@
 namespace fpv::glsl {
 // Places a piece of wall on its spot of the texture instead of in front of the camera.
 inline const char* kFreezeV = R"(
-layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) in vec2 aL;layout(location=3) in vec4 aE;layout(location=4) in vec3 aN;layout(location=5) in vec2 aA;layout(location=6) in vec3 aT;layout(location=7) in vec4 aC;layout(location=8) in vec4 aM;
-uniform vec4 spot;out vec3 wp;out vec2 uv;out vec2 lm;out vec4 ed;flat out vec3 vn;flat out vec3 vt;flat out vec3 vc;flat out float vl;
-void main(){wp=aP;uv=aUv;lm=aL;ed=aE;vn=aN;vt=aT;vc=aC.rgb;vl=floor(aM.x*255.+.5);gl_Position=vec4((aA-spot.xy)*spot.zw*2.-1.,0.,1.);}
+layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) in vec2 aL;layout(location=3) in vec4 aE;layout(location=4) in vec3 aN;layout(location=5) in vec3 aA;layout(location=6) in vec3 aT;layout(location=7) in vec4 aC;layout(location=8) in vec4 aM;
+uniform vec4 spot;invariant gl_Position;out vec3 wp;out vec2 uv;out vec2 lm;out vec4 ed;flat out vec3 vn;flat out vec3 vt;flat out vec3 vc;flat out float vl;
+void main(){wp=aP;uv=aUv;lm=aL;ed=aE;vn=aN;vt=aT;vc=aC.rgb;vl=floor(aM.x*255.+.5);gl_Position=vec4((aA.xy-spot.xy)*spot.zw*2.-1.,aA.z,1.);}
+)";
+inline const char* kFreezePaneV = R"(
+layout(location=0) in vec3 aP;layout(location=1) in vec3 aN;layout(location=2) in vec3 aT;layout(location=3) in vec4 aUv;layout(location=4) in float aS;layout(location=5) in vec4 aE;layout(location=6) in vec3 aA;
+uniform vec4 spot;invariant gl_Position;out vec3 wp;flat out vec3 vn;flat out vec3 vt;out vec4 uv;flat out float vs;flat out float ve;void main(){wp=aP;vn=aN;vt=aT;uv=aUv;vs=aS;ve=aE.x;gl_Position=vec4((aA.xy-spot.xy)*spot.zw*2.-1.,aA.z,1.);}
 )";
 inline const char* kFreezeGroundV = R"(
 layout(location=0) in vec3 aP;layout(location=2) in vec3 aN;uniform vec4 spot;out vec3 wp;out vec3 vn;void main(){wp=aP;vn=aN;gl_Position=vec4((aP.xy-spot.xy)*spot.zw*2.-1.,0.,1.);}
@@ -15,43 +19,54 @@ inline const char* kHalfF = R"(
 in vec2 t;out vec4 o;uniform sampler2D uTex;
 void main(){ivec2 p=ivec2(gl_FragCoord.xy)*2,m=textureSize(uTex,0)-1;o=(texelFetch(uTex,min(p,m),0)+texelFetch(uTex,min(p+ivec2(1,0),m),0)+texelFetch(uTex,min(p+ivec2(0,1),m),0)+texelFetch(uTex,min(p+1,m),0))*.25;}
 )";
-// Four by four pixels become eight bytes (BC1). Cube roots spread the levels the way the eye does.
+// How bright: four by four pixels become eight bytes (RGTC, which every OpenGL 3.3 has) with fine steps in the dark, spread by the cube
+// root the way the eye does. Which colour: two shares of the sum, for four by four pixels at once. BC1 would show red and green spots.
 inline const char* kSqueezeF = R"(
 in vec2 t;out uvec2 o;uniform sampler2D uTex;uniform float div;
-uint pack(vec3 c){uvec3 q=uvec3(clamp(c,0.,1.)*vec3(31.,63.,31.)+.5);return q.r<<11|q.g<<5|q.b;}
-vec3 back(uint v){return vec3(float(v>>11),float((v>>5)&63u),float(v&31u))/vec3(31.,63.,31.);}
-void main(){ivec2 b=ivec2(gl_FragCoord.xy)*4;vec3 c[16];vec3 lo=vec3(1.),hi=vec3(0.),mid=vec3(0.);
- for(int i=0;i<16;i++){vec4 x=texelFetch(uTex,b+ivec2(i&3,i>>2),0);c[i]=pow(clamp(x.rgb*div/4.,0.,1.),vec3(1./3.));lo=min(lo,c[i]);hi=max(hi,c[i]);mid+=c[i]/16.;}
- float rg=0.,bg=0.;for(int i=0;i<16;i++){vec3 d=c[i]-mid;rg+=d.r*d.g;bg+=d.b*d.g;}
- vec3 in_=(hi-lo)/16.;hi-=in_;lo+=in_;if(rg<0.){float s=hi.r;hi.r=lo.r;lo.r=s;}if(bg<0.){float s=hi.b;hi.b=lo.b;lo.b=s;}
- uint a=pack(hi),e=pack(lo);if(a==e){o=uvec2(a|e<<16,0u);return;}
- if(a<e){uint s=a;a=e;e=s;}vec3 A=back(a),B=back(e),D=A-B;float l=dot(D,D);uint m=0u;
- const uint ix[4]=uint[4](1u,3u,2u,0u);
- for(int i=0;i<16;i++){int q=int(clamp(dot(c[i]-B,D)/l,0.,1.)*3.+.5);m|=ix[q]<<uint(i*2);}
- o=uvec2(a|e<<16,m);}
+void main(){ivec2 b=ivec2(gl_FragCoord.xy)*4;float c[16];float lo=1.,hi=0.;
+ for(int i=0;i<16;i++){c[i]=pow(clamp(lum(texelFetch(uTex,b+ivec2(i&3,i>>2),0).rgb)*div/4.,0.,1.),1./3.);lo=min(lo,c[i]);hi=max(hi,c[i]);}
+ uint A=uint(hi*255.+.5),B=uint(lo*255.+.5);o=uvec2(A|B<<8,0u);if(A==B)return;
+ float l=float(B)/255.,r=float(A-B)/255.;
+ for(int i=0;i<16;i++){int q=int(clamp((c[i]-l)/r,0.,1.)*7.+.5);uint v=q==7?0u:q==0?1u:uint(8-q);int at=16+3*i;
+  if(at<32){o.x|=v<<uint(at);if(at>29)o.y|=v>>uint(32-at);}else o.y|=v<<uint(at-32);}
+}
+)";
+inline const char* kToneF = R"(
+in vec2 t;out vec4 o;uniform sampler2D uTex;uniform float from;
+void main(){vec3 c=texelFetch(uTex,ivec2(gl_FragCoord.xy-vec2(0.,from)),0).rgb;float s=c.r+c.g+c.b;o=s>1e-6?vec4(c.r/s,c.b/s,0.,1.):vec4(1./3.,1./3.,0.,1.);}
 )";
 // While flying.
+inline const char* kThaw = R"(
+uniform sampler2DArray uIce,uTone;
+vec3 thaw(float y,vec2 q){vec3 c=vec3(q.x,max(1.-q.x-q.y,0.),q.y);return c*(y*y*y*4./max(lum(c),.01));}
+)";
+inline const char* kFrozenSky = R"(
+uniform sampler2D rSky;uniform float rTurn;
+vec3 skyAt(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,-1.,1.))/PI*16./9.;vec3 c=textureLod(rSky,vec2(u,min(v,.93)),l).rgb;return c*c*4.;}
+)";
 inline const char* kFrozenV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) in vec2 aA;layout(location=7) in vec4 aC;layout(location=8) in vec4 aM;
-uniform float TL[13];out vec3 uv;out vec3 at_;out vec3 tint;flat out float own;out float d;
-void main(){vec3 v=aP-eye.xyz;d=length(v);float l=floor(aM.x*255.+.5);uv=vec3(aUv/TL[int(l)],l);at_=vec3(aA,floor(aM.y*255.+.5));own=aM.z;tint=aC.rgb;tint*=tint*tint*8.;gl_Position=vp*vec4(v,1.);}
+uniform float TL[13];out vec3 uv;out vec3 at_;out vec3 tint;flat out float own;flat out float pane;out vec3 v;
+void main(){v=aP-eye.xyz;pane=aM.w;float l=floor(aM.x*255.+.5);uv=vec3(aUv/TL[int(l)],l);at_=vec3(aA,floor(aM.y*255.+.5));own=aM.z;tint=aC.rgb;tint*=tint*tint*8.;gl_Position=vp*vec4(v,1.);}
 )";
 inline const char* kFrozenF = R"(
-in vec3 uv;in vec3 at_;in vec3 tint;flat in float own;in float d;out vec4 o;uniform sampler2DArray rA,uIce;uniform vec3 rMean[13];uniform float fine_;
-void main(){vec3 c;vec2 dx=dFdx(uv.xy),dy=dFdy(uv.xy);
+in vec3 uv;in vec3 at_;in vec3 tint;flat in float own;flat in float pane;in vec3 v;out vec4 o;uniform sampler2DArray rA;uniform vec3 rMean[13];uniform float fine_;
+void main(){float d=length(v);vec3 c;vec2 dx=dFdx(uv.xy),dy=dFdy(uv.xy);
  if(own>.5)c=textureGrad(rA,uv,dx,dy).rgb/rMean[int(uv.z)];
- else{c=texture(uIce,at_,-.6).rgb;c*=c*c*4.;float k=sat(1.6-d*.13);if(k>0.){vec3 g=textureGrad(rA,uv,dx,dy).rgb/max(textureLod(rA,uv,fine_).rgb,.004);c*=mix(1.,clamp(lum(g),.55,1.7),k);}} // close by the photograph adds what the frozen picture is too coarse for
+ else{c=thaw(texture(uIce,at_,-.6).r,texture(uTone,at_).rg);float k=pane>.5?0.:sat(1.6-d*.13);
+  if(pane>.5){vec3 N=normalize(cross(dFdx(v),dFdy(v))),R=reflect(v/d,N);float fr=.045+.955*pow(1.-min(abs(dot(N,v))/d,1.),5.);c=c*(1.-fr)+skyAt(vec3(R.xy,abs(R.z)),1.5)*smoothstep(-.03,.10,R.z)*fr*1.15;} // the sky in a pane moves with the pilot, so it cannot be painted
+if(k>0.){vec3 g=textureGrad(rA,uv,dx,dy).rgb/max(textureLod(rA,uv,fine_).rgb,.004);c*=mix(1.,clamp(lum(g),.55,1.7),k);}} // close by the photograph adds what the frozen picture is too coarse for
  o=vec4(c*tint,.5);}
 )";
 inline const char* kFrozenGroundV = R"(
 layout(location=0) in vec3 aP;out vec3 wp;void main(){wp=aP;gl_Position=vp*vec4(aP-eye.xyz,1.);}
 )";
 inline const char* kFrozenGroundF = R"(
-in vec3 wp;out vec4 o;uniform sampler2DArray rA,uIce;uniform sampler2D rCover;uniform vec4 place;uniform vec3 rMean[13];uniform float fine_,TL[13]; // half size, first page, texel, half size of all land
+in vec3 wp;out vec4 o;uniform sampler2DArray rA;uniform sampler2D rCover;uniform vec4 place;uniform vec3 rMean[13];uniform float fine_,TL[13]; // half size, first page, texel, half size of all land
 void main(){vec2 p=wp.xy;float d=length(eye.xyz-wp);vec2 q=p/place.x;bool in_=max(abs(q.x),abs(q.y))<.998;vec2 dx=dFdx(p),dy=dFdy(p);vec3 c;
- if(in_){vec2 s=step(0.,q),f=(q+1.-s)*(1.-2.*place.z)+place.z;float e=(1.-2.*place.z)/place.x;c=textureGrad(uIce,vec3(f,place.y+s.x+s.y*2.),dx*e,dy*e).rgb;}
- else{float e=.5/place.w;c=textureGrad(uIce,vec3(p*e+.5,place.y+4.),dx*e,dy*e).rgb;}
- c*=c*c*4.;float k=sat(1.5-d*.055);
+ if(in_){vec2 s=step(0.,q),f=(q+1.-s)*(1.-2.*place.z)+place.z;float e=(1.-2.*place.z)/place.x;vec3 a=vec3(f,place.y+s.x+s.y*2.);c=thaw(textureGrad(uIce,a,dx*e,dy*e).r,textureGrad(uTone,a,dx*e,dy*e).rg);}
+ else{float e=.5/place.w;vec3 a=vec3(p*e+.5,place.y+4.);c=thaw(textureGrad(uIce,a,dx*e,dy*e).r,textureGrad(uTone,a,dx*e,dy*e).rg);}
+ float k=sat(1.5-d*.055);
  if(k>0.){vec4 w=textureLod(rCover,p/terr.x*.5+.5,0.);int l=w.x>max(w.y,w.z)?11:w.y>w.z?10:12;vec2 u=(p+vec2(sin(p.y*.13)+sin(p.x*.053+p.y*.031),sin(p.x*.11+1.)+sin(p.y*.047-p.x*.037))*1.1)/TL[l];
   vec3 g=textureGrad(rA,vec3(u,l),dx/TL[l],dy/TL[l]).rgb;c*=mix(1.,clamp(lum(g)/max(lum(textureLod(rA,vec3(u,l),fine_).rgb),.004),.5,1.8),k);}
  o=vec4(c,.5);}
@@ -69,16 +84,16 @@ struct Ice {
   uint32_t uid = 0;
   int wait = 0, budget = 0, pages = 0, page = 4096;  // pixels per side of a page
   double dens = 0, groundDens = 0, took = 0;
-  GLuint tex = 0;
+  GLuint tex = 0, tone = 0;
   bool broken = false;
-  Prog wall, ground, thing, bake, bakeGround, half, squeeze;
+  Prog wall, ground, thing, bake, bakeGround, half, squeeze, tint, flat, paneFlat, pane;
 } I;
 struct Spot {
   int x = 0, y = 0, page = 0;
 };
 void iceFree() {
-  if (I.tex) glDeleteTextures(1, &I.tex);
-  I.tex = 0, I.uid = 0;
+  if (I.tex) glDeleteTextures(1, &I.tex), glDeleteTextures(1, &I.tone);
+  I.tex = I.tone = 0, I.uid = 0;
 }
 bool toFreeze() { return S.o.frozen && !I.broken && !R.iced && R.keep.v.size() && realMap(*S.world); }
 bool frozen() { return S.o.frozen && R.iced && S.world && realMap(*S.world); }
@@ -101,8 +116,16 @@ void freezeMap() {
     };
     I.bake = link(VC + kFreezeV, C + kRealSun + kRealLight + still(kRealF));
     I.bakeGround = link(VC + kFreezeGroundV, C + kRealSun + kRealLight + still(kRealGroundF));
-    I.half = link(kFull, C + kHalfF), I.squeeze = link(kFull, C + kSqueezeF);
-    I.wall = link(VC + kFrozenV, C + kFrozenF), I.ground = link(VC + kFrozenGroundV, C + kFrozenGroundF);
+    I.half = link(kFull, C + kHalfF), I.squeeze = link(kFull, C + kSqueezeF), I.tint = link(kFull, C + kToneF);
+    I.flat = link(VC + kFreezeV, C + "void main(){}"), I.paneFlat = link(VC + kFreezePaneV, C + "void main(){}");
+    std::string pf = kPaneF;  // without what a pane mirrors
+    for (auto& [a, b] : std::vector<std::pair<std::string, std::string>>{{"V=normalize(eye.xyz-wp)", "V=normalize(vn)"}, {"float fr=.045+.955*pow(1.-clamp(dot(n,V),0.,1.),5.);", "float fr=0.;"}, {"(fr*1.15+.03)", "0."}, {"o1.x>.5&&", "false&&"}}) {
+      const size_t q = pf.find(a);
+      if (q == std::string::npos) throw std::runtime_error("frozen: shader changed");
+      pf.replace(q, a.size(), b);
+    }
+    I.pane = link(VC + kFreezePaneV, C + kRealSun + kRealLight + pf);
+    I.wall = link(VC + kFrozenV, C + kThaw + kFrozenSky + kFrozenF), I.ground = link(VC + kFrozenGroundV, C + kThaw + kFrozenGroundF);
     I.thing = link(VC + kThingV, C + kFrozenThingF);
   }
   iceFree();
@@ -114,7 +137,7 @@ void freezeMap() {
   for (auto& c : L.charts) area += ((c.w - 3) * c.du + .12) * ((c.h - 3) * c.dw + .12), longest = std::max(longest, std::max((c.w - 3) * c.du, (c.h - 3) * c.dw));
   GLint most = 256;
   glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &most);
-  constexpr int pad = 4;
+  constexpr int pad = 6;
   double dens = std::min({50., std::sqrt(S.o.frozen * 1e6 / area), (kPage - 2 * pad - 2) / longest});
   std::vector<Spot> spot(L.charts.size());
   // Neighbours in the map lie together on the pages, because each neighbourhood gets its own shadow map.
@@ -127,6 +150,7 @@ void freezeMap() {
     std::pair<int, int> cell;
     int y, page, h;
     std::vector<uint32_t> charts;
+    int first = 0, n = 0, pane = 0, panes = 0;
   };
   std::vector<Shelf> shelves;
   std::vector<uint32_t> order(L.charts.size());
@@ -143,7 +167,7 @@ void freezeMap() {
     shelves.clear();
     int x = 0, y = 0, page = 0;
     for (uint32_t i : order) {
-      const int cw = W(i), ch = (H(i) + 31) & ~31;  // so that the smaller copies start on a block as well
+      const int cw = (W(i) + 3) & ~3, ch = (H(i) + 31) & ~31;  // so that the smaller copies start on a block as well
       if (shelves.empty() || shelves.back().cell != cell[i] || x + cw > kPage) {
         if (!shelves.empty()) y += shelves.back().h;
         if (y + ch > kPage) y = 0, page++;
@@ -158,16 +182,22 @@ void freezeMap() {
   // --- the texture
   glGenTextures(1, &I.tex);
   glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D_ARRAY, I.tex);
-  constexpr GLenum kBc1 = 0x83F0;
+  constexpr GLenum kBc1 = GL_COMPRESSED_RED_RGTC1;
   while (glGetError() != GL_NO_ERROR) {}
   for (int m = 0; m < kMips; m++) {
     const int s = kPage >> m;
     glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY, m, kBc1, s, s, I.pages, 0, GLsizei(size_t(s) * s / 2 * I.pages), nullptr);
   }
+  glGenTextures(1, &I.tone), glBindTexture(GL_TEXTURE_2D_ARRAY, I.tone);
+  for (int m = 2; m < kMips; m++) glTexImage3D(GL_TEXTURE_2D_ARRAY, m - 2, GL_RG8, kPage >> m, kPage >> m, I.pages, 0, GL_RG, GL_UNSIGNED_BYTE, nullptr);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, kMips - 3);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR), glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glBindTexture(GL_TEXTURE_2D_ARRAY, I.tex);
   if (GLenum e = glGetError()) {
     iceFree(), I.broken = true;
     S.o.frozen = 0;
-    fprintf(stderr, "frozen: no room or no compressed textures (%x)\n", e);
+    fprintf(stderr, "frozen: no room (%x)\n", e);
     return;
   }
   glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, kMips - 1);
@@ -180,7 +210,11 @@ void freezeMap() {
   // --- the pieces of wall
   struct BakeVtx {
     RealVtx v;
-    float a[2];
+    float a[3];
+  };
+  struct BakePane {
+    GlassVtx g;
+    float a[3];
   };
   std::vector<BakeVtx> bv;
   bv.reserve(L.charts.size() * 6);
@@ -194,24 +228,67 @@ void freezeMap() {
     for (int k = 0; k < 4; k++) {
       const double a = k == 1 || k == 2 ? A + m : -m, b = k > 1 ? B + m : -m;
       q[k].v = s.at(s.F.n * s.F.d + c.U * (c.u0 + a) + c.W * (c.w0 + b));
-      q[k].a[0] = float(spot[i].x + a * dens), q[k].a[1] = float(spot[i].y + b * dens);
+      q[k].a[0] = float(spot[i].x + a * dens), q[k].a[1] = float(spot[i].y + b * dens), q[k].a[2] = 0;
     }
     for (int k : {0, 1, 2, 0, 2, 3}) bv.push_back(q[k]);
   }
-  GLuint vao, vbo, pbo;
+  // Everything that stands out of a wall is painted onto it as well. Far away nobody misses the shape.
+  std::vector<std::vector<BakeVtx>> onto(L.charts.size());
+  std::vector<std::vector<BakePane>> panes(L.charts.size());
+  std::vector<char> isPane(L.charts.size(), 0);
+  auto place = [&](size_t i, const float* p, float* a) {
+    const Chart& c = L.charts[i];
+    const Face& F = w.faces[c.face];
+    const V3 q{p[0], p[1], p[2]};
+    const double u = dot(q, c.U) - c.u0, v = dot(q, c.W) - c.w0, h = dot(q, F.n) - F.d, m = pad / dens;
+    a[0] = float(spot[i].x + u * dens), a[1] = float(spot[i].y + v * dens), a[2] = float(-clampv(h * 2, 0., .99));
+    return u > -m && v > -m && u < (c.w - 3) * c.du + m && v < (c.h - 3) * c.dw + m && h > .001 && h < .4;
+  };
+  for (auto& cell_ : R.cells)
+    for (int k = cell_.first; k + 2 < cell_.first + cell_.n; k += 3) {
+      const RealVtx* t = &R.keep.v[size_t(k)];
+      if (t->m[1] != 255) continue;
+      const size_t i = size_t(t->m[2]) | size_t(t->m[3]) << 8;
+      if (i >= L.charts.size()) continue;
+      const V3 n = w.faces[L.charts[i].face].n;
+      if (t->n[0] * n.x + t->n[1] * n.y + t->n[2] * n.z < 30) continue;
+      BakeVtx b[3];
+      bool in = true;
+      for (int q = 0; q < 3; q++) b[q].v = t[q], in = place(i, t[q].p, b[q].a) && in;
+      if (in) onto[i].insert(onto[i].end(), b, b + 3);
+    }
+  for (auto& g : R.keep.glass) {
+    BakePane b;
+    b.g = g;
+    if (place(size_t(g.chart), g.p, b.a)) panes[size_t(g.chart)].push_back(b), isPane[size_t(g.chart)] = 1;
+  }
+  for (auto& p : panes)
+    if (p.size() % 3) p.clear();
+  GLuint vao, vbo, pbo, pvao, pvbo, deep;
+  glGenVertexArrays(1, &pvao), glGenBuffers(1, &pvbo), glGenRenderbuffers(1, &deep);
+  glBindRenderbuffer(GL_RENDERBUFFER, deep), glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, kPage, kStrip), glBindRenderbuffer(GL_RENDERBUFFER, 0);
   glGenVertexArrays(1, &vao), glGenBuffers(1, &vbo), glGenBuffers(1, &pbo);
   glBindVertexArray(vao), glBindBuffer(GL_ARRAY_BUFFER, vbo);
   {  // sorted the way the shelves are drawn
     std::vector<BakeVtx> o;
     o.reserve(bv.size());
-    for (auto& s : shelves)
-      for (uint32_t i : s.charts) o.insert(o.end(), bv.begin() + firstOf[i], bv.begin() + firstOf[i] + 6);
+    std::vector<BakePane> g;
+    for (auto& s : shelves) {
+      s.first = (int)o.size(), s.pane = (int)g.size();
+      for (uint32_t i : s.charts) o.insert(o.end(), bv.begin() + firstOf[i], bv.begin() + firstOf[i] + 6), o.insert(o.end(), onto[i].begin(), onto[i].end()), g.insert(g.end(), panes[i].begin(), panes[i].end());
+      s.n = (int)o.size() - s.first, s.panes = (int)g.size() - s.pane;
+    }
+    glBindVertexArray(pvao), glBindBuffer(GL_ARRAY_BUFFER, pvbo);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(g.size() * sizeof(BakePane)), g.data(), GL_STATIC_DRAW);
+    paneAttribs(sizeof(BakePane));
+    glEnableVertexAttribArray(6), glVertexAttribPointer(6, 3, GL_FLOAT, false, sizeof(BakePane), (void*)offsetof(BakePane, a));
+    glBindVertexArray(vao), glBindBuffer(GL_ARRAY_BUFFER, vbo);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(o.size() * sizeof(BakeVtx)), o.data(), GL_STATIC_DRAW);
   }
   auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) { glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, sizeof(BakeVtx), (void*)o); };
   at(0, 3, GL_FLOAT, false, offsetof(RealVtx, p)), at(1, 2, GL_FLOAT, false, offsetof(RealVtx, uv)), at(2, 2, GL_FLOAT, false, offsetof(RealVtx, lm)), at(3, 4, GL_FLOAT, false, offsetof(RealVtx, edge));
   at(4, 3, GL_BYTE, true, offsetof(RealVtx, n)), at(6, 3, GL_BYTE, true, offsetof(RealVtx, t)), at(7, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, c)), at(8, 4, GL_UNSIGNED_BYTE, true, offsetof(RealVtx, m));
-  at(5, 2, GL_FLOAT, false, offsetof(BakeVtx, a));
+  at(5, 3, GL_FLOAT, false, offsetof(BakeVtx, a));
   // --- where it is painted and squeezed
   Tex paint[kMips], block[kMips];
   for (int m = 0; m < kMips; m++) paint[m] = tex(kPage >> m, kStrip >> m, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false), block[m] = tex(kPage >> m >> 2, std::max(1, kStrip >> m >> 2), GL_RG32UI, GL_RG_INTEGER, GL_UNSIGNED_INT, nullptr, false, false);
@@ -257,11 +334,17 @@ void freezeMap() {
   };
   auto keep = [&](int y, int page, int h) {  // paint[0], h rows of it, goes to its place in every size
     glDisable(GL_BLEND);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo), glDisable(GL_DEPTH_TEST), glDepthMask(false);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
     for (int m = 1; m < kMips; m++) {
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, paint[m].id, 0);
       glViewport(0, 0, paint[m].w, std::max(1, h >> m));
       I.half.use(), I.half.tex("uTex", 0, paint[m - 1].id), full();
+    }
+    for (int m = 2; m < kMips; m++) {
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, I.tone, m - 2, page);
+      glViewport(0, y >> m, kPage >> m, h >> m);
+      I.tint.use(), I.tint.tex("uTex", 0, paint[m].id), I.tint.f("from", float(y >> m)), full();
     }
     for (int m = 0; m < kMips; m++) {
       const int bw = block[m].w, bh = std::max(1, (h >> m) / 4);
@@ -300,21 +383,25 @@ void freezeMap() {
       ok = (write ? fwrite(b.data(), 1, b.size(), f) : fread(b.data(), 1, b.size(), f)) == b.size();
       if (!write && ok) glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY, m, 0, 0, 0, q, q, I.pages, kBc1, GLsizei(b.size()), b.data());
     }
+    glBindTexture(GL_TEXTURE_2D_ARRAY, I.tone), glPixelStorei(GL_PACK_ALIGNMENT, 1), glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    for (int m = 2; m < kMips && ok; m++) {
+      const int q = kPage >> m;
+      std::vector<uint8_t> b(size_t(q) * q * 2 * I.pages);
+      if (write) glGetTexImage(GL_TEXTURE_2D_ARRAY, m - 2, GL_RG, GL_UNSIGNED_BYTE, b.data());
+      ok = (write ? fwrite(b.data(), 1, b.size(), f) : fread(b.data(), 1, b.size(), f)) == b.size();
+      if (!write && ok) glTexSubImage3D(GL_TEXTURE_2D_ARRAY, m - 2, 0, 0, 0, q, q, I.pages, GL_RG, GL_UNSIGNED_BYTE, b.data());
+    }
     fclose(f);
     return ok;
   };
   if (!file(false)) {
   for (auto& s : shelves) all_ += s.h;
   all_ += 5 * kPage;
-  int firstV = 0;
   static const double only = std::getenv("FPV_FROZEN_NEAR") ? atof(std::getenv("FPV_FROZEN_NEAR")) : 1e9;  // for tests without a graphics card
   auto skip = [&](double x, double y) { return std::hypot(x - eye.x, y - eye.y) > only; };
   std::pair<int, int> lit{1 << 30, 0};
   for (auto& s : shelves) {
-    if (skip((s.cell.first + .5) * kCell, (s.cell.second + .5) * kCell)) {
-      firstV += (int)s.charts.size() * 6;
-      continue;
-    }
+    if (skip((s.cell.first + .5) * kCell, (s.cell.second + .5) * kCell)) continue;
     if (s.cell != lit) {
       lit = s.cell;
       const double x = (s.cell.first + .5) * kCell, y = (s.cell.second + .5) * kCell;
@@ -324,16 +411,24 @@ void freezeMap() {
     for (int y = 0; y < s.h; y += kStrip) {
       const int h = std::min(kStrip, s.h - y);
       begin(h);
-      glClearColor(0, 0, 0, 0), glClear(GL_COLOR_BUFFER_BIT);
+      const float sp[4] = {0.f, float(s.y + y), 1.f / kPage, 1.f / h};
+      auto draw = [&](Prog& p, GLuint va, int first, int n) {
+        if (n) p.f("spot", sp[0], sp[1], sp[2], sp[3]), glBindVertexArray(va), glDrawArrays(GL_TRIANGLES, first, n);
+      };
+      glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, deep);
+      glDepthMask(true), glEnable(GL_DEPTH_TEST), glDepthFunc(GL_LEQUAL);
+      glClearColor(0, 0, 0, 0), glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+      I.flat.use(), draw(I.flat, vao, s.first, s.n);  // first what lies on top
+      I.paneFlat.use(), draw(I.paneFlat, pvao, s.pane, s.panes);
+      glClear(GL_COLOR_BUFFER_BIT), glDepthMask(false), glDepthFunc(GL_EQUAL);
       run([&] {
         common(I.bake, R.light.id, R.way.id);
-        I.bake.f("spot", 0.f, float(s.y + y), 1.f / kPage, 1.f / h);
-        glBindVertexArray(vao);
-        glDrawArrays(GL_TRIANGLES, firstV, (int)s.charts.size() * 6);
+        draw(I.bake, vao, s.first, s.n);
+        I.pane.use(), I.pane.tex("rSky", 14, R.pano.id), I.pane.f("rTurn", R.turn), glUniform3fv(I.pane.at("rEdge"), 1, R.edge);
+        draw(I.pane, pvao, s.pane, s.panes);
       });
       keep(s.y + y, s.page, h);
     }
-    firstV += (int)s.charts.size() * 6;
     pace(s.h);
   }
   glCheck("walls");
@@ -371,6 +466,8 @@ void freezeMap() {
   }
   S.o = mine, S.fr = frame, S.eye = eye;
   S.smOk[0] = S.smOk[1] = false;
+  glDepthFunc(GL_LEQUAL);
+  glDeleteVertexArrays(1, &pvao), glDeleteBuffers(1, &pvbo), glDeleteRenderbuffers(1, &deep);
   glDeleteVertexArrays(1, &vao), glDeleteBuffers(1, &vbo), glDeleteBuffers(1, &pbo), glDeleteFramebuffers(1, &fbo);
   for (int m = 0; m < kMips; m++) drop(paint[m]), drop(block[m]);
   // --- the shapes with their place in the texture; pieces that stand out carry their light in their corners
@@ -394,7 +491,7 @@ void freezeMap() {
     const bool piece = a.m[1] == 255;
     const double u = (double(a.lm[0]) * L.w - c.x - 1.5) * c.du, v = (double(a.lm[1]) * L.h - c.y - 1.5) * c.dw;
     o.a[0] = uint16_t(clampv((spot[ci].x + u * dens) / kPage, 0., 1.) * 65535 + .5), o.a[1] = uint16_t(clampv((spot[ci].y + v * dens) / kPage, 0., 1.) * 65535 + .5);
-    o.m[0] = a.m[0], o.m[1] = uint8_t(spot[ci].page), o.m[2] = piece ? 255 : 0, o.m[3] = 0, o.c[3] = 255;
+    o.m[0] = a.m[0], o.m[1] = uint8_t(spot[ci].page), o.m[2] = piece ? 255 : 0, o.m[3] = !piece && isPane[ci] ? 255 : 0, o.c[3] = 255;
     const V3 n = norm({a.n[0] / 127., a.n[1] / 127., a.n[2] / 127.});
     if (!piece && dot(n, F.n) > .999) {
       o.c[0] = o.c[1] = o.c[2] = root(1);
@@ -439,13 +536,15 @@ void freezeMap() {
   glFinish();
   I.took = now() - t0;
   glCheck("end");
-  fprintf(stderr, "frozen: %s, %d + 5 pages, walls %.0f and ground %.0f pixels per metre, %.0f MB, %.1f s\n", w.id.c_str(), wallPages, dens, I.groundDens, double(I.pages) * kPage * kPage / 2 * 1.33 / 1e6, I.took);
+  fprintf(stderr, "frozen: %s, %d + 5 pages, walls %.0f and ground %.0f pixels per metre, %.0f MB, %.1f s\n", w.id.c_str(), wallPages, dens, I.groundDens, double(I.pages) * kPage * kPage * (.5 * 1.33 + .125 * 1.25) / 1e6, I.took);
 }
 void frozenDraw() {
   auto common = [&](Prog& p, double dens) {
     p.use();
     glActiveTexture(GL_TEXTURE0 + 0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.colour), glUniform1i(p.at("rA"), 0);
     glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, I.tex), glUniform1i(p.at("uIce"), 1);
+    glActiveTexture(GL_TEXTURE0 + 2), glBindTexture(GL_TEXTURE_2D_ARRAY, I.tone), glUniform1i(p.at("uTone"), 2);
+    p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
     glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
     p.f("fine_", (float)std::max(0., std::log2(S.o.texSize / 2.5 / dens)));  // the step of the photograph as coarse as the frozen picture
   };

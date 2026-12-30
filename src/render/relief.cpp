@@ -480,7 +480,10 @@ struct Weather {
   }
 };
 }  // namespace
-Relief buildRelief(const World& w, const RealLayout& L, int detail) {
+Relief buildRelief(const World& w, const RealLayout& L, int detail, bool trim) {
+  Trim T;
+  std::thread more;
+  if (trim) more = std::thread([&] { T = buildTrim(w, L); });
   const Weather M(w, L, detail);
   constexpr double kCell = 20;
   const int n = clampv((int)std::thread::hardware_concurrency(), 1, 8);
@@ -501,7 +504,15 @@ Relief buildRelief(const World& w, const RealLayout& L, int detail) {
       Bag& o = all[k];
       o.fine.insert(o.fine.end(), b.fine.begin(), b.fine.end()), o.plain.insert(o.plain.end(), b.plain.begin(), b.plain.end());
     }
+  if (trim) {
+    more.join();
+    for (size_t i = 0; i + 2 < T.v.size(); i += 3) {
+      Bag& o = all[{int(std::floor(T.v[i].p[0] / kCell)), int(std::floor(T.v[i].p[1] / kCell))}];
+      o.fine.insert(o.fine.end(), T.v.begin() + long(i), T.v.begin() + long(i) + 3);
+    }
+  }
   Relief r;
+  r.glass = std::move(T.glass);
   for (auto& [k, b] : all) {
     ReliefCell c;
     for (auto* v : {&b.fine, &b.plain})

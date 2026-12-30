@@ -246,6 +246,25 @@ in vec2 t;out vec4 o;uniform sampler2D uCol;
 void main(){float s=0.,w=0.;for(int i=0;i<64;i++){vec2 u=fract(vec2(float(i)+.5,float(i)*24.+.5)/vec2(64.,39.)+eye.w*vec2(.37,.61));float k=1.2-dot(u-.5,u-.5)*2.;s+=log(clamp(lum(textureLod(uCol,u,0.).rgb),.002,4.))*k;w+=k;}
  o=vec4(clamp(pow(.225/exp(s/w),.86),.95,22.));}
 )";
+// A pane that nobody can fly through: the sky in the glass, and behind it a dim room with curtains.
+inline const char* kPaneV = R"(
+layout(location=0) in vec3 aP;layout(location=1) in vec3 aN;layout(location=2) in vec3 aT;layout(location=3) in vec4 aUv;layout(location=4) in float aS;layout(location=5) in vec4 aE;
+out vec3 wp;flat out vec3 vn;flat out vec3 vt;out vec4 uv;flat out float vs;flat out float ve;void main(){wp=aP;vn=aN;vt=aT;uv=aUv;vs=aS;ve=aE.x;gl_Position=vp*vec4(aP-eye.xyz,1.);}
+)";
+inline const char* kPaneF = R"(
+in vec3 wp;flat in vec3 vn;flat in vec3 vt;in vec4 uv;flat in float vs;flat in float ve;out vec4 o;uniform vec3 rEdge;
+void main(){vec3 V=normalize(eye.xyz-wp),N=normalize(vn),T=normalize(vt),B=vec3(0,0,1);vec2 q=uv.xy,S=uv.zw;
+ vec3 d=-vec3(dot(V,T),dot(V,B),dot(V,N));d.z=min(d.z,-.02);float h=fract(vs*7.31),k=fract(vs*23.7);
+ vec3 lo=vec3(-.6-1.2*h,-.8,-3.2),hi=vec3(S.x+.6+1.2*k,S.y+.45,0.),p=vec3(q,0.),t3=(mix(lo,hi,step(0.,d))-p)/(abs(d)+1e-4)*sign(abs(d));t3=abs(t3);float t=min(t3.x,min(t3.y,t3.z));vec3 r=p+d*t;
+ vec3 wall=mix(vec3(.42,.36,.28),vec3(.30,.34,.36),step(.5,h)),c=t==t3.y?(d.y<0.?vec3(.17,.11,.07):vec3(.5)):wall;if(t==t3.z&&k>.35){vec2 w=abs(r.xy-vec2(S.x*(.25+.5*h),S.y*.55));if(max(w.x*1.4,w.y)<.36)c=max(w.x*1.4,w.y)<.31?vec3(.10,.13,.12):vec3(.22,.13,.07);}
+ c*=.16*exp(r.z*.55);float tc=.10/-d.z;vec3 pc=p+d*tc;float cu=.16+.22*k,x=min(pc.x,S.x-pc.x)/S.x,fold=.72+.28*sin(pc.x*42.+sin(pc.y*2.)*.6); // curtains just behind the glass
+ if(vs>.25&&(x<cu*(1.-.15*pc.y/S.y)||(k>.7&&pc.y>S.y*.62)))c=mix(vec3(.62,.58,.50),mix(vec3(.45,.16,.12),vec3(.20,.28,.36),h),step(.72,vs))*fold*.42;
+ c*=rEdge*mix(.35,1.,ve);
+ vec3 n=normalize(N+T*(textureLod(uNoise,wp.xy*.31+wp.z*.27,0.).r-.5)*.030+B*(textureLod(uNoise,wp.yx*.23+wp.z*.35,0.).g-.5)*.030),R=reflect(-V,n);
+ float fr=.045+.955*pow(1.-clamp(dot(n,V),0.,1.),5.);vec3 env=mix(rEdge*vec3(.10,.10,.085),skyAt(vec3(R.xy,abs(R.z)),1.5),smoothstep(-.03,.10,R.z+.05*(textureLod(uNoise,R.xy*.7,2.).r-.5)));
+ c=c*(1.-fr)*vec3(.90,.97,.95)+env*(fr*1.15+.03)*mix(.25,1.,ve);vec2 g=min(q,S-q);c*=mix(.55,1.,smoothstep(.0,.10,min(g.x,g.y)));
+ if(o1.x>.5&&dot(N,sun.xyz)>0.)c+=sunCol.rgb*pow(max(dot(R,sun.xyz),0.),900.)*6.*max(crisp(wp,N,4),0.);o=vec4(c,.7);}
+)";
 }  // namespace fpv::glsl
 namespace fpv {
 namespace {
@@ -264,6 +283,9 @@ struct RealGL {
   int rel = 0;  // detail of the broken edges
   bool iced = false, thin = false;  // frozen, see hd_frozen.h; the relief pictures are only small copies
   Relief keep;
+  Prog pane;
+  GLuint gvao = 0, gvbo = 0;
+  int gn = 0;  // panes
   RealLayout keepL;
   std::vector<ReliefCell> cells;
   Tex light, way, gLight, gWay, cover, pano;
@@ -285,6 +307,26 @@ Tex picture(const std::string& f, bool repeatX, int internal = GL_RGB8) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
   }
   return t;
+}
+void paneAttribs(int stride) {
+  auto at = [&](GLuint i, int n, GLenum type, bool n_, size_t o) { glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, n_, stride, (void*)o); };
+  at(0, 3, GL_FLOAT, false, offsetof(GlassVtx, p)), at(1, 3, GL_BYTE, true, offsetof(GlassVtx, n)), at(2, 3, GL_BYTE, true, offsetof(GlassVtx, t));
+  at(3, 4, GL_FLOAT, false, offsetof(GlassVtx, uv)), at(4, 1, GL_FLOAT, false, offsetof(GlassVtx, seed)), at(5, 4, GL_UNSIGNED_BYTE, true, offsetof(GlassVtx, e));
+}
+void realPanes(const std::vector<GlassVtx>& g) {
+  R.gn = (int)g.size();
+  if (!R.gn) return;
+  if (!R.pane.id) {
+    using namespace glsl;
+    const std::string C = kCommon;
+    std::string VC = C;
+    for (size_t q; (q = VC.find("gl_FragCoord")) != std::string::npos;) VC.replace(q, 12, "vec4(0.)");
+    R.pane = link(VC + kPaneV, C + kRealSun + kRealLight + kPaneF);
+  }
+  if (!R.gvao) glGenVertexArrays(1, &R.gvao), glGenBuffers(1, &R.gvbo);
+  glBindVertexArray(R.gvao), glBindBuffer(GL_ARRAY_BUFFER, R.gvbo);
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(g.size() * sizeof(GlassVtx)), g.data(), GL_STATIC_DRAW);
+  paneAttribs(sizeof(GlassVtx));
 }
 void realBuild(const World& w) {
   using namespace glsl;
@@ -367,11 +409,11 @@ void realBuild(const World& w) {
         glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(size > 512 ? 8.f : 4.f, most));
     }
   }
-  const int rel = S.o.frozen ? 2 + S.o.frozen : S.o.fine ? 0 : 1;
+  const int rel = S.o.frozen ? 2 + S.o.frozen : S.o.fine > 2 ? 2 : S.o.fine ? 0 : 1;
   if (R.uid == w.uid && R.rel == rel) return;
   R.uid = w.uid, R.shape = shape, R.rel = rel, R.fresh = true;
   const RealLayout L = realLayout(w);
-  Relief m = buildRelief(w, L, S.o.fine ? 0 : 1);
+  Relief m = buildRelief(w, L, S.o.fine ? 0 : 1, S.o.fine > 2 || S.o.frozen);
   R.cells = std::move(m.cells), R.iced = false;
   if (!R.vao) glGenVertexArrays(1, &R.vao), glGenBuffers(1, &R.vbo);
   glBindVertexArray(R.vao);
@@ -391,7 +433,9 @@ void realBuild(const World& w) {
     for (int k = 0; k < 4; k++) o.edge[k] = uint16_t(clampv(a.edge[k], 0.f, 1.f) * 65535 + .5f);  // one metre and more are the same
   }
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(sv.size() * sizeof(Small)), sv.data(), GL_STATIC_DRAW);
-  if (S.o.frozen) R.keep.v = std::move(m.v), R.keepL = L;
+  realPanes(S.o.frozen ? std::vector<GlassVtx>{} : m.glass);
+  glBindVertexArray(R.vao), glBindBuffer(GL_ARRAY_BUFFER, R.vbo);
+  if (S.o.frozen) R.keep.v = std::move(m.v), R.keep.glass = std::move(m.glass), R.keepL = L;
   const int s = sizeof(Small);
   auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
     glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, s, (void*)o);
@@ -472,9 +516,9 @@ void realFree() {  // the game look needs none of it, and it is most of the vide
   for (Tex* t : {&R.light, &R.way, &R.gLight, &R.gWay, &R.cover, &R.pano, &R.things}) drop(*t);
   for (auto& b : R.land) b.free();
   R.land.clear();
-  for (GLuint* v : {&R.vao, &R.tvao}) glDeleteVertexArrays(1, v), *v = 0;
-  for (GLuint* b : {&R.vbo, &R.tvbo}) glDeleteBuffers(1, b), *b = 0;
-  R.colour = R.relief = 0, R.size = 0, R.uid = 0, R.cells.clear(), R.tn = R.solid = 0;
+  for (GLuint* v : {&R.vao, &R.tvao, &R.gvao}) glDeleteVertexArrays(1, v), *v = 0;
+  for (GLuint* b : {&R.vbo, &R.tvbo, &R.gvbo}) glDeleteBuffers(1, b), *b = 0;
+  R.colour = R.relief = 0, R.size = 0, R.uid = 0, R.cells.clear(), R.tn = R.solid = R.gn = 0;
 }
 void realFrame(FrameData& fr) {
   for (int i = 0; i < 3; i++) fr.skyTop[i] = R.skyTop[i], fr.skyLow[i] = R.skyLow[i], fr.fogCol[i] = R.fog[i];
@@ -504,6 +548,14 @@ void realWalls(const Mat4& cull, bool persp, double reach) {
     glDrawArrays(GL_TRIANGLES, near_ ? c->first : c->plain, near_ ? c->n : c->plainN);
   }
 }
+void realPaneDraw() {
+  if (!R.gn) return;
+  R.pane.use(), R.pane.tex("rSky", 14, R.pano.id), R.pane.f("rTurn", R.turn), glUniform3fv(R.pane.at("rEdge"), 1, R.edge);
+  glEnable(GL_POLYGON_OFFSET_FILL), glPolygonOffset(-1, -4);
+  glBindVertexArray(R.gvao);
+  glDrawArrays(GL_TRIANGLES, 0, R.gn);
+  glDisable(GL_POLYGON_OFFSET_FILL);
+}
 void realFar(Prog& p);
 void realDraw() {
   auto common = [&](Prog& p, GLuint l, GLuint way) {
@@ -520,6 +572,7 @@ void realDraw() {
   glEnable(GL_CULL_FACE);
   realWalls(S.full, true, reliefReach());
   glDisable(GL_CULL_FACE);
+  realPaneDraw();
   if (R.tn) {
     common(thing, R.light.id, R.way.id);
     thing.tex("uThing", 15, R.things.id);
