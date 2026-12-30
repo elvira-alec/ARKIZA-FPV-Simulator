@@ -35,7 +35,6 @@ struct RealMesh {
   int first[kReals + 1] = {};
 };
 RealMesh realMesh(const World&, const RealLayout&);
-constexpr double kGroundLight = 100;  // the light picture of the ground reaches this far to each side
 struct Picture {
   int w = 0, h = 0;
   std::vector<uint8_t> px;  // RGB

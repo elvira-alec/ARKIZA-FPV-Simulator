@@ -773,8 +773,11 @@ struct App {
   static fpv::Color3 pilotColour(int slot) { return fpv::kPaint[fpv::kPilotPaint[slot % fpv::kLobbySize]].c; }
   static const std::map<std::string, std::string>& mapNames() {
     static const std::map<std::string, std::string> m{{"open", "Lighthouse Island"},
+                                                      {"open2", "Lighthouse Island 2"},
                                                       {"park", "Castle Ruins"},
+                                                      {"park2", "Castle Ruins 2"},
                                                       {"race", "Alpine Valley"},
+                                                      {"race2", "Alpine Valley 2"},
                                                       {"site", "Construction Site"},
                                                       {"site2", "Construction Site 2"},
                                                       {"town", "Old Town"},

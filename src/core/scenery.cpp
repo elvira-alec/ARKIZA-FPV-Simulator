@@ -97,6 +97,50 @@ void house(Build& b) {
   for (double x : {-L * 0.32, L * 0.33}) window(b, {x, -W / 2, 1.7}, true), window(b, {x, W / 2, 1.7}, true);
   for (int s = -1; s <= 1; s += 2) window(b, {s * L / 2, 0, 1.7}, false), window(b, {s * L / 2, 0, H + 0.7}, false, 0.7, 0.8);
 }
+// The same house to fly through: open doors opposite each other, open windows all round, a loft and a window in the roof.
+void cottage(Build& b) {
+  static const C walls[4] = {{172, 162, 146}, {222, 214, 196}, {160, 150, 134}, {206, 194, 170}},
+                 roofs[4] = {{150, 84, 62}, kSlate, {120, 74, 58}, kSlate};
+  const int v = (b.d.variant ? b.d.variant - 1 : int(b.rnd() * 4)) & 3;
+  const double L = b.rnd(7, 9), W = b.rnd(5, 6), H = b.rnd(2.8, 3.4), z = b.low(L, W), t = .3, top = W * .52;
+  const C c = walls[v], inside{214, 206, 190};
+  b.box({0, 0, z / 2 + .06}, {L + .3, W + .3, .12 - z}, kStone2);
+  const double door = L / 2 + .3, w0 = L * .2, w1 = L * .82;
+  for (int s = -1; s <= 1; s += 2) {
+    wall(b, {-L / 2, s * (W - t) / 2, .1}, {L / 2, s * (W - t) / 2, .1}, H - .1, t, c, {{door, 1.6, 0, 2.3}, {w0, 1.5, .8, 2.3}, {w1, 1.4, .8, 2.3}});
+    for (double x : {door, w0, w1}) {
+      b.box({x - L / 2, s * W / 2, 2.5}, {2.1, .14, .2}, kDarkWood);
+      if (x != door) b.box({x - L / 2, s * (W / 2 + .03), .82}, {1.75, .22, .1}, kStone);
+    }
+    wall(b, {s * (L - t) / 2, -W / 2 + t, .1}, {s * (L - t) / 2, W / 2 - t, .1}, H - .1, t, c, {{W / 2 - t, 1.5, .8, 2.3}});
+    b.box({s * L / 2, 0, 2.42}, {.14, 1.9, .2}, kDarkWood);
+    b.mat = v & 1 ? 8 : 4;  // the same as the wall below, not a roof
+    b.gable({s * (L - t) / 2, 0, H}, t, W, top, c);
+    b.mat = 255;
+  }
+  const double e = 1.35;  // the partition, just beside the doors
+  wall(b, {e, -W / 2 + t, .1}, {e, W / 2 - t, .1}, H - .22, .12, inside, {{W / 2 - t, 1.2, 0, 2.2}});
+  // The loft covers one half, above the other half the room is open up to the roof window.
+  b.box({(e + L / 2 - t) / 2, 0, H - .06}, {L / 2 - t - e, W - 2 * t, .12}, kDarkWood);
+  for (double x = -L / 2 + 1.2; x < e - .5; x += 2.6) b.box({x, 0, H - .08}, {.14, W - 2 * t, .16}, kDarkWood);
+  const double sl = std::atan2(top, W / 2), rl = std::hypot(top, W / 2) + .55, X = L + .8, hole = -L / 2 + 2.5, hw = .85;
+  for (int s = -1; s <= 1; s += 2) {
+    const Quat q = Quat::axis({1, 0, 0}, -s * sl);
+    const V3 m{0, s * (W / 4 + .16), H + W * .26 - .06};
+    auto slab = [&](double x0, double x1, double y0, double y1) {
+      b.box(m + q.rot({(x0 + x1) / 2, (y0 + y1) / 2, 0}), {x1 - x0, y1 - y0, .16}, roofs[v], q);
+    };
+    if (s > 0) {
+      slab(-X / 2, X / 2, -rl / 2, rl / 2);
+      continue;
+    }
+    slab(-X / 2, hole - hw, -rl / 2, rl / 2), slab(hole + hw, X / 2, -rl / 2, rl / 2);
+    slab(hole - hw, hole + hw, -rl / 2, -.8), slab(hole - hw, hole + hw, .8, rl / 2);
+    for (int k = -1; k <= 1; k += 2) b.box(m + q.rot({hole + k * hw, 0, .08}), {.12, 1.7, .2}, kDarkWood, q), b.box(m + q.rot({hole, k * .8, .08}), {1.8, .12, .2}, kDarkWood, q);
+  }
+  b.box({L / 2 + .3, W * .12, (H + top + .7 + z) / 2}, {.62, .9, H + top + .7 - z}, {150, 96, 80});  // chimney at the end wall
+  b.box({door - L / 2, -W / 2 - .6, .05}, {1.7, 1.1, .1}, kStone);
+}
 // Barn with doors open at both ends: fly through along x.
 void barn(Build& b) {
   double w = b.d.w, h = b.d.h, L = b.d.len ? b.d.len : 11, W = w + 3.4, H = h + 0.7, z = b.low(L, W), t = 0.2;
@@ -637,6 +681,7 @@ const std::map<std::string, PropFn>& catalogue() {
         {"rock", rock},
         {"crag", crag},
         {"house", house},
+        {"cottage", cottage},
         {"air", [](Build&) {}},  // a checkpoint without any object
         {"barn", barn},
         {"bridge", stoneBridge},

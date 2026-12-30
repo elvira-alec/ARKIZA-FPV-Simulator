@@ -1,3 +1,4 @@
+#include <array>
 #include <map>
 #include <chrono>
 #include "scene.h"
@@ -453,6 +454,42 @@ static void buildSky(const Theme& t) {
 namespace {
 bool lowReal();
 }
+static void buildWater(const World& w) {
+  const Terrain& t = w.terrain;
+  const double E = t.half;
+  if (w.waterZ > -1e8) {
+    double cell = t.cell * 2;
+    int n = int(2 * E / cell);
+    for (int j = 0; j < n; j++)
+      for (int i = 0; i < n; i++) {
+        double X = i * cell - E, Y = j * cell - E, low = 1e9;
+        for (int a = 0; a < 3; a++)
+          for (int b = 0; b < 3; b++) low = std::min(low, w.ground(X + a * cell / 2, Y + b * cell / 2));
+        if (low > w.waterZ) continue;
+        auto P = [&](int a, int b) { return V3{X + a * cell, Y + b * cell, w.waterZ}; };
+        for (int k = 0; k < 2; k++) {
+          double f = 0.93 + 0.14 * hash01(i, j * 2 + k, 5);
+          Color3 c{u8(w.theme.water.r * f), u8(w.theme.water.g * f), u8(w.theme.water.b * f)};
+          gW.water.at(X, Y).surface(kRipple, {0, 0, 1});
+          k ? gW.water.at(X, Y).tri(P(0, 0), P(1, 1), P(0, 1), c, 205) : gW.water.at(X, Y).tri(P(0, 0), P(1, 0), P(1, 1), c, 205);
+        }
+      }
+    if (w.ground(-E, -E) < w.waterZ) {  // open sea to the horizon
+      double F = 1450;
+      gW.back.surface(kRipple, {0, 0, 1});
+      V3 z{0, 0, w.waterZ};
+      auto Q = [&](double x0, double y0, double x1, double y1) {
+        V3 a = z + V3{x0, y0, 0}, b = z + V3{x1, y0, 0}, c = z + V3{x1, y1, 0}, d = z + V3{x0, y1, 0};
+        gW.back.tri(a, b, c, w.theme.water);
+        gW.back.tri(a, c, d, w.theme.water);
+      };
+      Q(-F, -F, F, -E);
+      Q(-F, E, F, F);
+      Q(-F, -E, -E, E);
+      Q(E, -E, F, E);
+    }
+  }
+}
 static void buildWorld(const World& w) {
   gW.uid = w.uid;
   gSun = w.theme.sun;
@@ -461,7 +498,11 @@ static void buildWorld(const World& w) {
   int cells = clampv((int)(2 * E / 45), 6, 20);
   for (Layer* l : {&gW.ground, &gW.props, &gW.detail, &gW.shadow, &gW.water}) l->reset(E, cells);
   gW.back = {};
-  if (lowReal()) return;  // drawn by scene_real.h
+  if (lowReal()) {  // drawn by scene_real.h, only the water is shared
+    buildWater(w);
+    gW.water.upload(), gW.back.upload();
+    return;
+  }
   for (int j = 0; j + 1 < t.n; j++)
     for (int i = 0; i + 1 < t.n; i++) {
       double X = i * t.cell - E, Y = j * t.cell - E;
@@ -534,38 +575,7 @@ static void buildWorld(const World& w) {
     }
     castShadow(w, shadows, int(&s - w.solids.data()), gW.shadow.at(mid.x, mid.y));
   }
-  if (w.waterZ > -1e8) {
-    double cell = t.cell * 2;
-    int n = int(2 * E / cell);
-    for (int j = 0; j < n; j++)
-      for (int i = 0; i < n; i++) {
-        double X = i * cell - E, Y = j * cell - E, low = 1e9;
-        for (int a = 0; a < 3; a++)
-          for (int b = 0; b < 3; b++) low = std::min(low, w.ground(X + a * cell / 2, Y + b * cell / 2));
-        if (low > w.waterZ) continue;
-        auto P = [&](int a, int b) { return V3{X + a * cell, Y + b * cell, w.waterZ}; };
-        for (int k = 0; k < 2; k++) {
-          double f = 0.93 + 0.14 * hash01(i, j * 2 + k, 5);
-          Color3 c{u8(w.theme.water.r * f), u8(w.theme.water.g * f), u8(w.theme.water.b * f)};
-          gW.water.at(X, Y).surface(kRipple, {0, 0, 1});
-          k ? gW.water.at(X, Y).tri(P(0, 0), P(1, 1), P(0, 1), c, 205) : gW.water.at(X, Y).tri(P(0, 0), P(1, 0), P(1, 1), c, 205);
-        }
-      }
-    if (w.ground(-E, -E) < w.waterZ) {  // open sea to the horizon
-      double F = 1450;
-      gW.back.surface(kRipple, {0, 0, 1});
-      V3 z{0, 0, w.waterZ};
-      auto Q = [&](double x0, double y0, double x1, double y1) {
-        V3 a = z + V3{x0, y0, 0}, b = z + V3{x1, y0, 0}, c = z + V3{x1, y1, 0}, d = z + V3{x0, y1, 0};
-        gW.back.tri(a, b, c, w.theme.water);
-        gW.back.tri(a, c, d, w.theme.water);
-      };
-      Q(-F, -F, F, -E);
-      Q(-F, E, F, F);
-      Q(-F, -E, -E, E);
-      Q(E, -E, F, E);
-    }
-  }
+  buildWater(w);
   gW.back.surface(kPlain, {});
   // Backdrop: two rows of distant peaks and a few clouds.
   if (w.theme.peaks > 0)
@@ -739,6 +749,13 @@ static void drawLayer(Layer& l, double range = 1e9) {
   }
 }
 static double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static void drawLowWater(const World& w) {
+  setMaterial(w.theme.fogDist, 0.95, 0, std::fmod(seconds() * 0.012, 5.0));
+  for (int t = 0; t < 3; t++) rlEnableTexture(gW.tex[t]), gW.back.draw(t);
+  drawLayer(gW.water);
+  rlDisableTexture();
+  rlDisableShader();
+}
 void drawWorld(const Gate* gate) {
   const World& w = *gCur;
   if (gHooked) {
@@ -751,6 +768,7 @@ void drawWorld(const Gate* gate) {
   gW.drawn = 0;
   if (gR.ok && gR.uid == w.uid) {
     lowDraw(w);
+    if (w.waterZ > -1e8) drawLowWater(w);
     if (gate) drawCheckpoint(*gate, 1);
     return;
   }

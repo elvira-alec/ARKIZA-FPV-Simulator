@@ -112,6 +112,10 @@ struct World {
   double wear = 1;    // of a photographic map: 1 = left to rot for decades, 0 = new
   bool earth = false; // bare soil instead of asphalt gives the ground its grain on weak computers
   double lightDense = 6.5;  // spots of baked light per metre
+  double groundLight = 100;  // the light picture of the ground reaches this far to each side
+  double snowZ = 1e9;        // snow lies above this height
+  double lush = 0;           // 0 dry grass, 1 green meadows
+  bool rocky = false;        // bare rock on steep ground, gravel at the water
   double soil = 0;          // bare earth this far around the middle
   bool photoTrees = false;  // its trees are photographs too, and woods stand around it
   bool dado = true;   // its office walls are painted green up to the elbow

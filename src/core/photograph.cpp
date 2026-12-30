@@ -26,9 +26,11 @@ void photograph(World& w, const Skins& k) {
       Real o = rConcrete;
       switch (m) {
         case kMasonry: o = up ? k.path : k.masonry; break;
-        case kBrick: o = rod || a < 1 || (edge > 1.8 && area < .42 * edge) ? rRust : rBrick; break;
+        case kBrick: o = !k.corrugated && sat > .55 && !rod ? rWood : rod || a < 1 || (edge > 1.8 && area < .42 * edge) ? (k.corrugated ? rRust : rWood) : rBrick; break;
         case kPlanks: o = rWood; break;
-        case kTiles: o = std::fabs(F.n.z) > .15 ? k.tiles : rRoof; break;
+        case kTiles:  // upright: a gable, or the edge of the boards under the tiles
+          o = std::fabs(F.n.z) > .15 ? k.tiles : k.corrugated ? rRoof : area < 1.2 || edge > 14 * area / edge ? rWood : hi > 205 ? rSheet : k.masonry;
+          break;
         case kRock:
         case kDirt:
         case kGrass:

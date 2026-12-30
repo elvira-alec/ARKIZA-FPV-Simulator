@@ -450,6 +450,10 @@ void buildThings(const World& w) {
     t.i = {{(float)p.pos.x, (float)p.pos.y, (float)p.pos.z, float(hash01(p.seed, 4, 4) * 6.28)},
            {float(r * 1.06), float(h * 1.03), (float)hash01(p.seed, 5, 5), 0},
            {p.leaf.r / 255.f, p.leaf.g / 255.f, p.leaf.b / 255.f, 1}};
+    if (w.photoTrees) {  // real leaves are far less bright than painted ones
+      const float l = .3f * t.i.c[0] + .6f * t.i.c[1] + .1f * t.i.c[2], own[3] = {.86f, 1, .55f};
+      for (int k = 0; k < 3; k++) t.i.c[k] = (l * own[k] * .6f + t.i.c[k] * .4f) * .72f;
+    }
     double R = r * 1.5;
     t.lo = p.pos - V3{R, R, .5}, t.hi = p.pos + V3{R, R, h * 1.1};
     S.trees.push_back(t);

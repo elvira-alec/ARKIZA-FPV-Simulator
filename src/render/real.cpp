@@ -137,6 +137,7 @@ V3 landAt(const World& w, double a, double s) {
   return {r * c, r * q, landHeight(w, r * c, r * q, s, w.ground(r0 * c, r0 * q) - .12)};
 }
 std::vector<LandVtx> landMesh(const World& w, int detail) {
+  if (w.ground(-w.terrain.half, -w.terrain.half) < w.waterZ) return {};  // an island
   const int N = detail ? 88 : 200, R = detail ? 13 : 26;
   std::vector<LandVtx> g(size_t(N) * (R + 1));
   auto P = [&](int i, int r) { return landAt(w, double((i + N) % N) / N, double(r) / R); };
@@ -149,14 +150,14 @@ std::vector<LandVtx> landMesh(const World& w, int detail) {
       o.n = n.z < 0 ? -n : n;
       const double s = double(r) / R, x = o.p.x, y = o.p.y, q = softNoise(x * .021, y * .021, 98), q2 = softNoise(x * .006, y * .006, 99);
       const double wood = ease(.03, .16, s) * ease(.36, .52, q * .6 + q2 * .5), rock = ease(105, 190, o.p.z + 60 * q) * ease(.99, .90, o.n.z),
-                   snow = ease(210, 265, o.p.z + 50 * (q - .5)) * ease(.45, .70, o.n.z);
-      const double field[3] = {.115 + .05 * q2, .125 + .03 * q, .050}, tree[3] = {.026, .040, .018}, stone[3] = {.17, .16, .145}, white[3] = {.72, .75, .80};
+                   low = std::min(210., w.snowZ), snow = ease(low, low + 55 * low / 210, o.p.z + low * .24 * (q - .5)) * ease(.45, .70, o.n.z);
+      const double L = .8 * w.lush, field[3] = {(.115 + .05 * q2) * (1 - L) + .065 * L, (.125 + .03 * q) * (1 - L) + .115 * L, .050 * (1 - L) + .032 * L}, tree[3] = {.026, .040, .018}, stone[3] = {.17, .16, .145}, white[3] = {.72, .75, .80};
       for (int k = 0; k < 3; k++) {
         double c = field[k] + (tree[k] - field[k]) * wood;
         c += (stone[k] - c) * rock, c += (white[k] - c) * snow;
         o.c[k] = float(c);
       }
-      o.wild = float(std::max(ease(.0, .10, s), wood));
+      o.wild = float(std::max({ease(.0, .10, s), wood, snow}));
     }
   std::vector<LandVtx> v;
   for (int r = 0; r < R; r++)
@@ -206,11 +207,22 @@ std::vector<uint8_t> groundCover(const World& w, int n) {
                                       step(1.1, -.6, track[size_t(j) * n + i] + (q - .5) * 2.4)),
                    bare = w.soil > 0 ? step(5, -5, std::max(std::fabs(x), std::fabs(y)) - w.soil + (r - .5) * 16 + (q - .5) * 12) * step(.80, .66, q * .45 + r * .55) : 0,
                    gravel = w.built.empty() ? bare : std::max(step(5, .2, house + (q - .5) * 7), .75 * step(.60, .78, r + (q - .5) * .35)),
+                   steep = [&] {
+                     if (!w.rocky) return 0.;
+                     V3 v;
+                     const double z = w.terrain.height(x, y, &v);
+                     return step(1, .88, std::max(std::fabs(x), std::fabs(y)) / w.terrain.half) * std::max(step(.12, .26, 1 - v.z + (q - .5) * .12), step(1.3, .4, z - w.waterZ + (q - .5) * .9));
+                   }(),
                    puddle = step(.66, .74, softNoise(x * .16 + 7, y * .16, 4) * .75 + q * .25) * step(3, -1, yard);
       uint8_t* p = &o[(size_t(j) * n + i) * 4];
-      const double g = gravel * (1 - asphalt);
+      const double g = std::max(gravel, steep) * (1 - asphalt);
       p[0] = uint8_t(255 * asphalt), p[1] = uint8_t(255 * g), p[2] = uint8_t(255 * clampv(1 - asphalt - g, 0., 1.)),
       p[3] = uint8_t(255 * puddle);
+      if (w.snowZ < 1e8) {  // what is missing from the sum of the first three is snow
+        V3 v;
+        const double z = w.terrain.height(x, y, &v), s = step(-3, 5, z - w.snowZ + (r - .5) * 12 + (q - .5) * 7) * step(.55, .72, v.z);
+        for (int m = 0; m < 3; m++) p[m] = uint8_t(p[m] * (1 - s));
+      }
     }
   return o;
 }

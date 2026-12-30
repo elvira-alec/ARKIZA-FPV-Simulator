@@ -209,18 +209,19 @@ void lowBuild(const World& w) {
     for (int x = 0; x < G; x++) {
       const uint8_t* k = &cover[(size_t(y) * G + x) * 4];
       const double X = ((x + .5) / G * 2 - 1) * half, Y = ((y + .5) / G * 2 - 1) * half;
-      const int lx = clampv(int((X / kGroundLight * .5 + .5) * gl.w), 0, gl.w - 1),
-                ly = clampv(int((Y / kGroundLight * .5 + .5) * gl.h), 0, gl.h - 1);
+      const int lx = clampv(int((X / w.groundLight * .5 + .5) * gl.w), 0, gl.w - 1),
+                ly = clampv(int((Y / w.groundLight * .5 + .5) * gl.h), 0, gl.h - 1);
       const size_t g = (size_t(ly) * gl.w + lx) * 3;
       V3 n;
       w.terrain.height(X, Y, &n);
-      const double out = clampv((std::max(std::fabs(X), std::fabs(Y)) - 88) / 10, 0., 1.);  // beyond the light picture: open land
+      const double out = clampv((std::max(std::fabs(X), std::fabs(Y)) - w.groundLight + 12) / 10, 0., 1.);  // beyond the light picture: open land
       const double s = (sunShare(gw.px[g + 2]) * (1 - out) + out) * std::max(0., dot(n, w.theme.sun)), damp = 1 - .4 * k[3] / 255.;
       auto at = [&](const Picture& p, int q) { return toLight(p.px[(size_t(y * 3 % p.h) * p.w + x * 3 % p.w) * 3 + q]); };
-      const double big = softNoise(X * .07, Y * .07, 65), fine = softNoise(X * .8, Y * .8, 66), a[3] = {.70, .68, .56};
+      const double big = softNoise(X * .07, Y * .07, 65), fine = softNoise(X * .8, Y * .8, 66), L = .8 * w.lush, a[3] = {.70 - .24 * L, .68 - .02 * L, .56 - .26 * L};
       for (int q = 0; q < 3; q++) {
         const double c = k[0] / 255. * mean[11][q] * (.8 + .35 * big) + k[1] / 255. * at(gv, q) +
-                         k[2] / 255. * at(gr, q) * a[q] * (.6 + .7 * big) * (.75 + .5 * fine);
+                         k[2] / 255. * at(gr, q) * a[q] * (.6 + .7 * big) * (.75 + .5 * fine) +
+                         std::max(0., 252. - k[0] - k[1] - k[2]) / 255. * (.70 + .05 * q) * (.9 + .15 * big);
         base.px[(size_t(y) * G + x) * 3 + q] = pack((cube[gl.px[g + q]] * (1 - out) + open[q] * out + sunK[q] * s) * c * damp * 4);
       }
     }
@@ -243,6 +244,10 @@ void lowBuild(const World& w) {
         }
       }
   }
+  const std::array<uint8_t, 3> rimColour{base.px[0], base.px[1], base.px[2]};
+  for (int y = 0; y < 2; y++)
+    for (int x = 0; x < 2; x++)
+      for (int q = 0; q < 3; q++) base.px[(size_t(y) * G + x) * 3 + q] = pack(4 * std::max(std::pow(rimColour[q] / 255., 3) * kLowLight, 1e-3) + 1);
   gR.ground = lowTexture(base, false, true);
   const int grain = w.earth ? 10 : 11;
   gR.detail = lowTexture(w.earth ? soil : as, true, true);
@@ -271,9 +276,9 @@ void lowBuild(const World& w) {
       G4(P(0, 0), P(1, 0), P(1, 1), P(0, 1));
     }
   {  // the land around, with its light in its colours; its light picture is one point of the rim
-    V3 rim;  // light of the ground picture there
-    const uint8_t* o = &base.px[0];
-    for (int q = 0; q < 3; q++) rim[q] = std::max(std::pow(o[q] / 255., 3) * kLowLight, 1e-3);
+    V3 rim, lamp;  // light of the ground picture there, and in the bright point hidden under the edge of the land
+    const uint8_t* o = &rimColour[0];
+    for (int q = 0; q < 3; q++) rim[q] = std::max(std::pow(o[q] / 255., 3) * kLowLight, 1e-3), lamp[q] = 4 * rim[q] + 1;
     gR.near_ = (int)fl.size();
     for (auto& a : landMesh(w, 1)) {
       LowVtx v2;
@@ -281,9 +286,9 @@ void lowBuild(const World& w) {
       const double nl = std::max(0., dot(a.n, w.theme.sun)), flat = std::max(.1, w.theme.sun.z);
       for (int q = 0; q < 3; q++) {
         const double own = rim[q] * (.45 + .55 * nl / flat), wild = a.c[q] * (open[q] + sunK[q] * nl) * 4;
-        c[q] = (own + (wild - own) * a.wild) / rim[q] * 63.75 / 4 / mean[grain][q];
+        c[q] = (own + (wild - own) * a.wild) / lamp[q] * 63.75 / 4 / mean[grain][q];
       }
-      put(v2, a.p, a.p.x / w.tile[grain], a.p.y / w.tile[grain], .0005, .0005, c[0], c[1], c[2]);
+      put(v2, a.p, a.p.x * 2 / w.tile[grain], a.p.y * 2 / w.tile[grain], .0005, .0005, c[0], c[1], c[2]);
       fl.push_back(v2);
     }
   }

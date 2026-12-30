@@ -339,7 +339,9 @@ int main(int argc, char** argv) {
   {
     const std::pair<const char*, double> maps[] = {{"bando", 20932389.9367}, {"open", 206309552.5172}, {"park", -33551968.0039},
                                                    {"race", 148083874.4597}, {"site", 35544964.9488},  {"town", 139461790.6586},
-                                                   {"site2", 35544964.9488}, {"town2", 91112836.3926}};
+                                                   {"site2", 35544964.9488}, {"town2", 91112836.3926},
+                                                   {"park2", 0},             {"race2", 0},
+                                                   {"open2", 0}};
     for (auto& [id, want] : maps) {
       World w = World::load(data + "/maps/" + id + ".json");
       double sum = 0;
@@ -417,7 +419,7 @@ int main(int argc, char** argv) {
     CHECK(a.pos.x == b.pos.x && a.q.w == b.q.w && a.motorW[2] == b.motorW[2], "determinism");
   }
   // --- maps load, laps count in order, collisions stop and crash
-  for (const char* m : {"race", "park", "open", "site", "town", "bando", "site2", "town2"}) {
+  for (const char* m : {"race", "park", "open", "site", "town", "bando", "site2", "town2", "park2", "race2", "open2"}) {
     World w = World::load(data + "/maps/" + m + ".json");
     QuadState s;
     resetQuad(s, p5, w);
@@ -426,7 +428,7 @@ int main(int argc, char** argv) {
     CHECK(!w.contact(s.pos + V3{0, 0, .3}, .1, n, d), "%s spawn is clear", m);
     CHECK(w.solids.size() > 200 && w.verts.size() < 900000, "%s has %zu solids", m, w.solids.size());
   }
-  for (const char* m : {"race", "park", "open", "site", "town", "bando", "site2", "town2"}) {  // laps on every track
+  for (const char* m : {"race", "park", "open", "site", "town", "bando", "site2", "town2", "park2", "race2", "open2"}) {  // laps on every track
     World w = World::load(data + "/maps/" + m + ".json");
     CHECK(w.tracks.size() >= 3, "%s has %zu tracks", m, w.tracks.size());
     for (auto& tr : w.tracks) {

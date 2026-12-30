@@ -1,0 +1,88 @@
+{
+ "sky": "autumn_field_puresky",
+ "desaturate": {
+  "concrete": 0.7,
+  "roof": 0,
+  "brick": 0.5,
+  "rubble": 0.35,
+  "grass": 0.8
+ },
+ "level": {
+  "roof": 150,
+  "tiles": 150,
+  "plaster": 190,
+  "office": 190,
+  "concrete": 140,
+  "wood": 110,
+  "rubble": 120,
+  "floor": 140
+ },
+ "paint": {
+  "spots": "rusty_metal_02",
+  "grain": "green_metal_rust",
+  "rust": "rusty_metal_04",
+  "amount": 0.18
+ },
+ "layers": {
+  "concrete": [
+   "castle_wall_slates",
+   1024,
+   1024
+  ],
+  "floor": [
+   "cobblestone_floor_08",
+   1024,
+   512
+  ],
+  "plaster": [
+   "white_plaster_02",
+   512,
+   512
+  ],
+  "office": [
+   "white_plaster_02",
+   512,
+   512
+  ],
+  "brick": [
+   "castle_brick_01",
+   1024,
+   512
+  ],
+  "rust": [
+   "rusty_metal_04",
+   512,
+   512
+  ],
+  "wood": [
+   "weathered_planks",
+   1024,
+   512
+  ],
+  "tiles": [
+   "roof_slates_03",
+   512,
+   512
+  ],
+  "roof": [
+   "clay_roof_tiles_02",
+   1024,
+   512
+  ],
+  "rubble": [
+   "rock_face_03",
+   1024,
+   1024
+  ],
+  "asphalt": [
+   "rocky_trail",
+   1024,
+   1024
+  ],
+  "grass": [
+   "leafy_grass",
+   1024,
+   512
+  ]
+ }
+}

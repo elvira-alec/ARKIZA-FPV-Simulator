@@ -29,7 +29,7 @@ static std::vector<Tri> T;
 static std::vector<Node> N;
 static World W;
 static RealLayout L;
-static const int G = 1024;  // ground picture
+static int G = 1024;  // ground picture
 static int gUsed;
 static double middle(const Tri& t, int k) { return (t.a[k] * 3 + t.e1[k] + t.e2[k]) / 3; }
 static void build(int id, int from, int to) {
@@ -163,7 +163,7 @@ static F3 leaving(const Tri& t, V3 p, V3 d) {  // what a surface sends back
   if (t.chart == -2) return {.025f, .022f, .02f};
   if (t.chart < 0) {
     if (n.z < 0) n = -n;
-    const double x = (p.x / kGroundLight * .5 + .5) * G, y = (p.y / kGroundLight * .5 + .5) * G;
+    const double x = (p.x / W.groundLight * .5 + .5) * G, y = (p.y / W.groundLight * .5 + .5) * G;
     e = pick(gE, G, G, x, y, 0, 0, G, G), s = pick(gSun, G, G, x, y, 0, 0, G, G);
   } else {
     if (dot(n, d) > 0) return {};
@@ -261,6 +261,7 @@ static uint8_t by(double v) { return (uint8_t)clampv(std::lround(v * 255), 0L, 2
 int main(int argc, char** argv) {
   if (argc < 3) return fprintf(stderr, "usage: fpv_bake map.json out [rays] [panorama.pfm]\n"), 1;
   W = World::load(argv[1]);
+  if (W.groundLight > 120) G = 2048;
   L = realLayout(W);
   const std::string out = argv[2];
   const int rays = argc > 3 ? atoi(argv[3]) : 64;
@@ -306,7 +307,7 @@ int main(int argc, char** argv) {
   E.assign(n, {}), sunA.assign(n, 0), gE.assign(size_t(G) * G, {}), gSun.assign(size_t(G) * G, 0);
   std::vector<V3> way(n), gWay(size_t(G) * G);
   auto ground = [&](int x, int y, V3& p, V3& nn) {
-    const double X = ((x + .5) / G * 2 - 1) * kGroundLight, Y = ((y + .5) / G * 2 - 1) * kGroundLight;
+    const double X = ((x + .5) / G * 2 - 1) * W.groundLight, Y = ((y + .5) / G * 2 - 1) * W.groundLight;
     p = {X, Y, t.height(X, Y, &nn) + .012};
     V3 k;
     double deep;
@@ -334,7 +335,7 @@ int main(int argc, char** argv) {
     }
   });
   for (int pass = 0; pass < 3; pass++) {
-    const int k = pass == 2 ? rays : std::max(16, rays / 4);
+    const int k = pass == 2 ? rays : clampv(rays / 4, 16, 32);
     std::vector<F3> e2(n), g2(size_t(G) * G);
     parallel((int)L.charts.size(), [&](int i) {
       const Chart& c = L.charts[i];
@@ -381,13 +382,32 @@ int main(int argc, char** argv) {
           e2[d] = g[size_t(y) * c.w + x].e, way[d] = g[size_t(y) * c.w + x].way;
         }
     });
-    parallel(G, [&](int y) {
+    // The sun draws sharp edges on the ground, the sky does not: on large maps every second point is enough for it.
+    const int H = G / 1024, g0 = G / H;
+    std::vector<Got> half(size_t(g0) * g0);
+    std::vector<char> there(half.size(), 0);
+    parallel(g0, [&](int y) {
       Rng r{uint32_t(y + pass * 5555) * 2654435761u + 5};
+      for (int x = 0; x < g0; x++)
+        for (int m = 0; m < H * H && !there[size_t(y) * g0 + x]; m++) {
+          V3 p, nn;
+          if (!ground(x * H + m % H, y * H + m / H, p, nn)) continue;
+          half[size_t(y) * g0 + x] = gather(p, nn, std::max(16, k / 2), r), there[size_t(y) * g0 + x] = 1;
+        }
+    });
+    parallel(G, [&](int y) {
       for (int x = 0; x < G; x++) {
-        V3 p, nn;
-        if (!ground(x, y, p, nn)) continue;
-        auto g = gather(p, nn, std::max(16, k / 2), r);
-        g2[size_t(y) * G + x] = g.e, gWay[size_t(y) * G + x] = g.way;
+        const double u = (x + .5) / H - .5, v = (y + .5) / H - .5;
+        Got o;
+        float q = 0;
+        for (int m = 0; m < 4; m++) {
+          const int X = int(std::floor(u)) + (m & 1), Y = int(std::floor(v)) + (m >> 1);
+          if (X < 0 || Y < 0 || X >= g0 || Y >= g0 || !there[size_t(Y) * g0 + X]) continue;
+          const float w = float((1 - std::fabs(u - X)) * (1 - std::fabs(v - Y)));
+          const Got& a = half[size_t(Y) * g0 + X];
+          o.e = o.e + a.e * w, o.way += a.way * w, q += w;
+        }
+        if (q > 1e-4f) g2[size_t(y) * G + x] = o.e * (1 / q), gWay[size_t(y) * G + x] = o.way * (1 / q);
       }
     });
     E = e2, gE = g2;

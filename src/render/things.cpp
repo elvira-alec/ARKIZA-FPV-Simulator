@@ -151,7 +151,7 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
   };
   const int N = 512;
   const auto cover = groundCover(w, N);
-  const double half = std::min(w.terrain.half, kGroundLight) - 2;
+  const double half = std::min(w.terrain.half, w.groundLight) - 2;
   auto kindOf = [&](V3 p, uint32_t s, bool dry) {
     const double q = softNoise(p.x * .12, p.y * .12, 81) + (hash01(s, 11, 71) - .5) * .5, r = hash01(s, 12, 71);
     if (r < .05) return 0;
@@ -178,7 +178,7 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
     for (auto& t : w.tracks) free_ = std::min(free_, t.pad ? len(p - t.start) : 99.);
     if (free_ < 2.2) continue;
     const Light l =
-        look(P.ground, P.groundWay, (x / kGroundLight * .5 + .5) * P.ground.w, (y / kGroundLight * .5 + .5) * P.ground.h);
+        look(P.ground, P.groundWay, (x / w.groundLight * .5 + .5) * P.ground.w, (y / w.groundLight * .5 + .5) * P.ground.h);
     plant(p, kindOf(p, s, c[2] < 90), .7 + .6 * hash01(s, 8, 71), s, l);
   }
   // Trees: the same place and height as in the map, seen from the side by a photograph.
@@ -198,14 +198,15 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
     }
   };
   auto under = [&](V3 p) {
-    Light l = look(P.ground, P.groundWay, (p.x / kGroundLight * .5 + .5) * P.ground.w, (p.y / kGroundLight * .5 + .5) * P.ground.h);
+    Light l = look(P.ground, P.groundWay, (p.x / w.groundLight * .5 + .5) * P.ground.w, (p.y / w.groundLight * .5 + .5) * P.ground.h);
     l.sun = .55;  // leaves shade each other; the light picture shows the shadow of the tree itself
     return l;
   };
   if (w.photoTrees) {
-    for (auto& t : w.plants)
-      if (t.kind != 'g') tree(t.pos - V3{0, 0, .15}, (t.hi.z - t.pos.z) * (t.kind == 'u' ? 1.2 : 1.12), t.kind, t.seed, under(t.pos), detail || t.kind == 'u' ? 2 : 3);
-    const int many = detail ? 260 : 900;  // the edge of the woods on the hills around
+    const bool island = w.ground(-w.terrain.half, -w.terrain.half) < w.waterZ;
+    for (auto& t : w.plants)  // the better renderer grows its own
+      if (t.kind != 'g' && detail) tree(t.pos - V3{0, 0, .15}, (t.hi.z - t.pos.z) * (t.kind == 'u' ? 1.2 : 1.12), t.kind, t.seed, under(t.pos), 2);
+    const int many = island ? 0 : detail ? 260 : 900;  // the edge of the woods on the hills around
     for (int i = 0, got = 0; i < many * 6 && got < many; i++) {
       const uint32_t s = 700000u + uint32_t(i);
       const V3 p = landAt(w, hash01(s, 1, 72), .012 + .27 * hash01(s, 2, 72));
