@@ -9,6 +9,7 @@ The newest part is shown in the game when it offers the update. One short line f
 - Three new maps: Castle Ruins 2, Alpine Valley 2 and Lighthouse Island 2. The same places and tracks, with photographed stone, wood, slate, grass, rock and snow, real light and a real sky, and paths from building to building.
 - The ruined castle in Castle Ruins (both) is a real castle now instead of a maze: gatehouse, ward, great hall, cloister, chapel and keep, with wide openings. Lost Halls runs through it on a new, easier line.
 - New: the cross post, a plain "+" with four corners. Through the lower two, up and over, back through the upper two. Tight circuits of about 20 seconds with it in Castle Ruins 2, Alpine Valley 2, Lighthouse Island 2, Old Town 2 and the Abandoned Factory.
+- The five original maps: farms with sheds, walls, yards and paths tie the buildings together, Old Town has gatehouses, the construction site haul roads. Each has a new tight circuit with a cross post.
 - Photographed surfaces no longer show their repeats: every wall starts elsewhere in the picture, the ground has no straight rows, and large spots are taken out.
 - The cottages of the three new maps are hollow, with open doors, windows and roof windows. New track Village Doors in Castle Ruins 2 and Lighthouse Island 2.
 - Low graphics on the photographed maps no longer work on what lies outside the picture.
