@@ -1,5 +1,6 @@
 #include "physics.h"
 namespace fpv {
+constexpr double kWashShake = 0.055, kAirShake = 0.009;  // rough air in the wake and everywhere, share of the thrust
 static double table(const double (*t)[2], int n, double x) {
   if (x <= t[0][0]) return t[0][1];
   for (int i = 1; i < n; i++)
@@ -141,8 +142,12 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
                         ? std::min((xd - 0.15) / 0.5, 1.0) * std::min((2.6 - xd) / 1.2, 1.0) * std::exp(-lat * lat * 0.8)
                         : 0;
     s.wash[i] += (target - s.wash[i]) * dt / (target > s.wash[i] ? 0.06 : 0.15);
-    if (o.washStrength > 0 && s.wash[i] > 1e-4)
-      T *= 1 - o.washStrength * s.wash[i] * clampv(0.14 + 0.13 * smoothNoise(seed, tick, 10 + i, 22), 0.0, 0.5);
+    // Air is never quite even, and in the wake it is rough. Eddies are as big as the propeller, so small ones shake faster.
+    // Both strengths are fitted to the gyros of real quads, see docs/blackbox.md.
+    if (o.washStrength > 0) {
+      const double eddy = smoothNoise(seed, tick, 10 + i, std::max(6, int(173 * D + .5)));
+      T *= 1 - o.washStrength * (s.wash[i] * clampv(0.14 + kWashShake * eddy, 0.0, 0.5) + kAirShake * eddy);
+    }
     // Falling fast on slow propellers: the air hits the blades flat, beyond what the thrust curve covers.
     if (double cover = 0.6 * p.j0 * n * D; -vp.z > cover)
       T += grip * 0.5 * kRho * 1.1 * p.blades * 0.085 * D * R * (vp.z * vp.z - cover * cover);

@@ -77,6 +77,17 @@ Fly, without wind, two or three packs:
 
 In the logs the accelerometer shows no upward force 50 to 100 ms after a cut from a climb. Idling propellers carry 0.11 g in still air and 0.27 to 0.30 g while sinking at 4 to 6 m/s. A real quad therefore does not fall like a stone either. The engine gives 0.11 g and 0.21 to 0.25 g, so it falls slightly faster than the log. `tests/test_core.cpp` guards these numbers for all three drones.
 
+### Prop wash and rough air
+
+Gyro minus setpoint in roll and pitch, 10 to 80 Hz, rms in deg/s, middle value. "Cut": 40 to 400 ms after the throttle comes back from
+at least 0.3 s below 12 %. The engine flew cuts of 0.35 to 0.85 s from hover and from forward flight.
+
+| | Steady flight, logs | Before | Now | After a cut, logs | Before | Now |
+|---|---|---|---|---|---|---|
+| 5-inch (Apex 5: 28 cuts in two logs) | 0.7 and 1.1 | 0.1 | 0.7 | 3.5 and 3.2 | 8.0 | 4.4 |
+| 3.5-inch (38 cuts in four logs), engine: Seeker3 | 0.7 to 1.5 | 0.1 | 0.9 | 4.9 to 7.1 | 7.5 | 5.3 |
+| Whoop, eight logs | 1.1 to 2.0 | 0.1 | 1.6 | none | 21.9 | 11.5 |
+
 ## What changed in the engine because of the logs
 
 - **Duty.** A running motor gets 1.5 % more duty than DShot asks for. Not applied to 1S. Logs of four quads say 1.4 to 2.0 %, the TII quad fits best without it.
@@ -85,12 +96,13 @@ In the logs the accelerometer shows no upward force 50 to 100 ms after a cut fro
 - **Rotor inertia.** Raised by the same factor, because logs with RPM fix resistance times inertia.
 - **Propeller in moving air.** Blade element and momentum theory: more thrust in fast flight, less when climbing.
 - **Battery.** Sags 1.3 times the cell resistance plus 11 mohm. Not applied to 1S.
+- **Rough air.** The wake shakes a 5-inch half as hard as before, small propellers shake faster than large ones, and the air is never quite still.
 - **Inertia of 5-inch frames.** 1.15 times the sum of the parts (Mark4: 1.18 in roll, 1.11 in pitch). The 3.5-inch shows no such gap, so the Seeker3 has none.
 
 ## What is still open
 
 - Top speed, checked again in level flight: Vapor X5 128 km/h, Seeker3 145, Air75 II 67. GPS logs of freestyle 5-inch quads with low pitch propellers lie at [110 to 130 km/h](https://www.unmannedtechshop.co.uk/blogs/knowledge-base/fpv-drone-top-speed-how-fast-real-world-by-build-class) and a review of the Seeker3 names [about 150](https://oscarliang.com/deepspace-seeker3/). Less drag or a higher zero-thrust airspeed fits the race logs worse, so nothing was changed. One reviewer names [165 km/h](https://oscarliang.com/geprc-vapor-d5-o4/) for the heavier Vapor D5.
 - The Air75 II: thrust from the maker, everything about its drag, spool-up and battery sag is an estimate.
-- Prop wash: the mean thrust loss fits the TII flights. The strength of the shaking has not been compared with a gyro.
+- Prop wash of the whoop: no log with throttle cuts was found, its shaking follows from the size of the propeller.
 
 Not reachable from the build machine, but valuable: NeuroBEM (https://rpg.ifi.uzh.ch/NeuroBEM.html, data on download.ifi.uzh.ch), UZH-FPV (https://fpv.ifi.uzh.ch) and the quadrotor sets on https://data.4tu.nl.

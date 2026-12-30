@@ -6,6 +6,7 @@ The newest part is shown in the game when it offers the update. One short line f
 
 - Old Town 2: every second house stands open. Fly in through a window, through the rooms and out to the yard, up the stairwells, through loft doors under the gables, or drop into an attic through a roof window. Lanes and bridges between the houses, an open council hall and hotel lobby.
 - Two new tracks there: Open Windows, and Attic Dive with two split S through roof windows.
+- Prop wash and rough air now shake the drones as much as the gyros of real 5-inch and 3.5-inch quads show: less after a throttle cut than before, and a little life in steady flight.
 
 ## 1.0.22
 

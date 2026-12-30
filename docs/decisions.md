@@ -42,7 +42,7 @@ It is closed source and its physics is its developers' own work, so it was not d
 | Falling flat | Body: seen area times 1.25. Blades: hit flat by the air above the range of the thrust curve, factor 1.1 | Area from the frame dimensions, factors ESTIMATE. A 5-inch settles at 18.4 m/s. For comparison only: 18.5 m/s was reported for an uncontrolled small quadcopter of another type (AIAA 2023-1741, abstract) |
 | Battery | Open-circuit voltage curve, 70 % ohmic and 30 % slow resistance with 1.5 s time constant | Curve from UFine, Tycorun and circuits-diy articles. The split follows an idea in SimITL (GPL). All cell resistances: ESTIMATE. From 2S up 1.3 × the cell resistance + 11 mΩ, from logs: docs/blackbox.md |
 | Ground effect | Cheeseman and Bennett, limited to about 20 % | Textbook formula |
-| Prop wash | 14 % less thrust on average when sinking into your own air, and random changes on top | With the propeller model above, 14 % fits the TII flight logs better than 26 % (docs/blackbox.md). Literature reports more than 15 % variation (ScienceDirect). Size and frequency of the random part: ESTIMATE |
+| Prop wash | 14 % less thrust on average when sinking into your own air, and random changes on top, as strong as in the gyros of real quads | With the propeller model above, 14 % fits the TII flight logs better than 26 % (docs/blackbox.md). Literature reports more than 15 % variation (ScienceDirect). Size and frequency of the random part: ESTIMATE |
 | Wind gusts | Slow random variation, weaker near the ground | ESTIMATE |
 | Damage: strengths, blade wear, arm fatigue, explosion | Impact energy per part | ESTIMATE |
 | Worn and cold battery factors | More resistance, less capacity | ESTIMATE |
