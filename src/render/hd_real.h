@@ -315,7 +315,7 @@ const char* const kLayer[13] = {"concrete", "floor", "plaster", "office", "brick
 bool realMap(const World& w) { return !w.light.empty(); }
 int iceBudget() {  // millions of pixels
   if (S.o.frozen) return S.o.frozen;
-  if (!S.o.rayMirrors || R.noIce) return 0;
+  if ((!S.o.rayMirrors && !S.o.rayLight) || R.noIce) return 0;
   static const char* e = std::getenv("FPV_FROZEN");
   return e ? atoi(e) : 200;
 }

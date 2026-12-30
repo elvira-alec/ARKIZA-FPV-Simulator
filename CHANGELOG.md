@@ -13,6 +13,9 @@ The newest part is shown in the game when it offers the update. One short line f
 - Photographed maps have real damage now, as shapes and not as a picture: chipped corners, plaster falling off in sheets over brick and stone, rubble and dirt where walls meet the ground, ragged tops on ruins, plants in clumps.
 - New graphics level Extreme performance: paints the Extreme light, shadows and stains of the whole map once while loading, then only looks them up. Needs no larger download.
 - New graphics level extreme+ for strong graphics cards: ray traced shadows, mirrors and close light, wet ground, mist and cloud shadows, each with its own switch. Returns to Extreme if the card cannot run it.
+- Finer windows with rooms behind the glass, stone frames, roof edges, gutters and pipes on Extreme, extreme+ and Extreme performance.
+- Water on the photographed maps mirrors the shore, houses and hills. It showed the ground the wrong way up before.
+- extreme+: puddles, glass and water mirror the finished walls, with all stains, wear and windows.
 - Browser version: build errors fixed.
 - Ultra and Extreme: sharp sun shadows and steady thin edges, Extreme adds grain close up. New graphics setting Fine detail.
 - Missions: always three to choose from, easy, medium and hard, with levels and titles.

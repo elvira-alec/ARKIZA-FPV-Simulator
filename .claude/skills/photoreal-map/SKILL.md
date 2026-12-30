@@ -110,6 +110,10 @@ Clean straight edges and large flat areas give it away long before the resolutio
 
 On a machine without a graphics card painting takes minutes. `FPV_FROZEN=200,2` sets millions of pixels and layers, `FPV_FROZEN_NEAR=48` paints only the surroundings of the camera, `FPV_FROZEN_DIR=dir` keeps the result for the next picture. Delete the kept file after changing a shader.
 
+Extreme+ paints the same picture and its rays look into it (`iceBudget()`, `#define ICE` in `hd_trace.h`). A mirror must never rebuild a wall from its layers: whatever the wall shader adds would be missing in the puddle. To check, make the ground a perfect mirror for one test and compare the wall with its reflection. Trees and grass are not in the puddles; the lake shows trees through `tracePlants()`.
+
+The lake is a second picture painted upside down. Every vertex shader for it needs `turned()` and the clip distance, every pixel shader `eyeM()`; the depth pass must use the same words, or surfaces flicker.
+
 ## Budget
 
 Everything for one map stays below about 7 MB. Relief at 512 px is enough for grass and asphalt. Low draws walls, ground,
