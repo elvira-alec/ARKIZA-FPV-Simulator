@@ -835,11 +835,17 @@ void shadows(V3 fwd) {
     glDisable(GL_POLYGON_OFFSET_FILL);
   }
 }
+void sendFrame();
 void sendFrame() {
   glBindBuffer(GL_UNIFORM_BUFFER, S.ubo);
   glBufferData(GL_UNIFORM_BUFFER, sizeof(FrameData), &S.fr, GL_STREAM_DRAW);
   glBindBufferBase(GL_UNIFORM_BUFFER, 0, S.ubo);
 }
+}  // namespace
+}  // namespace fpv
+#include "hd_frozen.h"
+namespace fpv {
+namespace {
 void opaque(bool mirror) {
   glEnable(GL_DEPTH_TEST);
   glDepthMask(true);
@@ -849,7 +855,7 @@ void opaque(bool mirror) {
   glClearColor(0, 0, 0, 0);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glEnable(GL_CULL_FACE), glCullFace(mirror ? GL_FRONT : GL_BACK);
-  if (!mirror) {  // first only how far away everything is, which costs next to nothing, then every pixel is painted once
+  if (!mirror && !frozen()) {  // first only how far away everything is, which costs next to nothing, then every pixel is painted once
     glColorMask(false, false, false, false);
     S.sOnly.use(), S.sOnly.f("depthPass", 0);
     drawBufs(S.chunks, S.full, true, false);
@@ -862,7 +868,9 @@ void opaque(bool mirror) {
   drawBufs(S.peaks, S.full, true, mirror);
   S.plant.use(), S.plant.f("depthPass", 0);
   drawPlants(S.plant, S.full, true, mirror, mirror ? 1 : 0, mirror ? 180 : 1e9);
-  if (realMap(*S.world))
+  if (frozen())
+    frozenDraw();
+  else if (realMap(*S.world))
     realDraw();
   else {
     S.terr.use(), S.terr.f("depthPass", 0);
@@ -1093,6 +1101,7 @@ static void draw() {
   const int w = S.w, h = S.h;
   const V3 fwd{-S.fr.vp.m[2], -S.fr.vp.m[6], 0};
   double fl = std::max(1e-6, std::hypot(fwd.x, fwd.y));
+  if (frozen() && !R.iced) R.iced = true, freezeMap();
   sendFrame();
   bindShared();
   shadows(V3{fwd.x / fl, fwd.y / fl, 0});
@@ -1363,6 +1372,9 @@ void drawAmbient(const World& w, const Camera& c, V3 quad, double radius, double
 void hdSet(const HdOptions& o, bool on) {
   if (o.shadows != S.o.shadows || o.wind != S.o.wind) S.smOk[0] = S.smOk[1] = false;
   S.o = o;
+  if (o.frozen && I.broken) S.o = hdPreset(2), S.o.range = o.range;  // this graphics card cannot keep the frozen picture
+  if (S.o.frozen)
+    if (const char* e = std::getenv("FPV_FROZEN")) sscanf(e, "%d,%d", &S.o.frozen, &S.o.frozenPasses);  // for tests: millions of pixels, passes
   S.on = on;
   gHooks = {begin, draw, end};
 }

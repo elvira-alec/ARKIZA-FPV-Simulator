@@ -16,9 +16,11 @@ struct HdOptions {
   int bloom = 50, exposure = 100, sharpen = 0, blur = 0, lens = 0;  // percent
   int particles = 1;                                                // 0 off to 4 very many
   int fine = 0;  // 0 off, 1 fine grass and distant rock, 2 also crisp sun shadows and steady edges, 3 also close-up grain
+  int frozen = 0;        // millions of pixels into which walls and ground are painted once while loading; 0: painted anew in every picture
+  int frozenPasses = 8;  // how often each of them, for soft shadows without grain
   double range = 1;
 };
-inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 extreme (4 stands for the pilot's own choice)
+inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 extreme, 7 the same frozen (4 stands for the pilot's own choice)
   HdOptions o;
   if (l <= 0) {
     o.shadows = o.reflections = o.ao = o.gi = o.rays = o.displacement = o.trees = o.grass = o.water = o.clouds = o.bloom =
@@ -34,6 +36,9 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
   if (l >= 5)
     o.photo = true, o.shadows = 4, o.rays = 3, o.particles = 4, o.fine = 3, o.sharpen = 40,
     o.lens = 15;  // looks real for a step more than ultra
+  if (l == 7)  // looks like extreme and costs next to nothing: nearly everything is worked out before take-off
+    o.frozen = 100, o.shadows = o.ao = o.gi = o.rays = o.displacement = 0, o.reflections = 1, o.trees = 1, o.grass = 3, o.water = o.clouds = 1, o.particles = 2,
+    o.fine = 1, o.bloom = 40, o.sharpen = 40;
   return o;
 }
 const char* hdStart();  // null when ready, otherwise why this computer cannot run it

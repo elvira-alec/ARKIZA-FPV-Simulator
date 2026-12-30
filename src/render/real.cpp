@@ -100,6 +100,8 @@ RealVtx RealSkin::at(V3 p) const {
   x.lm[1] = float((c.y + 1.5 + (b - c.w0) / std::max(c.dw, 1e-9)) / L.h);
   for (int i = 0; i < 4; i++) x.edge[i] = off[i] < 98 ? float(off[i] + dot(out[i], p)) : 99.f;
   x.c[0] = F.c.r, x.c[1] = F.c.g, x.c[2] = F.c.b, x.c[3] = 255, x.m[0] = uint8_t(F.mat - rConcrete);
+  const size_t i = size_t(&c - L.charts.data());
+  x.m[2] = uint8_t(i), x.m[3] = uint8_t(i >> 8);
   return x;
 }
 RealMesh realMesh(const World& w, const RealLayout& L) {

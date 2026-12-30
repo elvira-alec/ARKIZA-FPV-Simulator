@@ -191,7 +191,7 @@ void main(){float s=0.,w=0.;for(int i=0;i<64;i++){vec2 u=fract(vec2(float(i)+.5,
 namespace fpv {
 namespace {
 struct RealGL {
-  uint32_t uid = 0;
+  uint32_t uid = 0, shape = 0;
   int size = 0;
   std::string dir;
   Prog wall, ground, sky, eye, thing, far_, grass;
@@ -202,6 +202,9 @@ struct RealGL {
   bool fresh = true;
   GLuint vao = 0, vbo = 0, colour = 0, relief = 0;
   int rel = 0;  // detail of the broken edges
+  bool iced = false, thin = false;  // frozen, see hd_frozen.h; the relief pictures are only small copies
+  Relief keep;
+  RealLayout keepL;
   std::vector<ReliefCell> cells;
   Tex light, way, gLight, gWay, cover, pano;
   float mean[13][3] = {}, edge[3] = {};
@@ -237,6 +240,11 @@ void realBuild(const World& w) {
     R.sky = link(kFull, C + kRealSun + kRealLight + kRealSkyF);
   }
   const int size = S.o.texSize <= 512 ? 512 : 1024;
+  uint32_t shape = 2166136261u;  // the same map loaded once more keeps its frozen picture
+  for (auto& f : w.faces)
+    for (uint32_t v : {uint32_t(int(f.d * 512)), uint32_t(int(f.n.x * 99)) ^ uint32_t(int(f.n.y * 99)) << 12, uint32_t(f.c.r | f.c.g << 8 | f.c.b << 16 | f.mat << 24)}) shape = (shape ^ v) * 16777619u;
+  if (R.uid && R.uid != w.uid && R.iced && R.shape == shape && R.dir == w.light + "/" && R.rel == 2 + S.o.frozen) R.uid = w.uid;
+  if (R.thin && (!S.o.frozen || R.uid != w.uid || R.rel != 2 + S.o.frozen)) R.thin = false, R.size = 0, R.uid = 0;
   const std::string dir = w.light + "/";
   if (R.size != size || R.dir != dir) {
     R.size = size, R.dir = dir;
@@ -299,12 +307,12 @@ void realBuild(const World& w) {
         glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(size > 512 ? 8.f : 4.f, most));
     }
   }
-  const int rel = S.o.fine ? 0 : 1;
+  const int rel = S.o.frozen ? 2 + S.o.frozen : S.o.fine ? 0 : 1;
   if (R.uid == w.uid && R.rel == rel) return;
-  R.uid = w.uid, R.rel = rel, R.fresh = true;
+  R.uid = w.uid, R.shape = shape, R.rel = rel, R.fresh = true;
   const RealLayout L = realLayout(w);
   Relief m = buildRelief(w, L, S.o.fine ? 0 : 1);
-  R.cells = std::move(m.cells);
+  R.cells = std::move(m.cells), R.iced = false;
   if (!R.vao) glGenVertexArrays(1, &R.vao), glGenBuffers(1, &R.vbo);
   glBindVertexArray(R.vao);
   glBindBuffer(GL_ARRAY_BUFFER, R.vbo);
@@ -323,6 +331,7 @@ void realBuild(const World& w) {
     for (int k = 0; k < 4; k++) o.edge[k] = uint16_t(clampv(a.edge[k], 0.f, 1.f) * 65535 + .5f);  // one metre and more are the same
   }
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(sv.size() * sizeof(Small)), sv.data(), GL_STATIC_DRAW);
+  if (S.o.frozen) R.keep.v = std::move(m.v), R.keepL = L;
   const int s = sizeof(Small);
   auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
     glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, s, (void*)o);
@@ -430,6 +439,7 @@ if (!inside(cull, c.lo, c.hi, persp)) continue;
     glDrawArrays(GL_TRIANGLES, near_ ? c.first : c.plain, near_ ? c.n : c.plainN);
   }
 }
+void realFar();
 void realDraw() {
   auto common = [&](Prog& p, GLuint l, GLuint way) {
     p.use();
@@ -452,7 +462,16 @@ void realDraw() {
   common(R.ground, R.gLight.id, R.gWay.id);
   R.ground.tex("rCover", 15, R.cover.id), R.ground.f("rGl", (float)S.world->groundLight), R.ground.f("rLush", S.world->snowZ < 1e8 ? -(float)S.world->lush : (float)S.world->lush), glUniform3fv(R.ground.at("rEdge"), 1, R.edge);
   drawBufs(S.ground, S.full, true, false);
-  common(R.far_, R.gLight.id, R.gWay.id);
+  realFar();
+}
+void realFar() {
+  Prog& p = R.far_;
+  p.use();
+  glActiveTexture(GL_TEXTURE0 + 0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.colour), glUniform1i(p.at("rA"), 0);
+  glActiveTexture(GL_TEXTURE0 + 1), glBindTexture(GL_TEXTURE_2D_ARRAY, R.relief), glUniform1i(p.at("rN"), 1);
+  p.tex("rL", 2, R.gLight.id), p.tex("rW", 3, R.gWay.id), p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
+  glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
+  p.f("rWear", R.wear), p.f("rDado", R.dado);
   glUniform3fv(R.far_.at("rEdge"), 1, R.edge);
   R.far_.f("rLush", (float)S.world->lush);
   drawBufs(R.land, S.full, true, false);

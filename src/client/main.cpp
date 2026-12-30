@@ -2553,7 +2553,7 @@ struct App {
     nav((int)o.size() + 1);
     footer(help.empty() ? "Left and right change a value. Esc goes back." : help);
   }
-  static constexpr const char* kGfx[] = {"low", "medium", "high", "ultra", "custom", "extreme"};
+  static constexpr const char* kGfx[] = {"low", "medium", "high", "ultra", "custom", "extreme", "extreme+", "extreme performance"};
   void settings() {
     const float s = u(), d = s * 2.35f;
     float y = s * 8;
@@ -2609,7 +2609,7 @@ struct App {
   void graphics() {
     std::vector<Opt> o{
         {"Quality", kGfx[st.gfx], [&](int r) { st.next(r); },
-         "Sets everything below as well. Extreme looks like a photograph and needs a little more than Ultra."},
+         "Sets everything below as well. Extreme looks like a photograph. Extreme performance paints it once while loading and then flies almost as light as Low."},
         {"Look", st.game ? "game" : "realistic", [&](int) { st.game = !st.game; },
          "Photographs or painted. The five original maps always have the game look."},
         {"Display", st.fullscreen ? "borderless, whole screen" : "window", [&](int) { st.fullscreen = !st.fullscreen; },
@@ -3820,13 +3820,13 @@ int main(int argc, char** argv) {
     else {
       printf(
           "usage: fpv_client [--local | --connect HOST[:PORT]] [--token-file FILE] [--mode auto|client|host] [--quad ID] [--map "
-          "ID] [--size WxH] [--graphics 0-5] [--look game|real] [--uncapped]\n");
+          "ID] [--size WxH] [--graphics 0-7] [--look game|real] [--uncapped]\n");
       return k == "--help" ? 0 : 2;
     }
   }
   SetTraceLogLevel(LOG_WARNING);
   a.st.load(configPath());
-  if (gfx >= 0) a.st.level(std::min(gfx, 5)), a.st.gfxAuto = false;
+  if (gfx >= 0) a.st.level(std::min(gfx, (int)fpv::kFrozen)), a.st.gfxAuto = false;
   if (look >= 0) a.st.game = look;
   if (uncapped) a.st.vsync = false, a.st.fpsLimit = 0;
   SetConfigFlags(FLAG_WINDOW_RESIZABLE | (a.st.msaa && a.st.relief == 100 ? FLAG_MSAA_4X_HINT : 0) |
