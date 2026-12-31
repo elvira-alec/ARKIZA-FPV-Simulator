@@ -553,13 +553,14 @@ struct App {
     fpv::drawText(x + s * 2, top + s * 0.9f, s, bannerTop, {245, 248, 250}, false);
     fpv::drawText(x + s * 2, top + s * 2.6f, s * 0.8f, bannerSub, {170, 205, 222}, false);
   }
-  int screens = 1;
+  int screens = 0;
   // Goggles with an HDMI input are one more monitor for the computer. The picture goes there by itself when they are plugged in.
   std::string screenName(int k) const {
     if (k < 1) return "the one with the window";
     if (k > screens) return "screen " + std::to_string(k) + ", not connected";
-    return std::to_string(k) + ": " + std::to_string(GetMonitorWidth(k - 1)) + " x " + std::to_string(GetMonitorHeight(k - 1)) + ", " +
-           std::to_string(GetMonitorRefreshRate(k - 1)) + " Hz  " + GetMonitorName(k - 1);
+    const int hz = GetMonitorRefreshRate(k - 1);
+    return std::to_string(k) + ": " + std::to_string(GetMonitorWidth(k - 1)) + " x " + std::to_string(GetMonitorHeight(k - 1)) +
+           (hz > 0 ? ", " + std::to_string(hz) + " Hz" : "") + "  " + GetMonitorName(k - 1);
   }
   Screen home() { return flying ? Screen::Pause : Screen::Menu; }
   void applyWindow() {
@@ -575,8 +576,9 @@ struct App {
         SetWindowPosition((int)at.x + (mw - w) / 2, (int)at.y + (mh - h) / 2);
       }
     }
-    screens = kWeb ? 1 : GetMonitorCount();
-    if (const int m = st.screen - 1; st.fullscreen && m >= 0 && m < screens && m != GetCurrentMonitor()) {
+    const int had = std::exchange(screens, kWeb ? 1 : GetMonitorCount());
+    const int here = GetCurrentMonitor(), m = st.screen > 0 && st.screen <= screens ? st.screen - 1 : here;
+    if (st.fullscreen && !kWeb && (m != here || (had && had != screens))) {  // chosen, plugged in or pulled out
       const Vector2 at = GetMonitorPosition(m);
       SetWindowPosition((int)at.x, (int)at.y);
       SetWindowSize(GetMonitorWidth(m), GetMonitorHeight(m));
@@ -2985,7 +2987,7 @@ struct App {
            st.screen = held(st.screen, r, std::max(screens, st.screen) + 1);
            if (st.screen) st.fullscreen = true;
          },
-         "HDMI goggles and USB-C display glasses count as a screen. Plug them in, choose them here."},
+         "Goggles with HDMI and USB-C display glasses are screens too."},
         {"Render resolution", pct(st.scale),
          own([&](int r) { st.scale = next<int>({40, 50, 60, 70, 80, 90, 100, 125, 150, 200}, st.scale, r); }),
          "Lower this first if flying is not smooth. Above 100% smooths every edge."},
