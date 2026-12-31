@@ -934,7 +934,12 @@ return 0.03;
 #endif
 }
 void main(){
- if(box.z>2.5){ // a ball of light
+ if(box.z>3.5){ // pane in the shape of its opening: t.x is the distance to the edge, below 0 inside
+  float u=box.x,d=t.x,line=u*0.022,e=abs(d+line)-line,w=wide(e);
+  float frame=smoothstep(w,-w,e),inside=smoothstep(w,-w,d),glow=exp(-abs(d+line)*7.0/u)*(d<0.0?0.42:0.22);
+  float sweep=0.07*pow(0.5+0.5*sin((t.y/u)*2.2-box.w*2.4),6.0);
+  COL=vec4(mix(c.rgb,vec3(1.0),frame*0.45),c.a*max(frame,inside*(0.085+sweep)+glow)*(1.0-smoothstep(0.1,0.24,d/u)));
+ }else if(box.z>2.5){ // a ball of light
   float r=length(t),a=exp(-r*r*5.0)*(1.0-smoothstep(0.6,1.0,r));
   COL=vec4(mix(c.rgb,vec3(1.0),a*a*0.6),c.a*a);
  }else if(box.z>1.5){ // dot with a dark rim, readable against the sky as well
@@ -992,7 +997,65 @@ static void glowQuad(V3 c, V3 x, V3 y, float tx, float ty, Color3 k, float al) {
 }
 static const Color3 kGo{44, 255, 104};
 // A pane of green light in the opening. strength fades it, grow opens it up when it was just passed.
+// Rings from the middle to a little outside of the rim, each corner with its distance to the edge.
+struct RimMesh {
+  static constexpr int kRings = 10;
+  std::vector<std::array<float, 2>> rim;
+  std::vector<std::array<float, 3>> v;  // side, up, distance; ring after ring
+  float half = 1;
+};
+static const RimMesh& rimMesh(const Gate& g) {
+  static RimMesh keep[6];
+  static int next = 0;
+  for (auto& k : keep)
+    if (k.rim == g.rim) return k;
+  RimMesh& m = keep[next++ % 6];
+  m.rim = g.rim, m.v.clear();
+  static const float at[RimMesh::kRings] = {0, .3f, .55f, .74f, .86f, .93f, .97f, 1, 1.08f, 1.25f};
+  auto edge = [&](float x, float y) {
+    float d = 1e9f;
+    for (size_t i = 0, j = m.rim.size() - 1; i < m.rim.size(); j = i++) {
+      const float ax = m.rim[j][0], ay = m.rim[j][1], ex = m.rim[i][0] - ax, ey = m.rim[i][1] - ay;
+      const float k = clampv(((x - ax) * ex + (y - ay) * ey) / std::max(ex * ex + ey * ey, 1e-9f), 0.f, 1.f);
+      d = std::min(d, std::hypot(x - ax - ex * k, y - ay - ey * k));
+    }
+    return d;
+  };
+  m.half = std::min(edge(0, 0), 4.f);
+  // Long straight edges get points in between, so that the distance is right along them as well.
+  std::vector<std::array<float, 2>> p;
+  for (size_t i = 0; i < m.rim.size(); i++) {
+    const auto &a = m.rim[i], &b = m.rim[(i + 1) % m.rim.size()];
+    const int n = std::max(1, (int)std::ceil(std::hypot(b[0] - a[0], b[1] - a[1]) / (m.half * .35f)));
+    for (int k = 0; k < n; k++) p.push_back({a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n});
+  }
+  for (int q = 0; q < RimMesh::kRings; q++)
+    for (auto& c : p) {
+      const float x = c[0] * at[q], y = c[1] * at[q];
+      m.v.push_back({x, y, q == 7 ? 0.f : edge(x, y) * (q < 7 ? -1.f : 1.f)});
+    }
+  return m;
+}
 void drawCheckpoint(const Gate& g, float strength, float grow) {
+  if (!g.rim.empty()) {
+    const RimMesh& m = rimMesh(g);
+    const int n = int(m.v.size()) / RimMesh::kRings;
+    const V3 o = g.c + g.dir() * g.deep, x = g.side() * (1 + grow), y = g.up() * (1 + grow);
+    glowShader(m.half, m.half, 4, (float)std::fmod(seconds(), 1000.0));
+    for (int q = 0; q + 1 < RimMesh::kRings; q++)
+      for (int i = 0; i < n; i++) {
+        const int j = (i + 1) % n, a = q * n + i, b = q * n + j, c = b + n, d = a + n;
+        rlCheckRenderBatchLimit(6);
+        rlBegin(RL_TRIANGLES);
+        for (int k : {a, b, c, a, c, d}) {
+          col(kGo, strength);
+          rlTexCoord2f(m.v[k][2], m.v[k][1]);
+          vtx(o + x * m.v[k][0] + y * m.v[k][1]);
+        }
+        rlEnd();
+      }
+    return glowDone();
+  }
   const double y = g.w / 2 * (1 + grow), z = g.h / 2 * (1 + grow), m = 1.25;
   glowShader((float)y, (float)z, 1, (float)std::fmod(seconds(), 1000.0));
   glowQuad(g.c, g.side() * (y * m), g.up() * (z * m), float(y * m), float(z * m), kGo, strength);

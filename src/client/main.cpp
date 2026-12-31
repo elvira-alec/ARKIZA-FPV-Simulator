@@ -138,6 +138,7 @@ struct Settings : fpv::Look {
   // Offline flight
   fpv::Rules rules;
   int simSpeed = 100, autoReset = 0;
+  int countSound = 0, gateSound = 0;  // chimes.h
   int ghost = 1;              // the lap to beat flies along
   int clipSec = 30;           // how much of the flight a clip keeps
   bool collide = true;        // in a lobby that we open
@@ -155,7 +156,7 @@ struct Settings : fpv::Look {
         f("course_arrows", arrows), f("compare_with", versus), f("ghost", ghost), f("no_countdown_after_reset", skipCount), f("imperial", imperial),
         f("osd_sticks", sticks), f("cell_warning_v", warnCell), f("medal_in_flight", medalLine);
     Look::prefs(f);
-    f("volume_master", volMaster), f("volume_motors", volMotor), f("volume_wind", volWind), f("volume_effects", volFx);
+    f("volume_master", volMaster), f("volume_motors", volMotor), f("volume_wind", volWind), f("volume_effects", volFx), f("countdown_sound", countSound), f("gate_sound", gateSound);
     f("sim_speed", simSpeed), f("auto_reset_s", autoReset), f("clip_seconds", clipSec);
     f("leaderboard", board), f("pilot_trails", trails), f("pilot_names", tags), f("lobby_collisions", collide);
   }
@@ -164,7 +165,7 @@ struct Settings : fpv::Look {
     auto c = [](int& v, int lo, int hi) { v = fpv::clampv(v, lo, hi); };
     c(mouseMode, 0, 2), c(mouseSpeed, 10, 500), c(updates, 0, 2), c(fpsLimit, 0, 1000), c(fov, 50, 130), c(shake, 0, 200),
         c(noise, 0, 2), c(shape, 0, 2), c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7), c(horizon, 0, 2),
-        c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1), c(ghost, 0, 1), c(osdArea, 60, 100),
+        c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1), c(ghost, 0, 1), c(countSound, 0, fpv::kChimeSets), c(gateSound, 0, fpv::kChimeSets), c(osdArea, 60, 100),
         c(simSpeed, 10, 100), c(autoReset, 0, 10), c(board, 0, 2), c(trails, 0, 2), c(clipSec, 10, fpv::ClipRecorder::kSeconds);
     gfx = fpv::clampv(gfx, 0, (int)fpv::kFrozen);
     clamp();
@@ -380,7 +381,7 @@ struct App {
   fpv::LeaveWatch leaving;
   int leaveCount = 0;
   fpv::RestWatch rest;
-  double slowT = -3, rayT = -4, brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0;
+  double slowT = -3, rayT = -4, brokenT = 0, wallT = 0, fps = 0, errT = 0, beepT = 0, battT = 0, goT = -9;
   bool wasArmed = false, wasOk = true;
   int lastGate = 0, lastLaps = 0;
   std::vector<fpv::Track> tracks;  // what can be flown now
@@ -822,7 +823,7 @@ struct App {
     draft.push_back(g);
     note(draft.size() == 1 ? "START LINE SET. ADD CHECKPOINTS, THEN FLY THROUGH THE START AGAIN"
                            : "CHECKPOINT " + std::to_string(draft.size()));
-    fpv::gSynth.play(fpv::Sfx::Gate);
+    chime(fpv::Chime::Gate, (int)draft.size() - 1);
   }
   void record(fpv::V3 a, fpv::V3 b) {
     if (!recording || draft.size() < 2) return;
@@ -836,7 +837,11 @@ struct App {
     setCourse();
     trial.step(a, b, 0, net ? net->tick() : tick);
     note("COURSE SAVED. LAPS ARE RUNNING");
-    fpv::gSynth.play(fpv::Sfx::Lap);
+    chime(fpv::Chime::Lap);
+  }
+  void chime(fpv::Chime c, int step = 0, float strength = 1) {
+    const bool count = c == fpv::Chime::Count || c == fpv::Chime::Go;
+    fpv::gSynth.chime(count ? st.countSound : st.gateSound, c, step, strength);
   }
   void startFc() {
     sitl.reset();
@@ -3248,7 +3253,15 @@ struct App {
              {"Damage picture", bit(fpv::kHideDamage), flip(fpv::kHideDamage), "Appears when something is damaged."}},
             nullptr);
   }
+  std::vector<std::pair<double, fpv::Chime>> tryOut;  // what the sound page plays: seconds, sound
+  double tryT = 0;
   void sound() {
+    tryT += std::min((double)GetFrameTime(), .1);
+    for (int k = 0; !tryOut.empty() && tryOut[0].first <= tryT; k++) {
+      const auto c = tryOut[0].second;
+      tryOut.erase(tryOut.begin());
+      chime(c, c == fpv::Chime::Record ? 0 : int(tryT / .39));
+    }
     options("SOUND",
             {{"Master volume", pct(st.volMaster), [&](int r) { st.volMaster += 5 * r; }, ""},
              {"Motors", pct(st.volMotor), [&](int r) { st.volMotor += 5 * r; },
@@ -3257,9 +3270,22 @@ struct App {
              {"Crashes and beeps", pct(st.volFx),
               [&](int r) {
                 st.volFx += 5 * r;
-                fpv::gSynth.play(fpv::Sfx::Gate);
+                fpv::gSynth.effects = st.volFx / 100.f;
+                fpv::gSynth.chime(st.gateSound < fpv::kChimeSets ? st.gateSound : 0, fpv::Chime::Gate);
               },
-              ""}},
+              "Also the countdown and the gates."},
+             {"Countdown sound", fpv::chimeName(st.countSound),
+              [&](int k) {
+                st.countSound = around(st.countSound, k, fpv::kChimeSets + 1);
+                tryOut = {{0, fpv::Chime::Count}, {.45, fpv::Chime::Count}, {.9, fpv::Chime::Count}, {1.35, fpv::Chime::Go}}, tryT = 0;
+              },
+              "3, 2, 1 and GO. You hear it when you change it."},
+             {"Gate sound", fpv::chimeName(st.gateSound),
+              [&](int k) {
+                st.gateSound = around(st.gateSound, k, fpv::kChimeSets + 1);
+                tryOut = {{0, fpv::Chime::Gate}, {.4, fpv::Chime::Gate}, {.8, fpv::Chime::Faster}, {1.2, fpv::Chime::Faster}, {1.6, fpv::Chime::Record}}, tryT = 0;
+              },
+              "Each gate is a step higher, up to the chord at the finish. Two notes up: faster than your best lap. One down: slower."}},
             &App::applySound);
   }
   void flightOptions() {
@@ -3777,7 +3803,7 @@ struct App {
     }
     double jolt = fpv::len(s.vel - lastVel);
     if (jolt > 1.5 && s.fate != fpv::kInWater && wallT - beepT > 0.05) y.play(fpv::Sfx::Hit, float(jolt / 9)), beepT = wallT;
-    if (armed != wasArmed) y.play(armed ? fpv::Sfx::Arm : fpv::Sfx::Disarm);
+    if (armed != wasArmed && !(armed && st.countSound < fpv::kChimeSets && (lastCount == 1 || wallT - goT < .5))) y.play(armed ? fpv::Sfx::Arm : fpv::Sfx::Disarm);
     wasArmed = armed;
     if (armed && s.vbat / p.cells < st.warnCell && wallT - battT > 1.5) y.play(fpv::Sfx::Battery), battT = wallT;
   }
@@ -4118,11 +4144,12 @@ struct App {
       passT = wallT;
       ghost = trial.gates[trial.pass.gate];
       const auto& a = trial.pass;
-      fpv::gSynth.play(a.record       ? fpv::Sfx::Record
-                       : a.lap        ? fpv::Sfx::Lap
-                       : !a.hasDelta  ? fpv::Sfx::Gate
-                       : a.delta <= 0 ? fpv::Sfx::GateFast
-                                      : fpv::Sfx::GateSlow);
+      chime(a.record       ? fpv::Chime::Record
+            : a.lap        ? fpv::Chime::Lap
+            : !a.hasDelta  ? fpv::Chime::Gate
+            : a.delta <= 0 ? fpv::Chime::Faster
+                           : fpv::Chime::Slower,
+            a.gate);
       if (trial.pass.record) {
         st.laps[trialKey] = trial.best;
         st.save();
@@ -4365,7 +4392,7 @@ struct App {
       const std::string t =
           (leaving.slow ? "FLY ON, THE LAP ENDS IN " : "BACK TO THE TRACK, THE LAP ENDS IN ") + std::to_string(c);
       fpv::drawText((W - fpv::textWidth(t, u() * 1.3f)) / 2, H * 0.26f, u() * 1.3f, t, {255, 224, 120});
-      if (c != leaveCount) fpv::gSynth.play(fpv::Sfx::Gate);
+      if (c != leaveCount) chime(fpv::Chime::Count);
       leaveCount = c;
     } else {
       leaveCount = 0;
@@ -4373,7 +4400,8 @@ struct App {
     if (!paused && !demo && !s->crashed && fpv::canFly(*s, *p)) {
       const int c = pilot.count();
       const std::string t = c ? std::to_string(c) : pilot.goes() ? pilot.byHand ? "ARMED" : "GO" : "";
-      if (c != lastCount && c) fpv::gSynth.play(fpv::Sfx::Gate);
+      if (c != lastCount && c) chime(fpv::Chime::Count);
+      if (!c && lastCount == 1 && pilot.goes()) chime(fpv::Chime::Go), goT = wallT;
       lastCount = c;
       const float z = u() * 5;
       if (!t.empty())

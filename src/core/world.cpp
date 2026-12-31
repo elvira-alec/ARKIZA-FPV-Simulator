@@ -596,9 +596,130 @@ World World::load(const std::string& path) {
     }
   } catch (json::exception& e) { throw std::runtime_error(path + ": " + e.what()); }
   w.buildGrid();
+  for (auto& t : w.tracks)
+    for (auto& g : t.gates) fitGate(w, g);
   return w;
 }
+void fitGate(const World& w, Gate& g) {
+  constexpr int N = 128;
+  constexpr double kFar = 12;
+  const V3 f = g.dir(), s = g.side(), u = g.up();
+  auto plain = [&](int k) {  // from the middle to the edge of the rectangle
+    const double a = 2 * kPi * k / N;
+    return std::min(g.w / 2 / std::max(1e-9, std::fabs(std::cos(a))), g.h / 2 / std::max(1e-9, std::fabs(std::sin(a))));
+  };
+  std::array<double, N> r;
+  auto feel = [&](double deep, int step) {  // how many of the rays end close to where the rectangle does
+    int near = 0;
+    for (int k = 0; k < N; k += step) {
+      const double a = 2 * kPi * k / N;
+      V3 n;
+      Color3 c;
+      if (!w.raycast(g.c + f * deep, s * std::cos(a) + u * std::sin(a), kFar, r[k], n, c)) r[k] = 1e9;
+      near += r[k] > plain(k) * 0.45 && r[k] < plain(k) * 1.65 + 0.3;
+    }
+    return near * step;
+  };
+  g.rim.clear(), g.deep = 0;
+  int near = feel(0, 1);
+  if (near < N * 0.9 && !g.lap) {  // in front of a hole or behind it? The lap clock stays where it is
+    double best = 0;
+    for (double d : {0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.5, -1.5}) {
+      V3 n;
+      double x;
+      Color3 c;
+      if (w.raycast(g.c, f * (d > 0 ? 1 : -1), std::fabs(d) + 0.2, x, n, c)) continue;
+      if (feel(d, 4) >= N * 0.97) {
+        best = d;
+        break;
+      }
+    }
+    near = feel(best, 1);
+    g.deep = best;
+    if (best == 0 && near < N * 0.62) {  // a hole in a sloping roof: its outline as seen along the way through it
+      const auto flat = r;
+      auto all = r;
+      for (double d = -1.5; d < 1.6; d += 0.25) {
+        feel(d, 1);
+        for (int i = 0; i < N; i++) all[i] = std::min(all[i], r[i] > plain(i) * 0.45 ? r[i] : 1e9);
+      }
+      int tight = 0;
+      for (int i = 0; i < N; i++) tight += all[i] < plain(i) * 1.65 + 0.3;
+      r = flat;
+      if (tight >= N * 0.97) r = all, near = tight;
+    }
+  }
+  std::array<double, N> k;
+  int ends = 0;
+  for (int i = 0; i < N; i++) k[i] = r[i] / plain(i), ends += r[i] < 1e8;
+  std::sort(k.begin(), k.end());
+  bool step = false;  // past the end of a post the view opens at once, the edge of an opening goes on
+  for (int i = 0; i < N; i++) {
+    const double a = std::min(r[i], kFar), b = std::min(r[(i + 1) % N], kFar);
+    step |= std::max(a, b) > 1.6 * std::min(a, b);
+  }
+  // A whole opening, or a gate that has walls only on some sides: there it keeps its straight edges.
+  const bool whole = near >= N * 0.97 || (ends >= N * 0.9 && k[N / 2] < 2.1 && k[N * 4 / 5] < 2.6 && !step);
+  if (!whole && near < N * 0.62) return void(g.deep = 0);
+  auto loose = [&](int i) { return whole ? r[i] > 1e8 : r[i] > plain(i) * 1.45 + 0.2; };
+  bool open = false;
+  double most[4];  // right, up, left, down: how far it may go there. No further than the rectangle where nothing is
+  for (int q = 0; q < 4; q++) most[q] = loose(q * N / 4) ? plain(q * N / 4) : std::max(r[q * N / 4], plain(q * N / 4));
+  for (int i = 0; i < N; i++) open |= loose(i);
+  for (int i = 0; i < N && open; i++) {
+    const double a = 2 * kPi * i / N, x = std::cos(a), y = std::sin(a);
+    r[i] = std::min({r[i], most[x > 0 ? 0 : 2] / std::max(1e-9, std::fabs(x)), most[y > 0 ? 1 : 3] / std::max(1e-9, std::fabs(y))});
+  }
+  // Something thin in the way, a cable or a lamp, is no edge.
+  std::array<double, N> hi, lo;
+  auto at = [](const std::array<double, N>& v, int i) { return v[(i + N) % N]; };
+  for (int i = 0; i < N; i++) hi[i] = std::max({at(r, i - 2), at(r, i - 1), r[i], at(r, i + 1), at(r, i + 2)});
+  for (int i = 0; i < N; i++) lo[i] = std::min({at(hi, i - 2), at(hi, i - 1), hi[i], at(hi, i + 1), at(hi, i + 2)});
+  for (int i = 0; i < N; i++)
+    if (r[i] < lo[i] * 0.85) r[i] = lo[i];
+  using P = std::array<double, 2>;
+  std::vector<P> p;
+  auto dot2 = [&](int i) {
+    const double a = 2 * kPi * i / N, q = r[(i + N) % N];
+    return P{q * std::cos(a), q * std::sin(a)};
+  };
+  for (int i = 0; i < N; i++) {
+    const P a = dot2(i - 1), b = dot2(i), c = dot2(i + 1), d = dot2(i + 2);
+    p.push_back(b);
+    // A corner between two rays: where the edges on both sides meet.
+    const double ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - d[0], vy = c[1] - d[1], det = ux * vy - uy * vx;
+    if (std::fabs(det) < 0.2 * std::hypot(ux, uy) * std::hypot(vx, vy)) continue;
+    const double t = ((c[0] - b[0]) * vy - (c[1] - b[1]) * vx) / det, e = ((c[0] - b[0]) * uy - (c[1] - b[1]) * ux) / det;
+    const double gap = std::hypot(c[0] - b[0], c[1] - b[1]);
+    if (t > 0 && e > 0 && t * std::hypot(ux, uy) < gap && e * std::hypot(vx, vy) < gap) p.push_back({b[0] + ux * t, b[1] + uy * t});
+  }
+  for (bool gone = true; gone;) {  // points on a straight edge are not needed
+    gone = false;
+    for (size_t i = 0; i < p.size() && p.size() > 4; i++) {
+      const P &a = p[(i + p.size() - 1) % p.size()], &b = p[i], &c = p[(i + 1) % p.size()];
+      const double x = c[0] - a[0], y = c[1] - a[1], l = std::hypot(x, y);
+      if (l < 1e-6 || std::fabs((b[0] - a[0]) * y - (b[1] - a[1]) * x) / l < 0.012) p.erase(p.begin() + i), gone = true;
+    }
+  }
+  for (auto& q : p) g.rim.push_back({(float)q[0], (float)q[1]});
+}
+bool inRim(const Gate& g, double x, double y) {
+  bool in = false;
+  for (size_t i = 0, j = g.rim.size() - 1; i < g.rim.size(); j = i++) {
+    const auto &a = g.rim[i], &b = g.rim[j];
+    if ((a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) in = !in;
+  }
+  return in;
+}
 bool passes(const Gate& g, V3 a, V3 b) {
+  if (!g.rim.empty()) {
+    const V3 f = g.dir(), m = g.c + f * g.deep;
+    const double da = dot(a - m, f), db = dot(b - m, f);
+    if (da < 0 && db >= 0) {
+      const V3 p = a + (b - a) * (da / (da - db)) - m;
+      if (inRim(g, dot(p, g.side()), dot(p, g.up()))) return true;
+    }
+  }
   const V3 f = g.dir();
   double da = dot(a - g.c, f), db = dot(b - g.c, f);
   if (!(da < 0 && db >= 0)) return false;

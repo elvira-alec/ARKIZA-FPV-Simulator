@@ -2,6 +2,11 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.29
+
+- Gates fill the opening they stand in: the whole arch, the whole window, every hole you drop into. Nobody slips past the edge any more. Free edges stay as they were, and so do your lap times.
+- Countdown and gate sounds to choose from: eight sets, and off. Settings, Sound. Each gate of a lap is a step higher, up to a chord at the finish.
+
 ## 1.0.28
 
 - Online your own drone flies exactly as offline, at any ping. Nothing pulls it back any more, and with no connection at all for seconds you simply fly on. "CONNECTION UNSTABLE" says when that is so. The motors no longer stop after a second without the server.

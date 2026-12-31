@@ -88,7 +88,7 @@ void App::nextNews() {
   const auto n = news.front();
   news.pop_front();
   banner(n.top, n.sub, true);
-  if (frameNo > 60) fpv::gSynth.play(n.what == fpv::News::Medal ? fpv::Sfx::Lap : fpv::Sfx::Record);
+  if (frameNo > 60) chime(n.what == fpv::News::Medal ? fpv::Chime::Lap : fpv::Chime::Record);
 }
 void App::aimMedal() {  // the next medal to win on this course
   goalMs = 0;
@@ -218,13 +218,13 @@ void App::stepStory(const fpv::QuadState& s, const fpv::V3& pos, const fpv::Came
     using C = fpv::Cue;
     switch (c.what) {
       case C::Beep:
-        fpv::gSynth.play(fpv::Sfx::Gate, 0.25f + 0.75f * c.strength);
+        fpv::gSynth.chime(fpv::kAirBell, fpv::Chime::Gate, 0, 0.25f + 0.75f * c.strength);
         break;
       case C::Good:
-        fpv::gSynth.play(fpv::Sfx::GateFast);
+        chime(fpv::Chime::Faster);
         break;
       case C::Bad:
-        fpv::gSynth.play(fpv::Sfx::GateSlow);
+        chime(fpv::Chime::Slower);
         note(c.text);
         break;
       case C::Load:
@@ -236,11 +236,11 @@ void App::stepStory(const fpv::QuadState& s, const fpv::V3& pos, const fpv::Came
         const bool fresh = !st.prog.closed.count(id) && was == (st.prog.stage.count(id) ? st.prog.stage[id] : 0);
         if (fresh) tell(st.prog.stageDone(id, story.contract().name, stages)), st.save();
         if (c.what == C::Done) {
-          fpv::gSynth.play(fpv::Sfx::Record);
+          chime(fpv::Chime::Record);
           panelTop = "THE END", panelText = c.text, panelT = 12;
           setCourse();
         } else
-          fpv::gSynth.play(fpv::Sfx::Lap), showStage();
+          chime(fpv::Chime::Lap), showStage();
       }
     }
   }

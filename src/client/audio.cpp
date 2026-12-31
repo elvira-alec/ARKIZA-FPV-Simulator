@@ -10,10 +10,18 @@ float Synth::noise() {
   return (rng_ >> 9) / 4194304.0f - 1;
 }
 void Synth::play(Sfx k, float s) {
-  auto& c = shot_[next_++ % 6];
+  auto& c = shot_[next_++ % 8];
   c.kind = 0;
   c.strength = std::min(s, 1.5f);
   c.kind = (int)k | 256;  // 256: start from t = 0
+}
+void Synth::chime(int set, Chime k, int step, float s) {
+  if (set < 0 || set >= kChimeSets) return;
+  auto& c = shot_[next_++ % 8];
+  c.kind = 0;
+  c.strength = std::min(s, 1.5f);
+  c.tune = set | (int)k << 4 | std::max(0, step) << 8;
+  c.kind = (int)Sfx::Tune | 256;
 }
 void Synth::render(float* out, int n, float rate) {
   float dt = 1 / rate, ref = std::max(wRef.load(), 1.f), B = std::max(blades.load(), 1.f), mv = motor, wv = wind, ev = effects,
@@ -41,6 +49,7 @@ void Synth::render(float* out, int n, float rate) {
     lp1_ += (noise() - lp1_) * cut;
     lp2_ += (lp1_ - lp2_) * cut;
     x += wv * k * k * 2.6f * lp2_;
+    float chimes = 0;
     for (auto& s : shot_) {
       int kind = s.kind;
       if (!kind) continue;
@@ -76,34 +85,12 @@ void Synth::render(float* out, int n, float rate) {
         case Sfx::Disarm:
           y = beep(t < 0.09f ? 1320.f : 880.f, 0.2f);
           break;
-        case Sfx::Gate:
-        case Sfx::GateFast:
-        case Sfx::GateSlow: {  // a rush of air and a bell: up when faster, down when slower
-          end = 0.75f;
-          const float up[3] = {1174.7f, 1760.f, 2349.3f}, dn[3] = {1174.7f, 987.8f, 784.f};
-          const bool fast = kind == (int)Sfx::GateFast, slow = kind == (int)Sfx::GateSlow;
-          float rush = std::exp(-(t - 0.06f) * (t - 0.06f) * 500);
-          s.lp += (nz - s.lp) * (0.08f + 0.35f * rush);
-          y = 0.5f * s.lp * rush;
-          for (int n = 0; n < (fast || slow ? 3 : 2); n++) {
-            float q = t - 0.055f * n, f = (slow ? dn : up)[n];
-            if (q > 0)
-              y += 0.13f * std::min(1.f, q * 400) * std::exp(-q * 7) *
-                   (std::sin(kTau * f * q) + 0.35f * std::sin(kTau * f * 2.76f * q) * std::exp(-q * 14) +
-                    0.3f * std::sin(kTau * f * 1.004f * q));
-          }
-          break;
-        }
-        case Sfx::Lap:
-        case Sfx::Record: {  // a chord that opens up, with an extra octave for a new best
-          end = 1.6f;
-          const float f[6] = {587.3f, 880.f, 1174.7f, 1480.f, 1760.f, 2349.3f};
-          for (int n = 0; n < (kind == (int)Sfx::Record ? 6 : 4); n++) {
-            float q = t - 0.07f * n;
-            if (q > 0)
-              y += 0.10f * std::min(1.f, q * 300) * std::exp(-q * 3.2f) *
-                   (std::sin(kTau * f[n] * q) + 0.4f * std::sin(kTau * f[n] * 2.005f * q) * std::exp(-q * 6));
-          }
+        case Sfx::Tune: {
+          const int k = s.tune, set = k & 15;
+          const Chime c = Chime(k >> 4 & 15);
+          end = ChimeVoice::seconds(set, c);
+          s.lp += (nz - s.lp) * 0.4f;
+          chimes += 0.33f * st * ChimeVoice::play(set, c, k >> 8, t, s.lp);
           break;
         }
         case Sfx::Battery:
@@ -114,6 +101,16 @@ void Synth::render(float* out, int n, float rate) {
       }
       x += ev * y;
       if (t > end) s.kind.compare_exchange_strong(kind, 0);
+    }
+    if (chimes != 0) roomRest_ = (int)rate;
+    if (roomRest_ > 0) {  // three echoes off the walls, each round darker
+      roomRest_--;
+      auto back = [&](int d) { return room_[(roomAt_ - d) & 4095]; };
+      const float echo = 0.34f * back(1687) + 0.30f * back(2731) + 0.26f * back(4073);
+      damp_ += (echo - damp_) * 0.35f;
+      room_[roomAt_] = chimes + 0.62f * damp_;
+      roomAt_ = (roomAt_ + 1) & 4095;
+      x += ev * (chimes + 0.55f * damp_);
     }
     out[i] = std::tanh(x * ma * 1.2f);
   }

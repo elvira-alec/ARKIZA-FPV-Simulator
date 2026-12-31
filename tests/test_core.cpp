@@ -5,6 +5,7 @@
 #include <chrono>
 #include <fstream>
 #include "photograph.h"
+#include "../src/client/chimes.h"
 #include "../src/client/trial.h"
 #include "../src/render/bvh.h"
 #include "../src/render/real.h"
@@ -773,6 +774,47 @@ int main(int argc, char** argv) {
     CHECK(!stop, "short wide turns are fine");
   }
   // --- time trial: the live difference follows the pilot, records keep the faster lap
+  {  // a gate in an opening fills it, one in the air stays a rectangle, and what counted before counts still
+    int fitted = 0, plain = 0, ahead = 0;
+    for (const char* m : {"park", "open2", "race2", "town2"}) {
+      const World w = World::load(data + "/maps/" + m + ".json");
+      for (auto& t : w.tracks)
+        for (size_t i = 0; i < t.gates.size(); i++) {
+          const Gate& g = t.gates[i];
+          (g.rim.empty() ? plain : fitted)++, ahead += g.deep != 0;
+          CHECK(!g.lap || g.deep == 0, "%s %s: the clock starts at the gate", m, t.id.c_str());
+          for (double x : {-.49, 0., .49})
+            for (double y : {-.49, 0., .49}) {
+              const V3 p = g.c + g.side() * (x * g.w) + g.up() * (y * g.h);
+              CHECK(passes(g, p - g.dir() * .1, p + g.dir() * .1), "%s %s %zu", m, t.id.c_str(), i);
+              CHECK(!passes(g, p + g.dir() * .1, p - g.dir() * .1), "%s %s %zu backwards", m, t.id.c_str(), i);
+            }
+          if (g.rim.empty()) continue;
+          CHECK(g.rim.size() >= 4 && inRim(g, 0, 0), "%s %s %zu", m, t.id.c_str(), i);
+          // Nobody gets by between the edge and the wall: halfway to a point just outside there is no room for a drone.
+          for (auto& q : g.rim) CHECK(std::hypot(q[0], q[1]) < 17.5, "%s %s %zu", m, t.id.c_str(), i);
+        }
+    }
+    CHECK(fitted > 100 && plain > 50 && ahead > 0, "%d fitted, %d plain, %d moved", fitted, plain, ahead);
+    const World w = World::load(data + "/maps/open2.json");
+    for (auto& t : w.tracks)
+      if (t.id == "bando") {  // the drop into the bando: from wall to wall now
+        const Gate& g = t.gates[6];
+        const V3 p = g.c + g.side() * (g.w / 2 + .5);
+        CHECK(passes(g, p - g.dir() * .2, p + g.dir() * .2), "beside the old rectangle");
+      }
+  }
+  {  // no chime clicks, stays on or runs over
+    for (int set = 0; set < kChimeSets; set++)
+      for (int c = 0; c <= (int)Chime::Record; c++) {
+        float most = 0, step = 0, was = 0, end = ChimeVoice::seconds(set, (Chime)c);
+        for (int i = 0; i < end * 48000; i++) {
+          const float y = ChimeVoice::play(set, (Chime)c, 3, i / 48000.f, 0);
+          most = std::max(most, std::fabs(y)), step = std::max(step, std::fabs(y - was)), was = y;
+        }
+        CHECK(most > .2f && most < 3 && step < .75f && std::fabs(was) < .01f, "%s %d: %.2f %.2f %.3f", chimeName(set), c, most, step, was);
+      }
+  }
   {  // the ghost of a lap is where that lap was, also when a step of the online flight is a whole picture long
     for (int stride : {1, 16}) {
       Gate g;

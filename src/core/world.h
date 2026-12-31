@@ -3,6 +3,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <array>
 #include <vector>
 #include "math3.h"
 namespace fpv {
@@ -52,6 +53,10 @@ struct Gate {
   double yaw = 0, w = 2, h = 2;
   bool lap = false;
   double pitch = 0;  // direction of travel: up +, straight down -pi/2
+  // Edge of the opening that the gate stands in: metres along side() and up(), around c + dir() * deep. Empty where
+  // nothing bounds the gate, then it is the rectangle.
+  std::vector<std::array<float, 2>> rim;
+  double deep = 0;
   V3 dir() const { return {std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch)}; }
   V3 side() const { return {-std::sin(yaw), std::cos(yaw), 0}; }
   V3 up() const { return cross(dir(), side()); }
@@ -166,6 +171,8 @@ struct LapState {
 void updateLap(const std::vector<Gate>&, LapState&, V3 from, V3 to, int64_t tick, int64_t took = 0);
 // The curve a pilot would draw from one opening to the next, if nothing were in the way. k: wider or tighter.
 std::vector<V3> swing(V3 a, V3 da, V3 b, V3 db, double k = 1);
+void fitGate(const World&, Gate&);  // feels out the rim
+bool inRim(const Gate&, double side, double up);
 bool passes(const Gate&, V3 from, V3 to);  // through the opening in the right direction
 
 // Scenery catalogue, see scenery.cpp.
