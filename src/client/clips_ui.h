@@ -1,5 +1,6 @@
 // Clips on the screen: the list, and a clip that is drawn again. Part of main.cpp.
 #pragma once
+static const char* const kEye[] = {"FPV", "from behind", "beside the way"};
 static constexpr float kClipSpeed[] = {0.1f, 0.25f, 0.5f, 1, 2, 4};
 static fs::path clipFolder() { return fs::path(configPath()).parent_path() / "clips"; }
 void App::film(const fpv::QuadState& s, const fpv::V3& pos, const fpv::Quat& q, bool armed, double lapMs,
@@ -111,13 +112,18 @@ void App::clipsScreen() {
   if (!n) fpv::drawText(s * 4, y, s, "None yet.", {130, 145, 155}, false);
   if (n > room) fpv::drawText(s * 4, y + s * .2f, s * .8f, TextFormat("%d to %d of %d", clipTop + 1, std::min(n, clipTop + room), n), {130, 145, 155}, false);
   i += n;
-  if (n && sel >= 1 && sel <= n && IsKeyPressed(KEY_DELETE)) sel = i + 1;
-  const int act = buttons(i, {{"Back"}, {clipKill == clipSel ? "Really delete it?" : "Delete this clip", n > 0, true}});
+  if (n && sel >= 1 && sel <= n && IsKeyPressed(KEY_DELETE)) sel = i + 2;
+  const int act = buttons(i, {{"Back"}, {"Save as video", n > 0 && fpv::filmWorks()}, {clipKill == clipSel ? "Really delete it?" : "Delete this clip", n > 0, true}});
   nav(i);
   footer(sel == 0 ? "Enter: save. In flight: " + fpv::describe(binds.ch[fpv::kClip], false, pad.present, xbox()) + "." 
          : sel <= n ? "Enter: watch." : "A clip is a small file, not a video. It is drawn again when you watch it.");
   if (act == 0) return back();
   if (act == 1 && n) {
+    watchClip(clipList[clipSel].file);
+    if (scr == Screen::Replay) filmOpen();
+    return;
+  }
+  if (act == 2 && n) {
     if (clipKill != clipSel) return void(clipKill = clipSel);
     std::error_code ec;
     fs::remove(fs::u8path(clipList[clipSel].file), ec);
@@ -169,7 +175,6 @@ void App::endClip() {
   landFresh = false;  // the list is still right, and so is the line
 }
 void App::replay(double dt) {
-  static const char* const kEye[] = {"FPV", "from behind", "beside the way"};
   const double all = clip.seconds();
   const float s = u(), x0 = s * 6, x1 = W - s * 6, by = H - s * 5.2f;
   if (menuKey(KEY_ESCAPE)) {
@@ -208,7 +213,33 @@ void App::replay(double dt) {
   jump |= clip.cutBetween(was, clipT);
   if (jump) sdt = 0;
   if (clipT == was) sdt = 0;
-  wallT += dt;
+  if (IsKeyPressed(KEY_E) && ready) return filmOpen();
+  clipPicture(sdt, speed, jump);
+  // ---- the bar at the bottom, gone while nobody touches anything ----
+  fpv::beginOverlay(W, H);
+  const float show = !clipRuns ? 1.f : (float)fpv::clampv(3.2 - clipIdle, 0.0, 1.0);
+  if (show > 0 && ready) {
+    fpv::drawRect(0, H - s * 8.6f, (float)W, s * 8.6f, {10, 16, 22}, .62f * show);
+    if (show > .5f) {
+      const float k = all > 0 ? float(clipT / all) : 0;
+      fpv::drawRect(x0, by, x1 - x0, s * .4f, {92, 106, 116});
+      fpv::drawRect(x0, by, (x1 - x0) * k, s * .4f, {255, 122, 26});
+      fpv::drawRect(x0 + (x1 - x0) * k - s * .25f, by - s * .4f, s * .5f, s * 1.2f, {250, 252, 253});
+      const auto time = [](double t) { return std::string(TextFormat("%d:%04.1f", (int)t / 60, std::fmod(t, 60.0))); };
+      fpv::drawText(x0, by - s * 2.1f, s, time(clipT) + " of " + time(all), {240, 244, 246}, false);
+      const std::string how = std::string(clipRuns ? "" : "PAUSED   ") + TextFormat("%g x", speed) + "   " + kEye[clipEye];
+      fpv::drawText(x1 - fpv::textWidth(how, s), by - s * 2.1f, s, how, {255, 196, 128}, false);
+      fpv::drawText(x0, by + s * 1.8f, s * .9f,
+                    xbox() ? "A: pause   Y: camera   Arrows: jump, speed   E: video   B: back"
+                           : "Space: pause   V: camera   Arrows: jump, speed   E: video   Esc: back",
+                    {190, 206, 216}, false);
+    }
+  }
+  fpv::endOverlay();
+}
+// The moment clipT of the clip, on the window or on the canvas of a video.
+void App::clipPicture(double sdt, float speed, bool jump) {
+  wallT += onCanvas ? 1. / film_.f.fps : (double)GetFrameTime();
   // ---- the picture ----
   clip.at(clipT, shot_);
   const auto& q = shot_.s;
@@ -247,12 +278,14 @@ void App::replay(double dt) {
     cam.q = fpv::Quat::axis({0, 0, 1}, std::atan2(l.y, l.x)) * fpv::Quat::axis({0, 1, 0}, -std::atan2(l.z, std::hypot(l.x, l.y)));
     cam.fovY = fpv::clampv(2 * std::atan(p.radius * 7 / away) * 180 / fpv::kPi, 18.0, 70.0);  // it zooms
   }
+  const bool osd = onCanvas ? st.filmOsd : scr != Screen::Film;
   fpv::OsdData o{};
   fpv::osdDamage(o, q);
   clipVideo.step(w, q.pos, q.q, outside && q.fate != 2 ? 1 : st.noise, o.hullLoss, o.fate, 100, sdt);
   int rw = W, rh = H;
   const bool air = clipVideo.on(), viaTex = air || pixels != 100;
   if (viaTex) intoPicture(rw, rh);
+  else if (onCanvas) rlEnableFramebuffer(canvas.id);
   shadowsOf(q, q.pos, q.q, p, rem);
   fpv::beginScene(cam, rw, rh, w);
   fpv::drawWorld(nullptr);
@@ -286,36 +319,17 @@ void App::replay(double dt) {
   o.cpAge = 1e6f, o.rtt = -1, o.lq = 100, o.flightMs = float(clipT * 1000);
   if (air) {
     fpv::beginOverlay(rw, rh);
-    if (!outside) drawOsdIn(o, rw, rh);
+    if (!outside && osd) drawOsdIn(o, rw, rh);
     fpv::endOverlay();
   }
-  if (viaTex) rlDisableFramebuffer();
+  if (viaTex) onCanvas ? rlEnableFramebuffer(canvas.id) : rlDisableFramebuffer();
   fpv::beginOverlay(W, H);
   if (air)
     fpv::drawVideo(rt.texture.id, W, H, clipVideo.snow, clipVideo.look, wallT);
   else if (viaTex)
     stretchPicture();
-  if (!air && !outside) drawOsdIn(o, W, H);
-  drawTags(cam, rem);
+  if (!air && !outside && osd) drawOsdIn(o, W, H);
+  if (osd) drawTags(cam, rem);
   shapeBars();
-  // ---- the bar at the bottom, gone while nobody touches anything ----
-  const float show = !clipRuns ? 1.f : (float)fpv::clampv(3.2 - clipIdle, 0.0, 1.0);
-  if (show > 0 && ready) {
-    fpv::drawRect(0, H - s * 8.6f, (float)W, s * 8.6f, {10, 16, 22}, .62f * show);
-    if (show > .5f) {
-      const float k = all > 0 ? float(clipT / all) : 0;
-      fpv::drawRect(x0, by, x1 - x0, s * .4f, {92, 106, 116});
-      fpv::drawRect(x0, by, (x1 - x0) * k, s * .4f, {255, 122, 26});
-      fpv::drawRect(x0 + (x1 - x0) * k - s * .25f, by - s * .4f, s * .5f, s * 1.2f, {250, 252, 253});
-      const auto time = [](double t) { return std::string(TextFormat("%d:%04.1f", (int)t / 60, std::fmod(t, 60.0))); };
-      fpv::drawText(x0, by - s * 2.1f, s, time(clipT) + " of " + time(all), {240, 244, 246}, false);
-      const std::string how = std::string(clipRuns ? "" : "PAUSED   ") + TextFormat("%g x", speed) + "   " + kEye[clipEye];
-      fpv::drawText(x1 - fpv::textWidth(how, s), by - s * 2.1f, s, how, {255, 196, 128}, false);
-      fpv::drawText(x0, by + s * 1.8f, s * .9f,
-                    xbox() ? "A: pause   Y: camera   Left, right: jump   Up, down: speed   B: back"
-                           : "Space: pause   V: camera   Left, right: jump   Up, down: speed   Esc: back",
-                    {190, 206, 216}, false);
-    }
-  }
   fpv::endOverlay();
 }

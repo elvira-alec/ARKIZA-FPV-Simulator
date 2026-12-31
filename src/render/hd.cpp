@@ -170,8 +170,7 @@ struct State : MapGL {
   int photo = -1;                // what the last one was: 1 a photographic map, 0 not, -1 nothing drawn yet
 } S;
 double now() {
-  static auto t0 = std::chrono::steady_clock::now();
-  return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  return sceneClock();
 }
 GLuint compile(GLenum kind, const std::string& s) {
   GLuint id = glCreateShader(kind);

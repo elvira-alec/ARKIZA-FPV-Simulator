@@ -16,6 +16,7 @@ class Synth {
   void play(Sfx, float strength = 1);
   void chime(int set, Chime, int step = 0, float strength = 1);
   // Called from the sound thread.
+  std::atomic<bool> away{false};  // a video takes the sound, the loudspeakers are silent
   void render(float* out, int frames, float rate);
 
  private:

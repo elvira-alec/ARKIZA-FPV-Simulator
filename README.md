@@ -137,6 +137,8 @@ Set "Fly with" on the first screen to "controller", or just move the sticks of t
 
 B (LB on a gamepad) saves the last 30 seconds of the flight, 10 to 120 under "Clips" in the menu. A clip is not a video: it keeps where the drones were and how they turned, a few kilobytes, and the game draws it again when you watch it, with today's graphics settings, from the cockpit, behind or beside, slower or faster.
 
+**As a video:** press E while a clip runs, or choose "Save as video" on the clip page. The game draws it on your computer and writes an MP4 with sound into `Videos/ARKIZA Flight Sim`. Size (720p to 4K), pictures per second, quality, graphics level, look of the map, camera and speed are your choice, and the page says how long your computer will need. The drone stays the one that was flown.
+
 ## Report a problem
 
 Settings, "Report a problem" puts the logs of this run and the one before, and the note of the last crash, into `ARKIZA-report.txt` and opens its folder. Nothing is sent by itself. Tokens, the server address and your pilot name are left out.
@@ -154,6 +156,8 @@ The pause menu also changes the drone, and offline the map.
 In the pause menu, "Track" chooses between the tracks of the map, your own course, and off.
 
 - **Timer** at the top: green when you are ahead, red when behind. It compares with your best lap or the lap before.
+- **Ghost:** the lap you compare with flies along as a pale drone and leaves the start gate when your time begins. Pause, Track and laps switches it off.
+- **Sounds** of the countdown and the gates: eight sets under Settings, Sound. Each gate of a lap is a step higher, up to a chord at the finish.
 - **Checkpoints** are bright green panes. Speed and split time appear as you pass.
 - **Guide arrows** (off, small, medium, large) show a flyable line to the next checkpoint and on to the ones after it.
 - **Your own course:** choose "Record my own course", fly, and press M at each checkpoint. The first one is the start line. Fly through it again to finish the course. It is saved per map.

@@ -862,7 +862,13 @@ static void drawLayer(Layer& l, double range = 1e9) {
     for (size_t i : show) l.m[i].draw(t);
   }
 }
-static double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static double gClockAt = -1;
+void sceneClockAt(double s) { gClockAt = s; }
+double sceneClock() {
+  static const auto t0 = std::chrono::steady_clock::now();
+  return gClockAt >= 0 ? gClockAt : std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+static double seconds() { return sceneClock(); }
 static void drawLowWater(const World& w) {
   setMaterial(w.theme.fogDist, 0.95, 0, std::fmod(seconds() * 0.012, 5.0));
   for (int t = 0; t < 3; t++) rlEnableTexture(gW.tex[t]), gW.back.draw(t);

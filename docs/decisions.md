@@ -220,6 +220,8 @@ Photographs, sky and scanned objects of the Abandoned Factory: polyhaven.com, CC
 |---|---|---|
 | Betaflight 4.5.2 | GPL-3.0 | Flight controller (separate program, with a small lockstep addition in `third_party/betaflight_sitl`) |
 | raylib 5.5 | zlib | Window, graphics, audio, input |
+| x264 (31e19f9) | GPL-2.0 or later | H.264 pictures of clips saved as videos, Windows only. Built from source by `tools/build_media.sh` |
+| FFmpeg 7.1.1 (AAC, MP4 and conversion only) | GPL-2.0 or later in this build | Sound and file of those videos |
 | mbedTLS 3.6.8 | Apache-2.0 or GPL-2.0-or-later | TLS and encryption |
 | nlohmann/json | MIT | JSON files |
 | font8x8 by Daniel Hepper | public domain | OSD font |

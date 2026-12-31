@@ -415,7 +415,7 @@ bool lowMake(const World& w, bool game, const Upload& up) {
 void lowDraw(const World& w) {
   // The camera answers to how bright the view is, like the one of the other levels. Reading the picture back would make a small
   // computer wait, a few rays ten times a second are enough to know: is it sky, in the sun or in the shade.
-  const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(),
+  const double now = sceneClock(),
                dt = clampv(now - gR.last, 0., 1.);
   gR.last = now;
   if ((gR.look -= dt) <= 0) {

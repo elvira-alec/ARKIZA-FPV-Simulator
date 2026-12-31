@@ -122,7 +122,12 @@ bool audioStart() {
   if (!IsAudioDeviceReady()) return false;
   SetAudioStreamBufferSizeDefault(512);
   gStream = LoadAudioStream(48000, 32, 1);
-  SetAudioStreamCallback(gStream, [](void* b, unsigned n) { gSynth.render((float*)b, (int)n, 48000); });
+  SetAudioStreamCallback(gStream, [](void* b, unsigned n) { 
+    if (gSynth.away)
+      std::fill_n((float*)b, n, 0.f);
+    else
+      gSynth.render((float*)b, (int)n, 48000);
+  });
   PlayAudioStream(gStream);
   return gOn = true;
 }

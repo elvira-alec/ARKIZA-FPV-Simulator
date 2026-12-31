@@ -4,6 +4,7 @@ The newest part is shown in the game when it offers the update. One short line f
 
 ## 1.0.29
 
+- Clips as videos: E while a clip runs, or "Save as video" on the clip page, makes an MP4 with sound on your computer. You choose size, pictures per second, quality, graphics, look of the map, camera and speed, and it says first how long your computer will need. The drone stays the one that was flown.
 - Gates fill the opening they stand in: the whole arch, the whole window, every hole you drop into. Nobody slips past the edge any more. Free edges stay as they were, and so do your lap times.
 - Countdown and gate sounds to choose from: eight sets, and off. Settings, Sound. Each gate of a lap is a step higher, up to a chord at the finish.
 

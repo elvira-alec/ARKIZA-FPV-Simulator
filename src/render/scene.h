@@ -104,6 +104,9 @@ struct SceneHooks {  // the enhanced renderer takes over the world when it is se
   void (*end)() = nullptr;
 };
 extern SceneHooks gHooks;
+// Seconds, for clouds, water, wind and lights. While a video is made it is the time in the video.
+double sceneClock();
+void sceneClockAt(double seconds);  // below 0: the real time again
 void beginScene(const Camera&, int w, int h, const World&);
 void drawWorld(const Gate*);  // marks this opening, or none
 void drawCheckpoint(const Gate&, float strength, float grow = 0);

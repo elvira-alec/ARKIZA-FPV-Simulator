@@ -13,6 +13,7 @@
 #include "effects.h"
 #include "trial.h"
 #include "clips.h"
+#include "film.h"
 #include "crash.h"
 #include "missions.h"
 #include "story.h"
@@ -140,6 +141,8 @@ struct Settings : fpv::Look {
   int simSpeed = 100, autoReset = 0;
   int countSound = 0, gateSound = 0;  // chimes.h
   int ghost = 1;              // the lap to beat flies along
+  int filmSize = 1, filmFps = 60, filmQuality = 1;  // clips as videos, film_ui.h
+  bool filmOsd = true, filmSound = true;
   int clipSec = 30;           // how much of the flight a clip keeps
   bool collide = true;        // in a lobby that we open
   int board = 2, trails = 2;  // online: list of the pilots off, on (1 or 2); trails off, short, long
@@ -157,7 +160,7 @@ struct Settings : fpv::Look {
         f("osd_sticks", sticks), f("cell_warning_v", warnCell), f("medal_in_flight", medalLine);
     Look::prefs(f);
     f("volume_master", volMaster), f("volume_motors", volMotor), f("volume_wind", volWind), f("volume_effects", volFx), f("countdown_sound", countSound), f("gate_sound", gateSound);
-    f("sim_speed", simSpeed), f("auto_reset_s", autoReset), f("clip_seconds", clipSec);
+    f("sim_speed", simSpeed), f("auto_reset_s", autoReset), f("clip_seconds", clipSec), f("video_size", filmSize), f("video_fps", filmFps), f("video_quality", filmQuality), f("video_osd", filmOsd), f("video_sound", filmSound);
     f("leaderboard", board), f("pilot_trails", trails), f("pilot_names", tags), f("lobby_collisions", collide);
   }
   void clampAll() {
@@ -166,7 +169,8 @@ struct Settings : fpv::Look {
     c(mouseMode, 0, 2), c(mouseSpeed, 10, 500), c(updates, 0, 2), c(fpsLimit, 0, 1000), c(fov, 50, 130), c(shake, 0, 200),
         c(noise, 0, 2), c(shape, 0, 2), c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7), c(horizon, 0, 2),
         c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1), c(ghost, 0, 1), c(countSound, 0, fpv::kChimeSets), c(gateSound, 0, fpv::kChimeSets), c(osdArea, 60, 100),
-        c(simSpeed, 10, 100), c(autoReset, 0, 10), c(board, 0, 2), c(trails, 0, 2), c(clipSec, 10, fpv::ClipRecorder::kSeconds);
+        c(simSpeed, 10, 100), c(autoReset, 0, 10), c(board, 0, 2), c(trails, 0, 2), c(clipSec, 10, fpv::ClipRecorder::kSeconds), c(filmSize, 0, 3), c(filmQuality, 0, 2);
+    filmFps = filmFps < 45 ? 30 : 60;
     gfx = fpv::clampv(gfx, 0, (int)fpv::kFrozen);
     clamp();
     for (int* v : {&volMaster, &volMotor, &volWind, &volFx}) c(*v, 0, 100);
@@ -308,6 +312,7 @@ enum class Screen {
   Rewards,
   Clips,
   Replay,
+  Film,
   Pause,
   Fly
 };
@@ -1442,6 +1447,9 @@ struct App {
         break;
       case Screen::Replay:
         to = Screen::Clips;
+        break;
+      case Screen::Film:
+        to = Screen::Replay;
         break;
       case Screen::Rewards:
       case Screen::Updates:
@@ -3971,6 +3979,32 @@ struct App {
   int clipTop = 0, clipSel = 0, clipKill = -1;
   void listClips();
   void clipsScreen();
+  void clipPicture(double sdt, float speed, bool jump);
+  // ---- clips as videos: film_ui.h ----
+  struct Filming {
+    std::unique_ptr<fpv::FilmWriter> out;
+    fpv::FilmFormat f;
+    bool test = false;    // only to see how long it takes
+    int k = 0, all = 0;   // pictures done and wanted
+    double busy = 0, was = -1;  // seconds of work, and the moment of the picture before
+    int64_t samples = 0;
+    std::string path, name;
+  } film_;
+  RenderTexture2D canvas{};     // the picture of the video, while one is drawn
+  bool onCanvas = false;
+  fpv::Look filmLook, filmBefore;  // graphics of the video, and those to go back to
+  double filmIdle = 0, filmEach = 0;  // seconds since the last change; per picture, 0: not measured yet
+  bool filmSwap = false, filmSaved = false;
+  std::string filmFile;
+  void filmOpen();
+  void filmClose();
+  void filmPage(double dt);
+  void filmBegin(bool test);
+  bool filmWork(double budget);
+  void filmStop();
+  void filmFrame();
+  void filmKeep();
+  std::vector<float> filmPcm;
   fpv::Clip clip;
   fpv::ClipView shot_;
   fpv::ClipCams clipCams;
@@ -4434,6 +4468,7 @@ struct App {
 };
 #include "missions_ui.h"
 #include "clips_ui.h"
+#include "film_ui.h"
 // Without a window: for scripts and for the automatic test of the installer.
 static int updateNow() {
   using U = fpv::Updater;
@@ -4636,11 +4671,13 @@ int main(int argc, char** argv) {
         } else
           a.pilot.settle(), a.rc = a.pilot.read(a.binds, a.pad, dt);
         a.clipDone(false);
-        if (!a.gfxWant && a.scr != Screen::Replay) a.landWork(dt);
+        if (!a.gfxWant && a.scr != Screen::Replay && a.scr != Screen::Film) a.landWork(dt);
         if (a.scr == Screen::Menu)
           a.landScene(dt);
         else if (a.scr == Screen::Replay)
           a.replay(dt);
+        else if (a.scr == Screen::Film)
+          a.filmPage(dt);
         else {
           rlClearColor(22, 29, 35, 255);
           rlClearScreenBuffers();
