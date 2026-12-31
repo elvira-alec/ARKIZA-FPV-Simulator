@@ -69,7 +69,7 @@ fpvsim-linux-x86_64/fpvsim
 - **Quick join** goes where most people are. When every lobby is full, a new one opens.
 - **Start this lobby** opens your own on the map you chose. Others see it in their list. Only you can move it to another map.
 - **Drones collide** decides whether pilots in a lobby you open can hit each other. You can change it later from the same menu. The main lobby follows `"collisions"` in `server.json`. After a reset you pass through others until you are clear of them.
-- The list renews itself every 10 seconds. **Refresh lobbies** (or F5) does it at once.
+- The list renews itself every 10 seconds. The round arrow at the top right (or F5) does it at once.
 - Change the lobby in flight with Esc, Lobbies.
 - Every pilot has a colour, on the quad, on the faint trail behind it and on the leaderboard. A small list on the right always shows everybody in your lobby. While you fly a track it also shows their best laps there, and on the left the three fastest pilots of today, this week and all time (kept by the server in `records.json`, by pilot name, for all drones together; days change at midnight on the server). Trails, names and the list can be turned off under Settings, Online, More options.
 

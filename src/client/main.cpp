@@ -989,6 +989,27 @@ struct App {
     DrawTexturePro(t, {(t.width - w * k) / 2, (t.height - h * k) / 2, w * k, h * k}, {x, y, w, h}, {0, 0}, 0,
                    {light, light, light, 255});
   }
+  bool renewButton(int i, const fpv::NetSession& n) {
+    using News = fpv::NetSession::News;
+    const float s = u(), a = s * 3, x = W - s * 3 - a, y = s * 3, cx = x + a / 2, cy = y + a / 2;
+    const Vector2 m = GetMousePosition(), d = GetMouseDelta();
+    const bool over = m.x >= x && m.x < x + a && m.y >= y && m.y < y + a, asks = n.news == News::Asking || n.news == News::None;
+    if (over && frameNo > 5 && (d.x || d.y)) sel = i;
+    const bool cur = sel == i;
+    fpv::drawRect(x, y, a, a, cur ? fpv::Color3{62, 80, 92} : fpv::Color3{34, 46, 55});
+    // Two thirds of a ring and an arrow head at its end; it turns while the server is asked.
+    const float turn = asks ? std::fmod((float)GetTime() * 360, 360.f) : 0, r1 = a * 0.30f, r0 = a * 0.21f, end = turn - 50;
+    const Color c = cur ? Color{255, 196, 128, 255} : Color{214, 226, 232, 255};
+    DrawRing({cx, cy}, r0, r1, turn - 340, end, 32, c);
+    const float e = end * DEG2RAD, mid = (r0 + r1) / 2, h = a * 0.15f;
+    const Vector2 o{cx + mid * std::cos(e), cy + mid * std::sin(e)}, out{std::cos(e) * h, std::sin(e) * h}, go{-std::sin(e) * h * 1.5f, std::cos(e) * h * 1.5f};
+    DrawTriangle({o.x + go.x, o.y + go.y}, {o.x + out.x, o.y + out.y}, {o.x - out.x, o.y - out.y}, c);
+    const std::string age = std::to_string((fpv::nowUs() - n.newsUs) / 1000000) + " s ago";
+    const std::string t = asks ? "Refreshing..." : n.news == News::Failed ? "No answer " + age : "Updated " + age;
+    fpv::drawText(x - s - fpv::textWidth(t, s * 0.8f), cy - s * 0.4f, s * 0.8f, t,
+                  n.news == News::Failed ? fpv::Color3{255, 150, 120} : fpv::Color3{150, 176, 190}, false);
+    return cur && (menuKey(KEY_ENTER) || (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)));
+  }
   bool lobbyCard(int i, const fpv::LobbyInfo& l, float x, float y, float w, float h) {
     const float s = u(), pic = h - s * 6.4f, in = s * 0.9f;
     const bool here = net && net->lobby.id == l.id, full = l.players >= l.max, open = !here && !full;
@@ -1073,19 +1094,11 @@ struct App {
         change = {{"type", "map"}, {"map", st.map}};
     }
     y = std::max(y + d * 1.35f, s * (net ? 35.7f : 33.4f));
-    using News = fpv::NetSession::News;
-    const std::string age = std::to_string((fpv::nowUs() - n->newsUs) / 1000000) + " s ago";
-    fpv::drawText(s * 4, y - s * 1.7f, s * 0.8f,
-                  n->news == News::Asking || n->news == News::None ? "Refreshing..."
-                  : n->news == News::Failed                        ? "No answer from the server, " + age
-                                                                   : "Updated " + age,
-                  n->news == News::Failed ? fpv::Color3{255, 150, 120} : fpv::Color3{150, 176, 190}, false);
-    if (row(i++, y, "Refresh lobbies", "", false) == 2)
-      loungeT = kLobbyNews;
-    y += d;
     const bool other = !net && row(i++, y, "Server and name", "", false) == 2;
     const bool leave = row(i++, y += net ? 0 : d, "Back", "", false) == 2;
     rowW = keepW, rowValue = keepV;
+    const int renew = i++;  // the round arrow, top right
+    if (renewButton(renew, *n)) loungeT = kLobbyNews;
     if (toGame) return void(scr = Screen::Fly);
     if (other) return go(Screen::Server);
     if (leave) return back();
@@ -1118,10 +1131,11 @@ struct App {
       int c = std::min(sel - i, total - 1);
       if (menuKey(KEY_ESCAPE)) return back();
       if (menuKey(KEY_DOWN)) c = c + cols < total ? c + cols : c / cols < lines - 1 ? total - 1 : c;
+      const bool top_ = c < cols && menuKey(KEY_UP);
       if (menuKey(KEY_UP)) c = c >= cols ? c - cols : c;
       const bool out = menuKey(KEY_LEFT);
       if (menuKey(KEY_RIGHT)) c = std::min(c + 1, total - 1);
-      sel = out && c % cols == 0 ? 0 : i + c - (out ? 1 : 0);
+      sel = top_ ? renew : out && c % cols == 0 ? 0 : i + c - (out ? 1 : 0);
     } else {
       const bool choice = sel == 1 || sel == 2;  // left and right turn these
       if (total && !choice && menuKey(KEY_RIGHT))
@@ -1130,7 +1144,8 @@ struct App {
         nav(i + total);
     }
     cardId = sel >= i && sel < i + total ? n->lobbies[sel - i].id : 0;
-    footer(n->news == News::Failed ? "The server did not answer. This is the list from before."
+    footer(sel == renew ? "Looks for lobbies again. F5 does the same."
+           : n->news == fpv::NetSession::News::Failed ? "The server did not answer. This is the list from before."
            : sel >= i              ? "Enter joins. Left leads back to your own lobby." : "Right leads to the open lobbies.");
     if (want.is_null()) return;
     if (!canSteer()) return say(kNoPad);
