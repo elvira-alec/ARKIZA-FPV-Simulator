@@ -1,5 +1,5 @@
 // Detailed quad models with reflective shading. The 5-inch uses the plate outlines of the open
-// TBS Source One V6 drawing; the whoop is modelled by hand after the BETAFPV Air75 II.
+// TBS Source One V6 drawing; the whoops are modelled by hand after the BETAFPV Air75 II and Meteor75 Pro.
 // Included by scene.cpp only. Model units are metres, x forward, y left, z up, origin at the frame centre.
 #pragma once
 #include <map>
@@ -344,7 +344,7 @@ inline double motorBase(ModelMesh& m, V3 c, double sd, double sh, bool whoop) {
 }
 inline double motorBell(ModelMesh& m, double sd, double sh, bool whoop, Color3 tone,
                         Color3 ring) {  // z = 0 at the lower rim; returns the height
-  double R = sd / 2 + (whoop ? .0011 : std::min(.0030, sd * .13)), h = sh + (whoop ? .0016 : .0052), w = whoop ? .0005 : .0012;
+  double R = sd / 2 + (whoop ? .0011 : std::min(.0030, sd * .13)), h = sh + (!whoop ? .0052 : sd < .010 ? .0016 : .0027), w = whoop ? .0005 : .0012;
   int n = whoop ? 20 : 36;
   m.mat(ring, 215, 235, kPatBrushed);  // steel flux ring
   m.lathe({}, {}, {{R - w, 0}, {R, 0}, {R, h * .62}}, n);
@@ -715,6 +715,22 @@ struct ArmFrame {  // where an arm sits: built in the axes of the quad, then tur
     back = Quat::axis({0, 0, 1}, -std::atan2(motor.y, motor.x));
   }
 };
+// LAVA pack: yellow and green with black flashes, black end cap, white plug
+inline void lavaPack(ModelMesh& b, V3 bc, V3 bh) {
+  const V3 X{1, 0, 0}, U{0, 0, 1};
+  b.mat({28, 30, 32}, 190), b.box(bc, bh, .0008);
+  b.mat({242, 228, 36}, 190), b.box(bc + X * .002, {bh.x - .003, bh.y - .0007, bh.z + .00005}, .0004);
+  for (int k = 0; k < 9; k++) {
+    const double x = -bh.x + .0085 + k * .0058;
+    b.mat(k % 3 == 1 ? Color3{28, 30, 32} : Color3{84, 214, 92}, 190);
+    for (int s = -1; s <= 1; s += 2)
+      b.box(bc + V3{x + s * .001, s * bh.y * (k % 2 ? .62 : .48), 0}, {.0016, bh.y * .26, bh.z + .0001}, .0001,
+            Quat::axis(U, .35));
+  }
+  b.mat({24, 25, 27}, 150), b.box(bc - X * (bh.x - .002), {.0032, bh.y + .0002, bh.z + .0002}, .0006);
+  b.mat({238, 239, 242}, 130), b.box(bc - X * (bh.x + .0040), {.0036, .0024, .0016}, .0003),
+      b.box(bc - X * (bh.x + .0088), {.0020, .0042, .0026}, .0004);
+}
 // BETAFPV Air75 II: photos, drawing and sizes from betafpv.com (75 mm, ducts 42 mm inside and 4.5 mm high, 99.1 mm across,
 // 16.2 mm high, four braces per duct, 25.5 mm board holes, 16.3 x 6.3 mm battery slot; Air II canopy).
 inline void buildAir75(QuadModel& q, const QuadParams& p) {
@@ -816,20 +832,8 @@ inline void buildAir75(QuadModel& q, const QuadParams& p) {
     b.box({.0125 * std::cos(a), .0125 * std::sin(a), Z + .0080}, {.0016, .0026, .0013}, .0003, Quat::axis(U, a));
   }
   b.mat({206, 34, 38}, 140), b.cable({{.004, -.010, Z + .0112}, {-.002, .001, Z + .0122}, {-.007, .010, Z + .0112}}, .00035, 5);
-  // LAVA pack in its slot: yellow and green with black flashes, black end cap, white plug
-  const V3 bh = p.battery.dims * .5, bc{-.001, 0, Z + .0008 + bh.z};
-  b.mat({28, 30, 32}, 190), b.box(bc, bh, .0008);
-  b.mat({242, 228, 36}, 190), b.box(bc + X * .002, {bh.x - .003, bh.y - .0007, bh.z + .00005}, .0004);
-  for (int k = 0; k < 9; k++) {
-    const double x = -bh.x + .0085 + k * .0058;
-    b.mat(k % 3 == 1 ? Color3{28, 30, 32} : Color3{84, 214, 92}, 190);
-    for (int s = -1; s <= 1; s += 2)
-      b.box(bc + V3{x + s * .001, s * bh.y * (k % 2 ? .62 : .48), 0}, {.0016, bh.y * .26, bh.z + .0001}, .0001,
-            Quat::axis(U, .35));
-  }
-  b.mat({24, 25, 27}, 150), b.box(bc - X * (bh.x - .002), {.0032, bh.y + .0002, bh.z + .0002}, .0006);
-  b.mat({238, 239, 242}, 130), b.box(bc - X * (bh.x + .0040), {.0036, .0024, .0016}, .0003),
-      b.box(bc - X * (bh.x + .0088), {.0020, .0042, .0026}, .0004);
+  const V3 bh = p.battery.dims * .5;
+  lavaPack(b, {-.001, 0, Z + .0008 + bh.z}, bh);
   // Air II canopy: a ring that holds the camera, one slotted leg in front, two at the sides, a strap over the top to the back
   const Quat c = Quat::axis(Y, -p.config.cameraTilt * kPi / 180);
   const V3 cp{.0105, 0, F + .0142}, ax = c.rot(X), cu = c.rot(U);
@@ -876,6 +880,249 @@ inline void buildAir75(QuadModel& q, const QuadParams& p) {
   b.mat(painted(p.config, 5, {26, 26, 29}), 90);
   b.lathe({-.0020, 0, F + .0115}, up,
           {{0, 0}, {.0012, 0}, {.0019, .0012}, {.0019, .0068}, {.0014, .0090}, {.0014, .0220}, {0, .0220}}, 14);
+}
+// Moulded shell: the surface at(u, v) with u, v from 0 to 1, t thick, cut wherever keep(point) is below zero. Holes get smooth
+// edges with a wall as thick as the plastic.
+template <class F, class G>
+inline void moulded(ModelMesh& m, F at, G keep, int nu, int nv, double t, V3 middle) {
+  if (gFine < .9) nu = std::max(12, int(nu * gFine)), nv = std::max(5, int(nv * gFine));
+  struct P {
+    double u, v, k;
+    V3 p, n;
+  };
+  auto point = [&](double u, double v) {
+    const double e = 1e-3;
+    P o{u, v, 0, at(u, v), {}};
+    const double w = clampv(v, .02, .995);
+    o.n = norm(cross(at(u + e, w) - at(u - e, w), at(u, w + e) - at(u, w - e)));
+    if (dot(o.n, o.p - middle) < 0) o.n = -o.n;
+    o.k = keep(o.p);
+    return o;
+  };
+  auto wall = [&](const P& a, const P& b) {
+    const V3 n = norm(cross(b.p - a.p, a.n)), i = a.p - a.n * t, j = b.p - b.n * t;
+    m.quad(a.p, b.p, j, i, n, n, n, n);
+  };
+  auto edge = [&](const P& x, const P& y) {  // where the cut crosses from x to y
+    P in = x.k > 0 ? x : y, out = x.k > 0 ? y : x;
+    for (int i = 0; i < 9; i++) {
+      const P h = point((in.u + out.u) / 2, (in.v + out.v) / 2);
+      (h.k > 0 ? in : out) = h;
+    }
+    return in;
+  };
+  auto cell = [&](const P& a, const P& b, const P& c, const P& d, bool last) {
+    if (last && c.k > 0 && d.k > 0) wall(d, c);
+    for (auto& tr : {std::array<const P*, 3>{&a, &b, &c}, {&a, &c, &d}}) {
+      P q[4], cut[2];
+      int n = 0, cuts = 0;
+      for (int e = 0; e < 3; e++) {
+        const P &x = *tr[e], &y = *tr[(e + 1) % 3];
+        if (x.k > 0) q[n++] = x;
+        if ((x.k > 0) != (y.k > 0)) q[n++] = cut[cuts++] = edge(x, y);
+      }
+      for (int e = 2; e < n; e++) {
+        m.tri(q[0].p, q[e - 1].p, q[e].p, q[0].n, q[e - 1].n, q[e].n);
+        m.tri(q[0].p - q[0].n * t, q[e].p - q[e].n * t, q[e - 1].p - q[e - 1].n * t, -q[0].n, -q[e].n, -q[e - 1].n);
+      }
+      if (cuts == 2) wall(cut[0], cut[1]);
+    }
+  };
+  std::vector<P> g;
+  for (int j = 0; j <= nv; j++)
+    for (int i = 0; i <= nu; i++) g.push_back(point(double(i) / nu, double(j) / nv));
+  for (int j = 0; j < nv; j++)
+    for (int i = 0; i < nu; i++) {
+      const P &a = g[j * (nu + 1) + i], &b = g[j * (nu + 1) + i + 1], &c = g[(j + 1) * (nu + 1) + i + 1], &d = g[(j + 1) * (nu + 1) + i];
+      const double big = std::max(len(c.p - a.p), len(d.p - b.p));
+      const double close = std::min({std::fabs(a.k), std::fabs(b.k), std::fabs(c.k), std::fabs(d.k)});
+      if (close > big * .7 || gFine < .4) {  // finer only where something is cut
+        if (a.k > 0 || b.k > 0 || c.k > 0 || d.k > 0) cell(a, b, c, d, j == nv - 1);
+        continue;
+      }
+      constexpr int n = 2;
+      P s[n + 1][n + 1];
+      for (int y = 0; y <= n; y++)
+        for (int x = 0; x <= n; x++) s[y][x] = point((i + double(x) / n) / nu, (j + double(y) / n) / nv);
+      for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) cell(s[y][x], s[y][x + 1], s[y + 1][x + 1], s[y + 1][x], j == nv - 1 && y == n - 1);
+    }
+}
+// BETAFPV Meteor75 Pro, analog: photos from above, below and all sides, weights and parts from oscarliang.com (80 mm between
+// the motors, 45 mm propellers, six braces per duct in three pairs, white helmet with the camera in it, pack below).
+inline void buildMeteor75(QuadModel& q, const QuadParams& p) {
+  auto& b = q.body;
+  const double Z = q.armTop - .0013, top = Z + .0157, low = Z + .0097;  // underside; rim and lower edge of the ducts
+  const V3 X{1, 0, 0}, Y{0, 1, 0}, U{0, 0, 1};
+  auto shell = [&](ModelMesh& m) { skin(m, p, 0, {104, 178, 224}, 255, 120); };
+  auto canopy = [&](ModelMesh& m) { skin(m, p, 1, {238, 240, 242}, 255, 110); };
+  static const double brace[6] = {225, 182, 105, 62, -15, -58};  // front left duct, seen in the axes of the quad
+  for (int i = 0; i < 4; i++) {
+    ArmFrame f(p, i);
+    ModelMesh m;
+    const double sx = f.motor.x > 0 ? 1 : -1, sy = f.motor.y > 0 ? 1 : -1;
+    const V3 c = f.motor + V3{0, 0, Z};
+    shell(m);
+    m.lathe(c, {},
+            {{.0232, .0097},
+             {.0240, .0097},
+             {.0243, .0139},
+             {.0247, .0149},
+             {.0245, .0155},
+             {.0239, .0157},
+             {.0233, .0155},
+             {.0231, .0149},
+             {.0232, .0097}},
+            56);
+    m.lathe(c, {}, {{.0024, 0}, {.0064, 0}, {.0068, .0004}, {.0068, .0013}, {.0024, .0013}, {.0024, 0}}, 28);
+    for (double a : brace) {
+      const V3 d{sx * std::cos(a * kPi / 180), sy * std::sin(a * kPi / 180), 0}, e{-d.y, d.x, 0};
+      strap(m,
+            {c + d * .0058 + U * .0007, c + d * .0120 + U * .0007, c + d * .0185 + U * .0011, c + d * .0226 + U * .0030,
+             c + d * .0240 + U * .0068, c + d * .0241 + U * .0105, c + d * .0241 + U * .0140},
+            e, {.0013, .0008, .0008, .0008, .0008, .0008, .0007}, .0008, 1);
+    }
+    for (int k = 0; k < 3; k++) {
+      const double a = std::atan2(sy, sx) + kPi / 3 + k * 2 * kPi / 3;
+      const V3 o = c + V3{.0040 * std::cos(a), .0040 * std::sin(a), 0};
+      m.mat({186, 188, 194}, 210, 220), m.cyl(o + V3{0, 0, -.0006}, .0011, .0007, 12, .0002);
+      m.mat({30, 30, 33}, 90), m.box(o + V3{0, 0, -.0006}, {.0007, .0002, .00008}, .00004), m.box(o + V3{0, 0, -.0006}, {.0002, .0007, .00008}, .00004);
+    }
+    motorBase(m, c + V3{0, 0, .0013}, p.motor.statorD / 1000, p.motor.statorH / 1000 + .0008, true);
+    // three black leads, hanging a little, to a white plug at the side of the board
+    const V3 plug{sx * .0036, sy * .0150, Z + .0088}, off = plug - c, dir = norm(V3{off.x, off.y, 0}), sd{-dir.y, dir.x, 0};
+    m.mat({22, 22, 25}, 120), m.box(c + dir * .0072 + U * .0024, {.0016, .0021, .0010}, .0004, Quat::axis(U, std::atan2(dir.y, dir.x)));
+    for (int k = -1; k <= 1; k++)
+      m.cable({c + dir * .0080 + sd * (k * .0013) + U * .0025, c + dir * .0120 + sd * (k * .0015 + .0006) + U * .0021,
+               c + dir * .0170 + sd * (k * .0012 + .0010) + U * .0030, plug + V3{k * .0011, sy * .0030, -.0010}, plug + V3{k * .0011, 0, 0}},
+              .00058, 5);
+    put(q.arm[i], m, {}, f.back);
+    b.mat({240, 240, 238}, 120), b.box(plug, {.0023, .0019, .0014}, .0003);
+    b.mat({60, 60, 62}, 90), b.box(plug + V3{0, sy * .0018, 0}, {.0018, .0002, .0008}, .0001);
+  }
+  // Between the ducts: a curved band outside, a double web inside that carries the post of the helmet and the board.
+  const double M = std::fabs(p.motorPos[1].x + p.com.x), post = .0181;
+  for (int k = 0; k < 4; k++) {
+    const Quat r = Quat::axis(U, k * kPi / 2);
+    auto at = [&](double out, double side, double z) { return r.rot({M + out, side, z}); };
+    const V3 across = r.rot(Y);
+    const double mid = (top + low) / 2;
+    shell(b);
+    strap(b, {at(.0165, -.0112, mid), at(.0118, -.0066, mid), at(.0100, 0, mid), at(.0118, .0066, mid), at(.0165, .0112, mid)}, U,
+          {.0028}, .0006, 2);
+    for (double o : {.0002, -.0052}) strap(b, {at(o, -.0050, mid - .0004), at(o, .0050, mid - .0004)}, U, {.0024}, .0005, 0);
+    for (int s = -1; s <= 1; s += 2) {
+      strap(b, {at(-.0002, 0, mid), at(-.0052, s * .0042, mid)}, U, {.0014}, .0005, 0);
+      strap(b, {at(-.0052, s * .0010, mid), at(post - M + .0016, s * .0020, mid)}, U, {.0022}, .0006, 0);
+      strap(b, {at(post - M, s * .0021, mid + .0006), at(post - M - .0010, s * .0062, mid)}, U, {.0016}, .0006, 0);
+    }
+    const V3 o = r.rot({post, 0, 0});
+    b.cyl(o + U * low, .0027, .0036, 16);
+    b.mat({24, 24, 27}, 70), b.cyl(o + U * (low + .0036), .0023, .0014, 14);
+    (void)across;
+  }
+  const double F = top - .0007;  // feet of the helmet
+  board(b, {0, 0, F - .0014}, .0146, 5, kPi / 4);
+  // Slot for the pack: two loops below
+  shell(b);
+  for (int s = -1; s <= 1; s += 2) {
+    const double x = s * .0093, w = p.battery.dims.y / 2 + .0011;
+    strap(b,
+          {{x, -w, low + .0010}, {x, -w, Z + .0034}, {x, -w + .0006, Z + .0004}, {x, 0, Z + .0003}, {x, w - .0006, Z + .0004}, {x, w, Z + .0034}, {x, w, low + .0010}},
+          X, {.0018}, .0006, 1);
+    for (int e = -1; e <= 1; e += 2) strap(b, {{x, e * w, low + .0010}, {s * .0131, e * .0118, low + .0024}}, U, {.0016}, .0007, 0);
+    strap(b, {{x, -w, low + .0004}, {x, w, low + .0004}}, X, {.0010}, .0005, 0);
+  }
+  const V3 bh = p.battery.dims * .5;
+  lavaPack(b, {-.002, 0, Z + .0010 + bh.z}, bh);
+  // white and blue lead from the board to the plug behind the pack
+  for (int s = 0; s < 2; s++)
+    b.mat(s ? Color3{112, 142, 214} : Color3{236, 236, 238}, 140),
+        b.cable({{-.0120, .0030 + s * .0016, F - .0024}, {-.0250, .0050 + s * .0016, low + .0010}, {-.0400, .0060 + s * .0014, Z + .0070},
+                 {-.0470, .0030 + s * .0010, Z + .0050}, {-.0440, s * .0014, Z + .0044}},
+                .00075, 7);
+  // Helmet: from the point on top down to its outline on the board, with a different fall to the front, the sides and the back.
+  const Quat c = Quat::axis(Y, -p.config.cameraTilt * kPi / 180), along = Quat::axis(Y, kPi / 2 - p.config.cameraTilt * kPi / 180);
+  const V3 cp{.0098, 0, F + .0106}, ax = c.rot(X), cu = c.rot(U);  // camera
+  auto along3 = [](const double (*k)[2], int n, double v) {  // smooth curve through points
+    int i = 0;
+    while (i < n - 2 && v > k[i + 1][0]) i++;
+    auto slope = [&](int j) {
+      const int a = std::max(0, j - 1), e = std::min(n - 1, j + 1);
+      return (k[e][1] - k[a][1]) / (k[e][0] - k[a][0]);
+    };
+    const double h = k[i + 1][0] - k[i][0], t = (v - k[i][0]) / h, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * k[i][1] + (t3 - 2 * t2 + t) * h * slope(i) + (3 * t2 - 2 * t3) * k[i + 1][1] + (t3 - t2) * h * slope(i + 1);
+  };
+  static const double front[][2] = {{0, 1}, {.28, .95}, {.50, .83}, {.80, .46}, {1, 0}}, side[][2] = {{0, 1}, {.40, .955}, {.70, .80}, {.90, .46}, {1, 0}},
+                      back[][2] = {{0, 1}, {.20, .965}, {.42, .85}, {.68, .53}, {.88, .19}, {1, .01}};
+  // half width of the outline at each place from the nose to the back
+  static const double wide[][2] = {{-.0205, .0026}, {-.0150, .0046}, {-.0080, .0088}, {0, .0119}, {.0060, .0118}, {.0120, .0094}, {.0170, .0056}, {.0196, 0}};
+  const V3 peak{.0070, 0, F + .0188};
+  std::vector<V3> rim;  // outline by angle around the peak
+  for (int i = 0; i <= 96; i++) {
+    const double a = 2 * kPi * i / 96, dx = std::cos(a), dy = std::fabs(std::sin(a));
+    double lo = 0, hi = .030;
+    for (int k = 0; k < 30; k++) {
+      const double r = (lo + hi) / 2, x = peak.x + dx * r;
+      (x > -.0205 && x < .0196 && dy * r < along3(wide, 8, x) ? lo : hi) = r;
+    }
+    rim.push_back({dx * lo, std::sin(a) * lo, 0});
+  }
+  auto helmet = [&](double u, double v) {
+    u -= std::floor(u);
+    const double g = u * 96, a = 2 * kPi * u, ca = std::cos(a);
+    const int i = std::min(95, int(g));
+    const V3 e = rim[i] * (i + 1 - g) + rim[i + 1] * (g - i);
+    const double f = ca > 0 ? ca * ca : 0, r = ca < 0 ? std::pow(-ca, 3) : 0;
+    const double h = f * along3(front, 5, v) + r * along3(back, 6, v) + (1 - f - r) * along3(side, 5, v);
+    return V3{peak.x + e.x * v, e.y * v, F + (peak.z - F) * h};
+  };
+  auto keep = [&](V3 o) {
+    const double z = o.z - F, y = std::fabs(o.y);
+    auto oval = [](double x, double y, double a, double b) { return (std::sqrt(x * x / (a * a) + y * y / (b * b)) - 1) * std::min(a, b); };
+    auto slot = [](double x, double y, double a, double b, double r) {
+      const double dx = std::fabs(x) - a + r, dy = std::fabs(y) - b + r;
+      return std::hypot(std::max(dx, 0.0), std::max(dy, 0.0)) + std::min(std::max(dx, dy), 0.0) - r;
+    };
+    double k = 1;
+    if (const V3 d = o - cp; o.x > cp.x) k = std::min(k, len(d - ax * dot(d, ax)) - .0053);       // lens
+    if (y > .003 && o.x > .004) k = std::min(k, oval(o.x - .0098 + (z - .0058) * .25, z - .0060, .0030, .0043));  // window beside the camera
+    if (y > .003) k = std::min(k, oval(o.x - .0020, z - .0116, .0016, .0013));
+    // open side, up to the band that runs down the back
+    k = std::min(k, std::max(oval(o.x + .0064, z + .0005, .0086, .0100), .0046 + .12 * std::min(0.0, o.x + .006) - y));
+    if (z > .009) k = std::min(k, slot(o.x + .0052, y - .0027, .0015, .0008, .0004));               // slots on top
+    if (z > .012) k = std::min(k, slot(o.x - .0040, y - .0062, .0015, .0006, .0004));
+    if (z > .0035 && z < .009) k = std::min(k, slot(o.x + .0131, o.y, .0016, .0017, .0005));  // the antenna comes out here
+    return k;
+  };
+  canopy(b);
+  moulded(b, helmet, keep, 60, 16, .0008, {.004, 0, F + .003});
+  auto ear = [&](V3 o, V3 to) {  // flat foot with a screw
+    canopy(b), b.cyl(o + U * -.0002, .0029, .0011, 20, .0003);
+    strap(b, {o + U * .0004, o * .45 + to * .55 + U * .0006, to + U * .0022}, cross(U, norm(to - o)), {.0028, .0030, .0036}, .0005);
+    b.mat({190, 192, 198}, 215, 225), b.lathe(o + U * .0009, {}, {{.0018, 0}, {.0018, .0004}, {.0012, .0009}, {0, .0010}}, 14);
+    b.mat({34, 34, 38}, 90), b.box(o + U * .0018, {.0009, .00025, .00015}, .00005), b.box(o + U * .0018, {.00025, .0009, .00015}, .00005);
+  };
+  for (int s = -1; s <= 1; s += 2) ear({0, s * post, F}, {.0036, s * .0116, F});
+  ear({-post, 0, F}, {-.0150, 0, F + .0016});
+  // Camera behind the opening, video board across the open sides, antenna out of the back
+  b.mat(painted(p.config, 4, {26, 27, 30}), 120, 20);
+  b.box(cp - ax * .0030 - cu * .0002, {.0030, .0050, .0050}, .0010, c);
+  b.lathe(cp + ax * .0000, along, {{.0048, 0}, {.0050, .0006}, {.0050, .0050}, {.0046, .0056}, {.0040, .0056}, {.0036, .0044}}, 32);
+  lens(b, cp + ax * .0018, c, .0030);
+  board(b, {-.0040, 0, F + .0034}, .0072, 9);
+  b.mat({150, 134, 84}, 120), b.box({-.0040, 0, F + .0026}, {.0074, .0074, .0004}, .0002);
+  b.mat({240, 240, 240}, 110), b.cyl({-.0104, .0046, F}, .0009, .0052, 10), b.cyl({-.0104, -.0046, F}, .0009, .0052, 10);
+  b.mat({206, 34, 38}, 140), b.cable({{.0050, .0010, F + .0080}, {.0010, .0030, F + .0098}, {-.0030, .0036, F + .0050}}, .00035, 5);
+  b.mat({226, 196, 60}, 140), b.cable({{.0050, 0, F + .0080}, {.0010, .0020, F + .0104}, {-.0030, .0026, F + .0050}}, .00035, 5);
+  b.mat({24, 24, 27}, 110);
+  b.cable({{-.0080, 0, F + .0046}, {-.0130, 0, F + .0062}, {-.0190, 0, F + .0066}, {-.0240, 0, F + .0082}}, .00075, 7);
+  const Quat up = Quat::axis(Y, -1.27);
+  b.mat(painted(p.config, 5, {26, 26, 29}), 80);
+  b.lathe({-.0232, 0, F + .0079}, up,
+          {{0, 0}, {.0012, 0}, {.0021, .0008}, {.0021, .0106}, {.0016, .0114}, {.0016, .0146}, {0, .0146}}, 16);
+  b.mat({206, 208, 212}, 200, 220), b.cyl(V3{-.0232, 0, F + .0079} + up.rot(U * .0146), .00025, .0075, 6, 0, up);
 }
 inline void motorWires(ModelMesh& m, V3 from, V3 to, double z, double r, double gap) {  // three, flat on the arm
   const V3 d = norm(to - from), s{-d.y, d.x, 0};
@@ -1111,6 +1358,7 @@ struct Sold {  // colours of the shop
 };
 inline Sold soldAs(const QuadParams& p) {
   const std::string& f = p.config.frame;
+  if (f == "meteor75pro") return {{242, 243, 245}, {150, 36, 26}, {27, 28, 31}, 255};
   if (p.frame.ducted) return {{232, 238, 246}, {64, 178, 232}, kSteelC, 112};
   if (f == "vapor_x5") return {{54, 56, 61}, {40, 41, 45}, {36, 37, 41}, 222};
   if (f == "seeker3") return {{24, 24, 27}, {52, 68, 72}, {46, 60, 64}, 244};
@@ -1135,7 +1383,7 @@ inline void buildModel(QuadModel& q, const QuadParams& p, double fine) {
   skin(q.hub, p, 3, as.prop, w ? 150 : 255, 215);
   if (w) {
     q.hub.lathe({}, {}, {{.0021, -.0020}, {.0024, -.0016}, {.0024, .0020}, {.0020, .0026}, {.0012, .0026}, {.0012, .0010}}, 16);
-    q.hub.mat(kSteelC, 220, 230), q.hub.cyl({0, 0, -.0016}, .0005, .0042, 8);
+    q.hub.mat(kSteelC, 220, 230), q.hub.cyl({0, 0, -.0016}, p.motor.shaft / 2000, .0042, 8);
   } else {
     const double k = p.propD < .1 ? .58 : 1;  // the small ones sit on two screws beside a thin shaft
     q.hub.lathe({}, {},
@@ -1155,7 +1403,8 @@ inline void buildModel(QuadModel& q, const QuadParams& p, double fine) {
       q.hub.mat(kSteelC, 220, 235), q.hub.cyl({0, 0, .0030}, .0025, .0066, 12, .0005);
     }
   }
-  w                              ? buildAir75(q, p)
+  p.config.frame == "meteor75pro" ? buildMeteor75(q, p)
+  : w                            ? buildAir75(q, p)
   : p.config.frame == "vapor_x5" ? buildVaporX5(q, p)
   : p.config.frame == "seeker3"  ? buildSeeker3(q, p)
   : p.propD < .1                 ? buildToothpick3(q, p)

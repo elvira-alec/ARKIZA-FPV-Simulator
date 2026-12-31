@@ -199,6 +199,7 @@ int main(int argc, char** argv) {
         double z = 14 + s.world.spawn.z;
         r.throttle = (float)clampv(0.13 + 0.05 * (z - c.pos.z) - 0.06 * c.vel.z, 0.0, 0.6);
         if (quad == "air75") r.throttle += 0.09f;
+        if (quad == "meteor75") r.throttle += 0.05f;
         r.roll = 0.5f * (float)std::sin(t * 2.1);
         r.pitch = 0.5f * (float)std::sin(t * 1.7 + 1);
         r.yaw = 0.3f * (float)std::sin(t);

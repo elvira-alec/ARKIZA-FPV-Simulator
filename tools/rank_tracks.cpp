@@ -2,7 +2,7 @@
 // quad only so fast, slows down for what it cannot see) flies every course with the real physics and flight controller, with
 // each drone, at four levels of skill and with several seeds. Writes data/medals.json and docs/tracks.md.
 //   rank_tracks [data] [docs/tracks.md] [only this map: prints, writes nothing]
-// Runs by hand after a map, drone or physics change, never in the game. Same input, same output. Two threads, ten to twenty minutes.
+// Runs by hand after a map, drone or physics change, never in the game. Same input, same output. Two threads, fifteen to thirty minutes.
 #include <atomic>
 #include <cstdio>
 #include <fstream>
@@ -19,8 +19,8 @@ struct Drone {
   double room;   // kept from walls by the planned line
   double speed;  // share of the speed of a pilot with the 5-inch: people fly small quads slower
 };
-static const Drone kDrones[] = {{"air75", .6, .62}, {"light3", .75, .85}, {"freestyle5", .9, 1}};
-constexpr int kD = 3;
+static const Drone kDrones[] = {{"air75", .6, .62}, {"meteor75", .6, .66}, {"light3", .75, .85}, {"freestyle5", .9, 1}};
+constexpr int kD = 4;
 struct Skill {
   double top, g;       // m/s, and thrust used in multiples of the weight
   double turn, gain;   // degrees per second the pilot asks for at most, and how briskly he corrects the attitude

@@ -90,6 +90,7 @@ J0 is an ESTIMATE for all of them.
 | TBS Source One V6 | https://github.com/tbs-trappy/source_one, drawing dated 2025-08-19: 239.9 mm wheelbase, 50° arms, 6 mm arms, 2 mm plates, 30/22 mm standoffs | mass and others marked in the data |
 | TBS Source One V5, ImpulseRC Apex 5 | getfpv.com | body size, limits, others marked |
 | BETAFPV Air75 II frame | rcdrone.top | arms, body, limits, drag |
+| BETAFPV Meteor75 Pro frame | betafpv.com: 80.8 mm, 7.73 g | arms, body, limits, drag, turning direction |
 | Generic 3-inch | none | everything |
 
 The Source One repository contained no licence file. The 3D model uses its dimensions only; the drawing is not included here.
@@ -98,6 +99,7 @@ The Source One repository contained no licence file. The 3D model uses its dimen
 
 - **5-inch Freestyle 6S:** 601 g with battery. Masses and positions of camera, video transmitter and wiring are ESTIMATE.
 - **Air75 II Freestyle:** published dry weight 21.3 g, 0802 22000KV, Gemfan 1614, LAVA II 480 (12.6 g), 12 A ESC, props-out. https://betafpv.com/products/air75-ii-brushless-whoop-quadcopter and https://www.getfpv.com/betafpv-air75-ii-brushless-whoop-freestyle.html. Canopy, camera and wires are the remainder that gives 21.3 g.
+- **Meteor75 Pro:** 31.1 g without and 45.3 g with the 550 mAh pack, 1102 22000KV, Gemfan 45 mm tri-blade (https://oscarliang.com/betafpv-meteor75-pro-whoop-analog/). Motor 2.79 g, propeller 0.43 g. Canopy, camera, video board and wires are the remainder that gives 31.1 g. The review had the F4 5A board; the data uses the 12 A board. Resistance of the motor and thrust and power of the 1811 propeller: the maker's load curve as read in the documentation of [Propwash FPV](https://github.com/lardtom/propwash-fpv) (docs/design/realism/calibration.md, MIT License). The 3D model is our own, built after the photos of that review; no free model of it was found or used.
 - **3-inch Toothpick 3S:** frame, ESC and extras are ESTIMATE.
 
 ### Custom quads

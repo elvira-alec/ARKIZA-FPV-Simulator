@@ -2,8 +2,10 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
-## Next
+## 1.0.26
 
+- New drone: BETAFPV Meteor75 Pro. Its own 3D model after photos of the real one, real weights, colours for every part, medal times on all courses.
+- New parts for it: 1102 motors (18000, 21000, 22000 KV), 45 mm propellers with two and three blades, LAVA II 580 and 680 batteries.
 - Air a drone has pushed down stays behind for up to 2.4 seconds, spreading and slowing. Fly back into it and it shakes the drone.
 - The two-blade 40 mm propeller pulls as hard as on real whoops, so they hover with less throttle.
 

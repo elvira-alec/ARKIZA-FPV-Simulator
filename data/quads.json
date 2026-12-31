@@ -94,6 +94,40 @@
    ]
   },
   {
+   "id": "meteor75",
+   "name": "BETAFPV Meteor75 Pro",
+   "frame": "meteor75pro",
+   "motor": "bf1102_22000",
+   "prop": "gf45x3",
+   "battery": "lava_550_1s",
+   "esc": "matrix_1s_ii",
+   "camera_tilt_deg": 25,
+   "extras": [
+    {
+     "name": "canopy_camera_vtx_wires",
+     "mass_g": 6.39,
+     "pos_mm": [
+      4,
+      0,
+      15
+     ],
+     "dims_mm": [
+      34,
+      22,
+      17
+     ]
+    }
+   ],
+   "cli": [
+    "set yaw_motors_reversed = ON"
+   ],
+   "source": "31.1 g without and 45.3 g with the 550 mAh pack, 1102 22000KV, Gemfan 45 mm tri-blade, camera 20 to 30 degrees: https://oscarliang.com/betafpv-meteor75-pro-whoop-analog/",
+   "estimate": [
+    "esc (reviewed with the F4 5A board, sold later with this one)",
+    "canopy_camera_vtx_wires mass is the remainder that brings dry weight to the measured 31.1 g"
+   ]
+  },
+  {
    "id": "light3",
    "name": "DeepSpace Seeker3",
    "frame": "seeker3",

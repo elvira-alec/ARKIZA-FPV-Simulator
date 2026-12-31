@@ -89,19 +89,41 @@ batteries+=[
  B('bt20_450_1s','BETAFPV BT2.0 450 1S 30C',1,450,30,12.7,55,4.35,[62,15.5,6.7],'https://betafpv.com/products/bt2-0-450mah-1s-30c-battery-4pcs'),
  B('bt20_300_1s','BETAFPV BT2.0 300 1S 30C',1,300,30,8.28,80,4.35,[67.3,11.8,6.1],'https://betafpv.com/collections/bfcm2026/products/bt2-0-300mah-1s-30c-battery-8pcs'),
 ]
+# Meteor75 Pro. Bench values: the maker's load curve of the 1102 (2026) with the 1811, read by the authors of Propwash FPV
+# (docs/design/realism/calibration.md, MIT): 0.11 ohm motor, 0.05 ohm ESC, ct 0.196, cp 0.17.
+M75='https://oscarliang.com/betafpv-meteor75-pro-whoop-analog/'
+O4W='https://oscarliang.com/betafpv-meteor75-pro-dji-o4-wide/'
+PW='https://github.com/lardtom/propwash-fpv (docs/design/realism/calibration.md)'
+motors+=[
+ M('bf1102_22000','BETAFPV 1102 22000KV',22000,[11,2],2.79,None,146,0.6,10.1,[1,1],1.5,'https://betafpv.com/products/1102-13500kv-brushless-motors ; resistance: '+PW,['r_eff_mohm (from the 21000KV one, with 1/KV^2)','idle_a','max_a (from the 21000KV one, with KV^2)']),
+ M('bf1102_21000','BETAFPV 1102 21000KV (2026)',21000,[11,2],2.85,None,160,0.55,9.2,[1,1],1.5,'https://betafpv.com/products/1102-brushless-motors-2026 ; resistance: '+PW,['idle_a']),
+ M('bf1102_18000','BETAFPV 1102 18000KV',18000,[11,2],2.95,None,218,0.5,7.9,[1,1],1.5,'https://betafpv.com/products/1102-13500kv-brushless-motors',['r_eff_mohm (from the 21000KV one, with 1/KV^2)','idle_a','max_a']),
+]
+props+=[
+ P('gf45x3','Gemfan 45 mm tri-blade',45,1.5,3,0.43,0.205,0.180,1.5,'https://www.getfpv.com/gemfan-45mm-3-blade-polycarbonate-propeller-set-of-8-1mm-1-5mm.html',['ct0, cp0 (from the 1811, a little more for its steeper pitch)']),
+ P('gf1811','Gemfan 1811 45 mm tri-blade',45,1.1,3,0.32,0.196,0.170,1.5,'https://betafpv.com/products/gemfan-1811-3-blade-propellers-1-5mm-shaft ; thrust and power: '+PW,['pitch_in (from the name, shops write 1.8)']),
+ P('gf45x2','Gemfan 45 mm bi-blade',45,1.5,2,0.30,0.150,0.125,1.5,M75,['mass_g','pitch_in','ct0','cp0']),
+]
+batteries+=[
+ B('lava2_580_1s','BETAFPV LAVA II 580 1S 95C',1,580,95,14.1,20,4.35,[69,16,6.3],O4W),
+ B('lava2_680_1s','BETAFPV LAVA II 680 1S 95C',1,680,95,16.3,17,4.35,[79,16,6.3],O4W),
+]
+frames.append(dict(id='meteor75pro',name='BETAFPV Meteor75 Pro frame',wheelbase_mm=80.8,mass_g=7.73,arm_thickness_mm=2,arm_width_mm=4,body_mm=[36,32,13],max_prop_mm=45.5,min_prop_mm=39,max_stator_mm=[11,3],max_battery_g=20,arm_angle_deg=45,ducted=True,props_out=True,battery_pos_mm=[-2,0,-6],cda_m2=[0.0026,0.0028,0.0036],source='https://betafpv.com/products/meteor75-pro-brushless-whoop-frame (80.8 mm, 7.73 g) ; '+M75,estimate=['arm_*','body_mm','max_*','battery_pos_mm','cda_m2','props_out']))
 for b in batteries:
+    if b['id'] in('lava2_580_1s','lava2_680_1s'): b['estimate'].append('dims_mm[0]')
     if b['id'] in('lava2_580_4s','lava2_680_4s'): b['estimate'].append('dims_mm')
 escs=[e for e in escs if e['id']!='generic_3in_35a']
 frames=[f for f in frames if f['id']!='generic3']
 batteries=[b for b in batteries if b['id']!='lipo_650_4s']
 for f in frames:
     if f['id']=='seeker3': f['max_stator_mm']=[16,7]
-    f['max_esc_mm']={'seeker3':36,'air75ii':30}.get(f['id'],50)
+    f['max_esc_mm']={'seeker3':36,'air75ii':30,'meteor75pro':30}.get(f['id'],50)
 json.dump(dict(motors=motors,props=props,batteries=batteries,escs=escs,frames=frames),open(root+'/components.json','w'),indent=1)
 X=lambda n,m,p,d:dict(name=n,mass_g=m,pos_mm=p,dims_mm=d)
 quads=[
  dict(id='freestyle5',name='GEPRC Vapor X5',frame='vapor_x5',motor='speedx2_2207e_1960',prop='gf5136',battery='cnhl_1300_6s',esc='taker_h60_60a',camera_tilt_deg=25,extras=[{'name': 'camera', 'mass_g': 9, 'pos_mm': [80, 0, 9], 'dims_mm': [20, 19, 19]}, {'name': 'vtx', 'mass_g': 28, 'pos_mm': [-55, 0, 11], 'dims_mm': [34, 25, 12]}, {'name': 'wires_capacitor_receiver', 'mass_g': 4, 'pos_mm': [-10, 0, 12], 'dims_mm': [60, 30, 12]}],cli=[],estimate=['extras (they bring the dry weight to the published 419.5 g)', 'camera_tilt_deg'],source='Dry weight 419.5 g with video unit, 230 mm: https://geprc.com/product/geprc-vapor-x5-hd-o3-freestyle-fpv-drone/'),
  dict(id='air75',name='BETAFPV Air75 II Freestyle',frame='air75ii',motor='bf0802_22000',prop='gf1614',battery='lava2_480_1s',esc='matrix_1s_ii',camera_tilt_deg=25,extras=[{'name': 'canopy_camera_wires', 'mass_g': 4.72, 'pos_mm': [6, 0, 14], 'dims_mm': [26, 22, 16]}],cli=['set yaw_motors_reversed = ON'],source='Dry weight 21.3 g, 0802 22000KV, GF1614, 75 mm: https://betafpv.com/products/air75-ii-brushless-whoop-quadcopter',estimate=['canopy_camera_wires mass is the remainder that brings dry weight to the published 21.3 g']),
+ dict(id='meteor75',name='BETAFPV Meteor75 Pro',frame='meteor75pro',motor='bf1102_22000',prop='gf45x3',battery='lava_550_1s',esc='matrix_1s_ii',camera_tilt_deg=25,extras=[{'name': 'canopy_camera_vtx_wires', 'mass_g': 6.39, 'pos_mm': [4, 0, 15], 'dims_mm': [34, 22, 17]}],cli=['set yaw_motors_reversed = ON'],source='31.1 g without and 45.3 g with the 550 mAh pack, 1102 22000KV, Gemfan 45 mm tri-blade, camera 20 to 30 degrees: '+M75,estimate=['esc (reviewed with the F4 5A board, sold later with this one)','canopy_camera_vtx_wires mass is the remainder that brings dry weight to the measured 31.1 g']),
  dict(id='light3',name='DeepSpace Seeker3',frame='seeker3',motor='aether_1505_4000',prop='hqt3x3x3',battery='lava2_680_4s',esc='hakrc_f722_40a',camera_tilt_deg=25,extras=[{'name': 'camera', 'mass_g': 9, 'pos_mm': [54, 0, 10], 'dims_mm': [20, 20, 20]}, {'name': 'vtx', 'mass_g': 24, 'pos_mm': [-34, 0, 11], 'dims_mm': [34, 25, 12]}, {'name': 'gps_mounts_wires', 'mass_g': 21.2, 'pos_mm': [10, 0, 16], 'dims_mm': [90, 26, 20]}],cli=[],estimate=['frame mass and extras (they bring the dry weight to the measured 178 g)', 'camera_tilt_deg'],source='Dry weight 178 g with video unit, 139 mm: https://oscarliang.com/deepspace-seeker3/'),
 ]
 json.dump(dict(quads=quads),open(root+'/quads.json','w'),indent=1)

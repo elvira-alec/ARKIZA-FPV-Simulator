@@ -359,7 +359,7 @@ int main(int argc, char** argv) {
           "exactly in the same place");
   }
   // Damage pulls to its own side: more of it pulls more, and a bent arm hardly shows.
-  for (const char* id : {"freestyle5", "light3", "air75"}) {
+  for (const char* id : {"freestyle5", "light3", "air75", "meteor75"}) {
     const QuadParams p = buildQuad(db, db.quads.at(id));
     World air;
     air.size = 1e9;

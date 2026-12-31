@@ -5,7 +5,7 @@ An FPV quadcopter simulator for Linux and Windows, with a server for a small boa
 - Physics at 1 kHz: motor, propeller, battery, drag, prop wash, ground effect and damage are calculated from real component data.
 - On Linux the real **Betaflight 4.5.2** firmware flies the quad.
 - **Windows uses the built-in controller, not Betaflight SITL.** It follows Betaflight closely (less than 1°/s difference in rotation speed). Windows players who join a Linux server fly with Betaflight there.
-- Three stock quads (5-inch 6S, Air75 II, 3-inch 3S), your own quads, five maps, laps, multiplayer.
+- Four stock quads (GEPRC Vapor X5, DeepSpace Seeker3, BETAFPV Air75 II and Meteor75 Pro), your own quads, five maps, laps, multiplayer.
 
 Not yet tested: a real Windows PC (only Wine), a real radio, a real GPU, sound output, the Orange Pi, play over the internet. See [docs/decisions.md](docs/decisions.md) for sources and known gaps, [docs/perf.md](docs/perf.md) for measurements.
 

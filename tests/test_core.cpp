@@ -209,7 +209,7 @@ int main(int argc, char** argv) {
     CHECK(missed == 0, "%d of 100 flew through a pole at 45 m/s", missed);
   }
   // --- air left behind: felt when flown back into, gone after a while, the same when a stretch is flown again
-  for (const char* id : {"freestyle5", "light3", "air75"}) {
+  for (const char* id : {"freestyle5", "light3", "air75", "meteor75"}) {
     const QuadParams p = buildQuad(db, db.quads.at(id));
     World w;
     w.size = 1e9;
@@ -312,7 +312,7 @@ int main(int argc, char** argv) {
         }
   }
   // --- no floating: throttle cuts as in the logs of a 3.5-inch 4S quad with RPM, see docs/blackbox.md
-  for (const char* id : {"freestyle5", "light3", "air75"}) {
+  for (const char* id : {"freestyle5", "light3", "air75", "meteor75"}) {
     const QuadParams q = buildQuad(db, db.quads.at(id));
     const bool small = q.cells == 1;                        // no log of a 1S whoop was found: wider limits, from the model
     auto held = [&](QuadState& s, float u, V3 v, int ms) {  // props at this throttle in this air
