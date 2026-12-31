@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <functional>
 #include <fstream>
+#include <atomic>
+#include <chrono>
 #include <memory>
 #include <thread>
 #include "input.h"
@@ -120,6 +122,7 @@ struct Settings : fpv::Look {
   std::map<std::string, std::string> pins;
   json binds = json::object();
   // Video
+  int screen = 0;  // which monitor or pair of goggles, from 1; 0: wherever the window is
   bool fullscreen = !kWeb, vsync = true, showFps = false;
   int fpsLimit = 0;
   Settings() { level(kWeb ? fpv::kLow : fpv::kMedium); }
@@ -139,7 +142,7 @@ struct Settings : fpv::Look {
   void prefs(F f) {  // one list for loading and saving
     f("keyboard_flying", keys), f("ignored_controller", ignorePad), f("mouse_speed", mouseSpeed), f("mouse_soft_sink", mouseSink),
         f("arm_by_hand", handArm),
-        f("mouse_mode", mouseMode), f("updates", updates), f("borderless", fullscreen), f("vsync", vsync), f("show_fps", showFps);
+        f("mouse_mode", mouseMode), f("updates", updates), f("borderless", fullscreen), f("screen", screen), f("vsync", vsync), f("show_fps", showFps);
     f("fps_limit", fpsLimit), f("fov_deg", fov);
     f("camera_shake", shake), f("osd_hide", osdHide), f("video_static", noise), f("picture_shape", shape),
         f("osd_text_size", osdSize), f("osd_area", osdArea), f("osd_style", osdStyle), f("osd_pointer", pointer),
@@ -550,6 +553,14 @@ struct App {
     fpv::drawText(x + s * 2, top + s * 0.9f, s, bannerTop, {245, 248, 250}, false);
     fpv::drawText(x + s * 2, top + s * 2.6f, s * 0.8f, bannerSub, {170, 205, 222}, false);
   }
+  int screens = 1;
+  // Goggles with an HDMI input are one more monitor for the computer. The picture goes there by itself when they are plugged in.
+  std::string screenName(int k) const {
+    if (k < 1) return "the one with the window";
+    if (k > screens) return "screen " + std::to_string(k) + ", not connected";
+    return std::to_string(k) + ": " + std::to_string(GetMonitorWidth(k - 1)) + " x " + std::to_string(GetMonitorHeight(k - 1)) + ", " +
+           std::to_string(GetMonitorRefreshRate(k - 1)) + " Hz  " + GetMonitorName(k - 1);
+  }
   Screen home() { return flying ? Screen::Pause : Screen::Menu; }
   void applyWindow() {
     if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) != st.fullscreen) {
@@ -564,6 +575,12 @@ struct App {
         SetWindowPosition((int)at.x + (mw - w) / 2, (int)at.y + (mh - h) / 2);
       }
     }
+    screens = kWeb ? 1 : GetMonitorCount();
+    if (const int m = st.screen - 1; st.fullscreen && m >= 0 && m < screens && m != GetCurrentMonitor()) {
+      const Vector2 at = GetMonitorPosition(m);
+      SetWindowPosition((int)at.x, (int)at.y);
+      SetWindowSize(GetMonitorWidth(m), GetMonitorHeight(m));
+    }
     if (IsWindowState(FLAG_VSYNC_HINT) != st.vsync)
       st.vsync ? SetWindowState(FLAG_VSYNC_HINT) : ClearWindowState(FLAG_VSYNC_HINT);
     SetTargetFPS(st.fpsLimit);
@@ -571,7 +588,7 @@ struct App {
   bool gfxWant = false;  // changed in the menu and not applied yet
   int pixels = 100;      // percent of the resolution
   void videoLater() { applyWindow(), gfxWant = true; }
-  void applyVideo() {
+  void applyVideo(bool later = false) {  // later: the start screen goes on while the programs of the graphics card are made
     applyWindow();
     gfxWant = false, pixels = st.resolution();
     fpv::RenderOptions o;
@@ -581,7 +598,7 @@ struct App {
     o.textures = st.textures;
     o.game = st.game;
     fpv::setRenderOptions(o);
-    if (st.enhanced())
+    if (st.enhanced() && !later)
       if (const char* why = fpv::hdStart()) {
         say(std::string("Only the low graphics level works here: ") + std::string(why).substr(0, 60), true);
         st.level(fpv::kLow);
@@ -593,7 +610,7 @@ struct App {
     fpv::hdSet(h, st.enhanced());
   }
   void autoGfx(double dt) {  // too slow for this computer: one level down
-    if (gfxWant || wait.id) return;
+    if (gfxWant || wait.id || (scr == Screen::Menu && !fpv::hdPainted(world))) return;  // nothing is traced behind the menu, so nothing can be said about it
     if (const char* why = st.enhanced() && st.hd.traced() ? fpv::hdTraceProblem() : nullptr) {
       say(std::string("No ray tracing on this computer: ") + std::string(why).substr(0, 60), true);
       return noRays();
@@ -781,6 +798,9 @@ struct App {
   }
   void enterFly() {
     scr = Screen::Fly;
+    if (!fpv::hdPainted(world)) beginLoad();
+    fpv::hdSoft(false);
+    leave(coming), leave(ahead), turned = 0;
     flying = true;
     flown = nullptr;
     setCourse();
@@ -1419,11 +1439,9 @@ struct App {
   static constexpr const char* kNoPad = "Plug in a controller first, or change \"Fly with\" on the first screen.";
   std::string landMap;
   bool worldCut = false;  // tracks were taken out of it
-  double landT = 0, nagT = 0;  // landT: seconds since the start, the first four are the intro
+  double landT = 0, nagT = 0;  // landT: seconds since the first map is there, the first four are the intro
   static constexpr double kIntro = 3.4;
-  std::vector<float> landZ;  // safe height along the circle the quad flies
-  fpv::V3 landC;
-  double landR = 40, landA = 0;
+  double landA = 0, titleT = 0;  // titleT: since the name appeared
   bool landFresh = true;  // look at the quad's parts again
   fpv::QuadParams landQuad;
   RenderTexture2D wait{};  // what is shown while something long loads
@@ -1454,52 +1472,162 @@ struct App {
     fpv::hdLoading(0, 0, 0);
     UnloadRenderTexture(wait), wait = {};
   }
-  void loadMap() {
-    if (landMap == st.map && !worldCut) return;  // it is on the screen already, no need to build it again
-    worldCut = false;
-    beginLoad();
-    world = fpv::World::load(data + "/maps/" + st.map + ".json");
-    landMap = st.map;
-    landZ.clear();
-  }
-  void planLanding() {
-    constexpr int n = 240;
-    landC = {};
-    for (auto& g : world.tracks.at(0).gates) landC = landC + g.c * (1.0 / world.tracks[0].gates.size());
-    landR = fpv::clampv(world.size * 0.4, 25.0, 70.0);
-    std::vector<float> top(n);
-    for (int i = 0; i < n; i++) {
-      double z = -1e9;
-      for (double rr : {-4.0, -1.5, 1.5, 4.0}) {
-        const double a = 2 * fpv::kPi * i / n, x = landC.x + (landR + rr) * std::cos(a), y = landC.y + (landR + rr) * std::sin(a);
-        const double g = std::max(world.ground(x, y), world.waterZ);
-        double dist;
-        fpv::V3 nn;
-        fpv::Color3 c;
-        z = std::max(z, g);
-        if (world.raycast({x, y, g + 80}, {0, 0, -1}, 80, dist, nn, c)) z = std::max(z, g + 80 - dist);
+  // The circle on which the quad flies behind the menu, high enough for everything below it.
+  struct LandPath {
+    fpv::V3 c;
+    double r = 50;
+    std::vector<float> z = std::vector<float>(240, 0.f);
+    LandPath() = default;
+    explicit LandPath(const fpv::World& w) {
+      constexpr int n = 240;
+      for (auto& g : w.tracks.at(0).gates) c = c + g.c * (1.0 / w.tracks[0].gates.size());
+      r = fpv::clampv(w.size * 0.4, 25.0, 70.0);
+      std::vector<float> top(n), m(n);
+      for (int i = 0; i < n; i++) {
+        double h = -1e9;
+        for (double rr : {-4.0, -1.5, 1.5, 4.0}) {
+          const double a = 2 * fpv::kPi * i / n, x = c.x + (r + rr) * std::cos(a), y = c.y + (r + rr) * std::sin(a);
+          const double g = std::max(w.ground(x, y), w.waterZ);
+          double dist;
+          fpv::V3 nn;
+          fpv::Color3 k;
+          h = std::max(h, g);
+          if (w.raycast({x, y, g + 80}, {0, 0, -1}, 80, dist, nn, k)) h = std::max(h, g + 80 - dist);
+        }
+        top[i] = (float)h;
       }
-      top[i] = (float)z;
+      const int k = std::max(3, int(12 / (2 * fpv::kPi * r / n)));  // highest thing within 12 m, then rounded off
+      for (int i = 0; i < n; i++) {
+        m[i] = -1e9f;
+        for (int o = -2 * k; o <= 2 * k; o++) m[i] = std::max(m[i], top[(i + o + 4 * n) % n]);
+      }
+      for (int i = 0; i < n; i++)
+        for (int o = -k; o <= k; o++) z[i] += m[(i + o + 4 * n) % n] / (2 * k + 1);
     }
-    std::vector<float> m(n);
-    const int k = std::max(3, int(12 / (2 * fpv::kPi * landR / n)));  // highest thing within 12 m, then rounded off
-    for (int i = 0; i < n; i++) {
-      m[i] = -1e9f;
-      for (int o = -2 * k; o <= 2 * k; o++) m[i] = std::max(m[i], top[(i + o + 4 * n) % n]);
+    fpv::V3 at(double a) const {
+      const double n = (double)z.size(), t = std::fmod(a / (2 * fpv::kPi) * n + n * 8, n);
+      const int i = (int)t % (int)n;
+      const double h = z[i] + (z[(i + 1) % (int)n] - z[i]) * (t - std::floor(t));
+      return {c.x + r * std::cos(a), c.y + r * std::sin(a), h + 3.5};
     }
-    landZ.assign(n, 0);
-    for (int i = 0; i < n; i++)
-      for (int o = -k; o <= k; o++) landZ[i] += m[(i + o + 4 * n) % n] / (2 * k + 1);
+  } land;
+  // The next map gets ready on a thread of its own while the menu goes on.
+  struct Coming {
+    std::string map, error, with;  // with: the looks() it is made for
+    bool there = false;            // all of it is on the graphics card
+    fpv::World world;
+    LandPath path;
+    std::shared_ptr<fpv::ScenePrep> prep;
+    std::atomic<bool> done{false};
+    std::thread t;
+    ~Coming() {
+      prep->stop = true;
+      if (t.joinable()) t.join();
+    }
+  };
+  std::unique_ptr<Coming> coming;
+  std::unique_ptr<Coming> ahead;  // the one after it in the direction in which the pilot turns the pages, to show it at once
+  int turned = 0;                 // that direction
+  std::vector<std::unique_ptr<Coming>> gone;  // not wanted any more, their threads are about to end
+  std::string wantMap, builtWith;
+  double wantT = 0, coverK = 1;  // coverK: how much of the picture lies over the live view
+  int shown = 0;                 // pictures of the map since it is there
+  std::string looks() const {    // what the meshes and textures of a map depend on
+    std::string r;
+    const auto& h = st.hd;
+    for (int v : {(int)st.enhanced(), (int)st.game, h.texSize, h.fine, h.trees, h.grass, (int)h.masks, h.gi, h.frozen, (int)h.traced(), (int)st.textures}) r += std::to_string(v) + ",";
+    return r;
   }
-  fpv::V3 landPos(double a) const {
-    const double n = (double)landZ.size(), t = std::fmod(a / (2 * fpv::kPi) * n + n * 8, n);
-    const int i = (int)t % (int)n;
-    const double z = landZ[i] + (landZ[(i + 1) % (int)n] - landZ[i]) * (t - std::floor(t));
-    return {landC.x + landR * std::cos(a), landC.y + landR * std::sin(a), z + 3.5};
+  void leave(std::unique_ptr<Coming>& c) {
+    if (!c) return;
+    c->prep->stop = true;
+    gone.push_back(std::move(c));
+  }
+  std::unique_ptr<Coming> sendFor(const std::string& map) {
+    auto n = std::make_unique<Coming>();
+    Coming* c = n.get();
+    c->map = map, c->with = looks(), c->prep = fpv::newScene();
+    c->t = std::thread([c, quiet = landT > 0, file = data + "/maps/" + map + ".json"] {
+      if (quiet) fpv::calmDown();  // behind the name at the start nothing moves
+      try {
+        c->world = fpv::World::load(file);
+        c->path = LandPath(c->world);
+        if (!c->prep->stop) c->prep->work(*c->prep, c->world);
+      } catch (std::exception& e) {
+        c->error = e.what();
+      }
+      c->done = true;
+    });
+    return n;
+  }
+  bool takeComing(double ms) {  // true: it is the map on the screen now
+    if (coming->t.joinable()) coming->t.join();
+    try {
+      if (!coming->error.empty()) throw std::runtime_error(coming->error);
+      if (!fpv::uploadScene(*coming->prep, ms)) return false;
+    } catch (std::exception& e) {
+      const std::string why = e.what();
+      fprintf(stderr, "%s\n", why.c_str());
+      leave(coming);
+      if (!st.enhanced()) throw std::runtime_error(why);
+      say("Only the low graphics level works here: " + why.substr(0, 60), true);
+      st.level(fpv::kLow), applyVideo();
+      return false;
+    }
+    fpv::hdSoft(fpv::hdHeavy());
+    world = std::move(coming->world), land = std::move(coming->path), landMap = coming->map;
+    builtWith = coming->with, worldCut = false, shown = 0;
+    coming.reset();
+    return true;
+  }
+  void landWork(double dt) {  // called for every picture outside of the flight
+    if (kWeb) {
+      if (landMap.empty()) loadMap();
+      return;
+    }
+    gone.erase(std::remove_if(gone.begin(), gone.end(), [](auto& c) {
+      if (c->done) fpv::dropScene(*c->prep);
+      return c->done.load();
+    }), gone.end());
+    wantT = wantMap == st.map ? wantT + dt : 0, wantMap = st.map;
+    if (!landMap.empty() && (builtWith != looks() || !fpv::sceneHas(world))) landMap.clear();
+    if (coming && (coming->map != st.map || coming->with != looks() || landMap == st.map)) leave(coming);
+    if (ahead && (ahead->with != looks() || (ahead->map != st.map && landMap != st.map))) leave(ahead);
+    if (landMap == st.map) {
+      const std::string next = turned ? other(mapNames(), st.map, turned) : st.map;
+      if (ahead && ahead->map != next) leave(ahead);
+      if (next != st.map && !ahead && gone.empty() && wantT > 0.7 && coverK <= 0) ahead = sendFor(next);
+      if (ahead && ahead->done && ahead->error.empty()) try {
+          ahead->there = fpv::uploadScene(*ahead->prep, 1.5, false);
+        } catch (std::exception& e) { ahead->error = e.what(); }
+      return;
+    }
+    if (ahead) {
+      leave(coming), coming = std::move(ahead);
+      if (coming->there && takeComing(6)) return void(coverK = 0);
+    }
+    // Whoever runs through the list has not chosen yet.
+    if (!coming && gone.empty() && (wantT > 0.15 || shown == 0)) coming = sendFor(st.map);
+    if (coming && coming->done) takeComing(4);
+  }
+  void loadMap() {  // for the flight, now
+    const bool here = landMap == st.map && !worldCut;
+    turned = 0, leave(ahead);
+    if (here && (kWeb || fpv::hdPainted(world))) return;  // it is on the screen already, no need to build it again
+    beginLoad();
+    if (!here && coming && coming->map == st.map) {
+      for (int i = 0; !coming->done; i++) fpv::hdLoadStep(std::min(0.4, i * 0.002)), std::this_thread::sleep_for(std::chrono::milliseconds(8));
+      if (takeComing(1e9)) return fpv::hdSoft(false);
+    }
+    leave(coming), leave(ahead);
+    fpv::hdSoft(false);
+    if (here) return;
+    worldCut = false;
+    world = fpv::World::load(data + "/maps/" + st.map + ".json");
+    land = LandPath(world), landMap = st.map, builtWith = looks();
   }
   static double ease(double t) { return t = fpv::clampv(t, 0.0, 1.0), t * t * (3 - 2 * t); }
   std::map<std::string, Texture2D> wide;  // the maps from above, for the first screen
-  // A picture of the map that drifts by, with the quad in front of it.
   const Texture2D& widePicture() {
     if (!wide.count(st.map)) {
       Texture2D t{};
@@ -1512,44 +1640,23 @@ struct App {
     }
     return wide[st.map];
   }
-  bool landPicture() {
-    if (wideMap != st.map) wideMap = st.map, driftT = 0;
+  RenderTexture2D cover{};
+  double driftT = 0;
+  // Until the map is there, the quad flies on in front of a picture of it that moves along.
+  void landCover(const fpv::DrawQuad& d, const fpv::Camera& cam) {
     const Texture2D& t = widePicture();
-    if (!t.id) return false;
-    driftT += std::min(GetFrameTime(), 0.05f);
-    if (landFresh) {
-      landFresh = false;
-      landQuad = presets.count(st.quad) ? presets.at(st.quad) : presets.at("freestyle5");
-      if (fpv::validate(db, cfg()).empty()) landQuad = fpv::buildQuad(db, cfg());
-    }
-    const float fit = std::min(t.height / (float)H, t.width / (float)W) * (0.94f - 0.05f * (float)std::cos(driftT * 0.13)),
-                w = W * fit, h = H * fit, go = 0.5f - 0.5f * (float)std::cos(driftT * 0.09 + 0.5);
     rlClearColor(22, 29, 35, 255);
     rlClearScreenBuffers();
     fpv::beginOverlay(W, H);
-    DrawTexturePro(t, {(t.width - w) * go, (t.height - h) * 0.6f, w, h}, {0, 0, (float)W, (float)H}, {0, 0}, 0, WHITE);
+    if (t.id) {
+      const float fit = std::min(t.height / (float)H, t.width / (float)W) * (0.88f - 0.05f * (float)std::cos(driftT * 0.3)),
+                  w = W * fit, h = H * fit, go = 0.5f - 0.5f * (float)std::cos(driftT * 0.28 + 0.5);
+      DrawTexturePro(t, {(t.width - w) * go, (t.height - h) * 0.6f, w, h}, {0, 0, (float)W, (float)H}, {0, 0}, 0, WHITE);
+    }
     fpv::endOverlay();
-    using Q = fpv::Quat;
-    fpv::DrawQuad d;
-    d.p = &landQuad;
-    d.q = Q::axis({0, 0, 1}, 0.5 + 0.35 * std::sin(driftT * 0.4)) * Q::axis({1, 0, 0}, 0.12 * std::sin(driftT * 0.9)) *
-          Q::axis({0, 1, 0}, 0.22 + 0.05 * std::sin(driftT * 0.7));
-    for (int i = 0; i < 4; i++) d.rotorAngle[i] = rot[i] = std::fmod(rot[i] + 15, 2 * fpv::kPi), d.rotorW[i] = 900;
-    fpv::Camera cam;
-    const double dist = landQuad.radius * 9;
-    cam.pos = {-std::cos(0.3) * dist, 0, std::sin(0.3) * dist + 0.02 * dist * std::sin(driftT * 1.1)};
-    cam.q = Q::axis({0, 1, 0}, 0.3);
-    cam.fovY = 32;
-    fpv::drawQuadPreview(d, cam, world, W * 45 / 100, H / 10, W * 55 / 100, H * 8 / 10, H, {0, 0, 0}, true);
-    return true;
+    fpv::drawQuadPreview(d, cam, world, 0, 0, W, H, H, {0, 0, 0}, true);
   }
-  std::string wideMap;
-  double driftT = 0;
   void landScene(double dt) {
-    if (landMap.empty()) loadMap();
-    if (landMap != st.map && landPicture()) return;  // only the map that is flown gets built, which takes seconds
-    if (landMap != st.map) loadMap();
-    if (landZ.empty()) planLanding();
     if (landFresh) {
       landFresh = false;
       landQuad = presets.count(st.quad) ? presets.at(st.quad) : presets.at("freestyle5");
@@ -1557,15 +1664,18 @@ struct App {
     }
     const auto& p = landQuad;
     dt = std::min(dt, 0.05);
+    const bool live = landMap == st.map;
+    driftT += dt;
+    if (!live) coverK = 1;
     const double v = 11;
-    landA += v * dt / landR;
-    const fpv::V3 pos = landPos(landA), ahead = landPos(landA + 0.02);
-    const double yaw = landA + fpv::kPi / 2, climb = std::atan2(ahead.z - pos.z, 0.02 * landR),
+    landA += v * dt / land.r;
+    const fpv::V3 pos = land.at(landA), ahead = land.at(landA + 0.02);
+    const double yaw = landA + fpv::kPi / 2, climb = std::atan2(ahead.z - pos.z, 0.02 * land.r),
                  sway = 0.05 * std::sin(landT * 1.3);
     using Q = fpv::Quat;
     fpv::DrawQuad d;
     d.pos = pos;
-    d.q = Q::axis({0, 0, 1}, yaw) * Q::axis({1, 0, 0}, -std::atan2(v * v / landR, fpv::kG) + sway) *
+    d.q = Q::axis({0, 0, 1}, yaw) * Q::axis({1, 0, 0}, -std::atan2(v * v / land.r, fpv::kG) + sway) *
           Q::axis({0, 1, 0}, 0.32 - climb * 0.3);
     d.p = &p;
     for (int i = 0; i < 4; i++) d.rotorAngle[i] = rot[i] = std::fmod(rot[i] + 900 * dt, 2 * fpv::kPi), d.rotorW[i] = 900;
@@ -1574,18 +1684,35 @@ struct App {
                  L = (p.radius * .5 + .095) * (12 + 34 * in);
     fpv::Camera cam;
     cam.pos = pos + fpv::V3{-std::cos(yaw + side) * L, -std::sin(yaw + side) * L, L * (0.24 + 0.05 * std::sin(landT * 0.21))};
-    cam.pos.z = std::max(cam.pos.z, std::max(world.ground(cam.pos.x, cam.pos.y), world.waterZ) + 0.4);
+    if (live) cam.pos.z = std::max(cam.pos.z, std::max(world.ground(cam.pos.x, cam.pos.y), world.waterZ) + 0.4);
     const fpv::V3 l = pos - cam.pos;
     const double left =
         0.30 * (1 - in) * std::min(1.0, double(W) / H / 1.6);  // the quad flies on the right, the menu is on the left
     cam.q = Q::axis({0, 0, 1}, std::atan2(l.y, l.x) + left) * Q::axis({0, 1, 0}, -std::atan2(l.z, std::hypot(l.x, l.y)) - 0.05);
     cam.fovY = 52;
-    fpv::hdDrones({{d.pos, d.q, p.frame.wheelbase / 2, p.propD / 2, p.frame.wheelbase * .08, 0}});
-    fpv::beginScene(cam, W, H, world);
-    fpv::drawWorld(nullptr);
-    if (!fpv::hdTraced()) fpv::drawGroundShadow(pos, p.radius * 0.8);
-    fpv::drawQuadModel(d);
-    fpv::endScene();
+    if (live) {
+      fpv::hdDrones({{d.pos, d.q, p.frame.wheelbase / 2, p.propD / 2, p.frame.wheelbase * .08, 0}});
+      fpv::beginScene(cam, W, H, world);
+      fpv::drawWorld(nullptr);
+      if (!fpv::hdTraced()) fpv::drawGroundShadow(pos, p.radius * 0.8);
+      fpv::drawQuadModel(d);
+      fpv::endScene();
+      if (++shown > 3) coverK -= dt / 0.5;  // the first pictures are the slow ones
+    }
+    if (coverK >= 1)
+      landCover(d, cam);
+    else if (coverK > 0) {
+      if (cover.texture.width != W || cover.texture.height != H) UnloadRenderTexture(cover), cover = LoadRenderTexture(W, H);
+      rlDrawRenderBatchActive();
+      rlEnableFramebuffer(cover.id);
+      landCover(d, cam);
+      rlDrawRenderBatchActive();
+      rlDisableFramebuffer();
+      fpv::beginOverlay(W, H);
+      DrawTexturePro(cover.texture, {0, 0, (float)W, -(float)H}, {0, 0, (float)W, (float)H}, {0, 0}, 0, Fade(WHITE, (float)ease(coverK)));
+      fpv::endOverlay();
+    } else if (cover.id)
+      UnloadRenderTexture(cover), cover = {};
     auto& y = fpv::gSynth;  // the quad is heard in the intro only
     const float hum = float(0.55 * ease(landT / 0.8) * (1 - ease((landT - 2.2) / 1.6)));
     y.blades = (float)p.blades;
@@ -1659,13 +1786,15 @@ struct App {
   void menu(double dt) {
     const float s = u();
     const bool intro = landT < kIntro;
-    if (intro && landT > 0.3 && (GetKeyPressed() || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) {
+    if (intro && titleT > 0.3 && (GetKeyPressed() || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) {
       landT = kIntro;  // any key skips it, and does nothing else
       return;
     }
-    landT += std::min(dt, 0.2);
+    titleT += std::min(dt, 0.1);
+    if (!intro || shown > 3) landT += std::min(dt, 0.2);
     nagT -= dt;
     const float in = (float)ease((landT - 2.1) / 1.0), show = (float)ease((landT - 2.7) / 0.7);
+    if (landT < 0.9) fpv::drawRect(0, 0, (float)W, (float)H, {8, 12, 16}, float(1 - ease(landT / 0.9)));
     for (int i = 0; i < 48; i++) {  // dark on the left, clear on the right
       const float k = 1 - i / 48.f, w = std::min(W * 0.66f, s * 56) / 48, x0 = std::round(i * w), x1 = std::round((i + 1) * w);
       fpv::drawRect(x0, 0, x1 - x0, (float)H, {10, 16, 22}, in * 0.80f * k * k * (3 - 2 * k));
@@ -1673,14 +1802,13 @@ struct App {
     // The name starts large in the middle and moves to its place above the menu.
     const float big = s * 9, small = s * 4.4f, size = big + (small - big) * in, tw = fpv::textWidth("ARKIZA", size);
     const float tx = (W - tw) / 2 * (1 - in) + s * 4 * in, ty = H * 0.36f * (1 - in) + s * 3.4f * in;
-    if (landT > 0.55) {
-      const float grow = (float)ease((landT - 0.55) / 0.6);
+    if (titleT > 0.25) {
+      const float grow = (float)ease((titleT - 0.25) / 0.9);
       fpv::drawText(tx + size * 0.035f, ty + size * 0.035f, size, "ARKIZA", {8, 12, 16}, false);
       fpv::drawText(tx, ty, size, "ARKIZA", {250, 252, 253}, false);
       fpv::drawRect(tx, ty + size * 1.12f, tw * grow, size * 0.07f, {255, 122, 26});
-      if (landT > 1.0) fpv::drawText(tx, ty + size * 1.32f, size * 0.30f, "FPV FLIGHT SIMULATOR", {255, 196, 128});
+      if (titleT > 0.6) fpv::drawText(tx, ty + size * 1.32f, size * 0.30f, "FPV FLIGHT SIMULATOR", {255, 196, 128});
     }
-    if (landT < 0.9) fpv::drawRect(0, 0, (float)W, (float)H, {8, 12, 16}, float(1 - ease(landT / 0.9)));
     if (show < 0.5f) return;
     float y = s * 12.6f, d = s * 2.5f;
     int i = 0, r;
@@ -1692,7 +1820,7 @@ struct App {
       return startLocal();
     }
     y += s * 4.4f;
-    if ((r = item(i++, y, "Map", mapName(st.map), true))) st.map = other(mapNames(), st.map, r), msg.clear();
+    if ((r = item(i++, y, "Map", mapName(st.map), true))) st.map = other(mapNames(), st.map, r), turned = r, msg.clear();
     if ((r = item(i++, y += d, "Fly with", flyWith(), true))) switchControl(r);
     if ((r = item(i++, y += d, "Quad", cfg().name, true, false, true))) {
       if (r == 2) return go(Screen::Quad);
@@ -1937,7 +2065,7 @@ struct App {
   double showA = 0.6;  // the model turns
   // close: fills the picture. Otherwise all quads are seen from the same distance and can be compared.
   void showQuad(const fpv::QuadParams& p, bool close) {
-    if (landMap.empty() && !flying) loadMap();  // the light comes from the map
+    if (world.tracks.empty() && !flying) world = fpv::World::load(data + "/maps/" + st.map + ".json");  // the light comes from the map
     showA += std::min(GetFrameTime(), 0.05f) * 0.7;
     const float s = u();
     const int x = int(s * 54), y = int(s * 7), w = int(W - s * 58), h = int(s * 19);
@@ -2852,6 +2980,12 @@ struct App {
          "Photographs or painted. The five original maps always have the game look."},
         {"Display", st.fullscreen ? "borderless, whole screen" : "window", [&](int) { st.fullscreen = !st.fullscreen; },
          "F11 or Alt+Enter also switches."},
+        {"Screen or goggles", screenName(st.screen),
+         [&](int r) {
+           st.screen = held(st.screen, r, std::max(screens, st.screen) + 1);
+           if (st.screen) st.fullscreen = true;
+         },
+         "HDMI goggles and USB-C display glasses count as a screen. Plug them in, choose them here."},
         {"Render resolution", pct(st.scale),
          own([&](int r) { st.scale = next<int>({40, 50, 60, 70, 80, 90, 100, 125, 150, 200}, st.scale, r); }),
          "Lower this first if flying is not smooth. Above 100% smooths every edge."},
@@ -4183,7 +4317,7 @@ int main(int argc, char** argv) {
     a.db.load(a.data);
     for (auto& [k, q] : a.db.quads) a.presets[k] = fpv::buildQuad(a.db, q);
     a.loadGoals();
-    a.applyVideo();
+    a.applyVideo(!local && !online && !a.demo);
     a.applySound();
     if (!a.demo) fpv::audioStart();  // carries on silently without a sound device
     if (local || online) {
@@ -4214,7 +4348,7 @@ int main(int argc, char** argv) {
       }
       if (a.st.updates != 2) a.upd.check();
     }
-    if (sc.count(scrName)) a.scr = sc[scrName], a.landT = App::kIntro;
+    if (sc.count(scrName)) a.scr = sc[scrName], a.landT = a.titleT = App::kIntro;
     double last = GetTime(), start = last;
     bool begun = false;
     std::vector<double> ft;
@@ -4228,6 +4362,7 @@ int main(int argc, char** argv) {
       frames++;
       a.frameNo = frames;
       a.findPad();
+      if (!kWeb && frames % 60 == 0 && GetMonitorCount() != a.screens) a.applyWindow();  // goggles were plugged in or out
       if (a.scr != Screen::Fly && frames > 5)
         a.menuFps = a.menuFps ? a.menuFps * 0.95 + 0.05 / std::max(dt, 1e-4) : 1 / std::max(dt, 1e-4);
       if (!begun && frames > (a.demo ? 3 : 20)) {
@@ -4248,7 +4383,7 @@ int main(int argc, char** argv) {
       a.fps = a.fps ? a.fps * 0.95 + 0.05 / std::max(dt, 1e-4) : 60;
       BeginDrawing();
       if (a.gfxWant && (a.scr == Screen::Fly || a.scr == Screen::Pause || a.scr == Screen::Menu))
-        a.beginLoad(), a.applyVideo();  // once, when the world comes back into view
+        a.scr == Screen::Menu ? a.applyVideo() : (a.beginLoad(), a.applyVideo());  // once, when the world comes back into view
       if (begun && a.demo && scrName == "pause" && a.scr == Screen::Fly && GetTime() - start > a.demo * .8) a.scr = Screen::Pause;
       bool flying = a.scr == Screen::Fly || a.scr == Screen::Pause;
       if (kWeb && a.mouseHeld) {  // Esc gives the mouse back to the browser, so that is where the menu opens
@@ -4265,6 +4400,7 @@ int main(int argc, char** argv) {
           if (!a.net->alive()) { a.lost(); }
         } else
           a.pilot.settle(), a.rc = a.pilot.read(a.binds, a.pad, dt);
+        if (!a.gfxWant) a.landWork(dt);
         if (a.scr == Screen::Menu)
           a.landScene(dt);
         else {

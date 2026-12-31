@@ -51,12 +51,18 @@ inline HdOptions hdPreset(int l) {  // 0 nothing, 1 medium, 2 high, 3 ultra, 5 e
   return o;
 }
 const char* hdStart();  // null when ready, otherwise why this computer cannot run it
+bool hdStarting(double ms);  // the same in pieces of so long; false: finished, or not possible
 void hdSet(const HdOptions&, bool on);
+// Behind the menu the levels that need seconds of painting or sorting before the first picture are shown a step lighter.
+void hdSoft(bool on);
+bool hdHeavy();                // the chosen level is one of them
+bool hdPainted(const World&);  // and this map is ready for it
 bool hdOn();
 // While something long is worked out inside a picture: shows `picture` (a frame buffer of w x h) with a small bar that
 // fills up. Quick work shows nothing at all. hdLoaded is true once the long picture is finished.
 void hdLoading(unsigned picture, int w, int h);  // 0: over
 bool hdLoaded();
+void hdLoadStep(double part);  // 0 to 1: shows how far it is
 bool hdPainting();      // the next picture takes some seconds, because the whole map is painted (frozen)
 const char* hdTraceProblem();  // why ray tracing had to be switched off, or null
 bool hdTraced();              // shadows of the drones come from ray tracing in this picture

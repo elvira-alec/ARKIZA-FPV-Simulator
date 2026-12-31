@@ -8,7 +8,7 @@
 #include "quad_model.h"
 #include "textures.h"
 namespace fpv {
-static V3 gSun = norm(V3{0.45, 0.3, 0.85});
+static thread_local V3 gSun = norm(V3{0.45, 0.3, 0.85});
 static V3 gEye;
 static float gMvp[16];
 static uint8_t u8(double v) { return (uint8_t)clampv(v, 0.0, 255.0); }
@@ -220,7 +220,7 @@ struct Layer {
     auto c = [&](double v) { return clampv((int)std::floor((v + half) / size), 0, n - 1); };
     return m[size_t(c(y)) * n + c(x)];
   }
-  void upload() {
+  void bounds() {
     lo.assign(m.size(), {1e9, 1e9, 1e9});
     hi.assign(m.size(), {-1e9, -1e9, -1e9});
     for (size_t i = 0; i < m.size(); i++) {
@@ -230,7 +230,6 @@ struct Layer {
             lo[i][a] = std::min(lo[i][a], (double)x.p[a]);
             hi[i][a] = std::max(hi[i][a], (double)x.p[a]);
           }
-      if (!m[i].empty()) m[i].upload();
     }
   }
   int triangles() const {
@@ -239,12 +238,19 @@ struct Layer {
     return t;
   }
 };
-static struct {
+struct ClassicMap {
+  Layer ground, props, detail, shadow, water;
+  Mesh back, sky;
+  void free() {
+    for (Layer* l : {&ground, &props, &detail, &shadow, &water})
+      for (auto& x : l->m) x.free();
+    back.free(), sky.free();
+  }
+};
+static struct : ClassicMap {
   uint32_t uid = 0;
   unsigned shader = 0, tex[3] = {};
   int mvp, eye, fog, params, sun, drawn = 0;
-  Layer ground, props, detail, shadow, water;
-  Mesh back, sky;
 } gW;
 static void loadShader() {
   bool es = rlGetVersion() == RL_OPENGL_ES_20 || rlGetVersion() == RL_OPENGL_ES_30;
@@ -439,10 +445,9 @@ static void castShadow(const World& w, const Shadows& all, int own, Mesh& m) {
     emit(m, w, r, lit(c, n, true), 0.012);
   });
 }
-static void buildSky(const Theme& t) {
+static void buildSky(ClassicMap& gM, const Theme& t) {
   const double R = 1550;
-  Mesh& m = gW.sky;
-  m.free();
+  Mesh& m = gM.sky;
   m.surface(kPlain, {});
   auto mixc = [](Color3 a, Color3 b, double k) {
     return Color3{u8(a.r + (b.r - a.r) * k), u8(a.g + (b.g - a.g) * k), u8(a.b + (b.b - a.b) * k)};
@@ -476,12 +481,8 @@ static void buildSky(const Theme& t) {
             (t.sun + u * (r * std::cos(b)) + v * (r * std::sin(b))) * D, {255, 246, 214}, ring ? 255 : 89);
     }
   }
-  m.upload();
 }
-namespace {
-bool lowReal();
-}
-static void buildWater(const World& w) {
+static void buildWater(ClassicMap& gM, const World& w) {
   const Terrain& t = w.terrain;
   const double E = t.half;
   if (w.waterZ > -1e8) {
@@ -497,18 +498,18 @@ static void buildWater(const World& w) {
         for (int k = 0; k < 2; k++) {
           double f = 0.93 + 0.14 * hash01(i, j * 2 + k, 5);
           Color3 c{u8(w.theme.water.r * f), u8(w.theme.water.g * f), u8(w.theme.water.b * f)};
-          gW.water.at(X, Y).surface(kRipple, {0, 0, 1});
-          k ? gW.water.at(X, Y).tri(P(0, 0), P(1, 1), P(0, 1), c, 205) : gW.water.at(X, Y).tri(P(0, 0), P(1, 0), P(1, 1), c, 205);
+          gM.water.at(X, Y).surface(kRipple, {0, 0, 1});
+          k ? gM.water.at(X, Y).tri(P(0, 0), P(1, 1), P(0, 1), c, 205) : gM.water.at(X, Y).tri(P(0, 0), P(1, 0), P(1, 1), c, 205);
         }
       }
     if (w.ground(-E, -E) < w.waterZ) {  // open sea to the horizon
       double F = 1450;
-      gW.back.surface(kRipple, {0, 0, 1});
+      gM.back.surface(kRipple, {0, 0, 1});
       V3 z{0, 0, w.waterZ};
       auto Q = [&](double x0, double y0, double x1, double y1) {
         V3 a = z + V3{x0, y0, 0}, b = z + V3{x1, y0, 0}, c = z + V3{x1, y1, 0}, d = z + V3{x0, y1, 0};
-        gW.back.tri(a, b, c, w.theme.water);
-        gW.back.tri(a, c, d, w.theme.water);
+        gM.back.tri(a, b, c, w.theme.water);
+        gM.back.tri(a, c, d, w.theme.water);
       };
       Q(-F, -F, F, -E);
       Q(-F, E, F, F);
@@ -517,19 +518,14 @@ static void buildWater(const World& w) {
     }
   }
 }
-static void buildWorld(const World& w) {
-  gW.uid = w.uid;
+// The meshes of a map. real: drawn by scene_real.h, only the water is shared.
+static void classicMeshes(ClassicMap& gM, const World& w, bool real) {
   gSun = w.theme.sun;
   const Terrain& t = w.terrain;
   double E = t.half;
   int cells = clampv((int)(2 * E / 45), 6, 20);
-  for (Layer* l : {&gW.ground, &gW.props, &gW.detail, &gW.shadow, &gW.water}) l->reset(E, cells);
-  gW.back.free(), gW.back = {};
-  if (lowReal()) {  // drawn by scene_real.h, only the water is shared
-    buildWater(w);
-    gW.water.upload(), gW.back.upload();
-    return;
-  }
+  for (Layer* l : {&gM.ground, &gM.props, &gM.detail, &gM.shadow, &gM.water}) l->reset(E, cells);
+  if (real) return buildWater(gM, w);
   for (int j = 0; j + 1 < t.n; j++)
     for (int i = 0; i + 1 < t.n; i++) {
       double X = i * t.cell - E, Y = j * t.cell - E;
@@ -538,7 +534,7 @@ static void buildWorld(const World& w) {
       auto T = [&](V3 p, V3 q, V3 r, int k) {
         Color3 c = t.col[(size_t(j) * (t.n - 1) + i) * 2 + k];
         V3 n = norm(cross(q - p, r - p));
-        Mesh& m = gW.ground.at(X, Y);
+        Mesh& m = gM.ground.at(X, Y);
         m.surface(groundMat(c, n), {0, 0, 1});
         m.tri(p, q, r, lit(c, n));
       };
@@ -550,7 +546,7 @@ static void buildWorld(const World& w) {
       double k = 0.95 + 0.1 * hash01((uint32_t)i, 7, 7);
       Color3 c{u8(P.col.r * k), u8(P.col.g * k), u8(P.col.b * k)};
       drape(w, {P.p[i], P.p[i + 1], P.p[i + 3], P.p[i + 2]}, [&](const std::vector<V3>& r, V3 n, Color3) {
-        Mesh& m = gW.shadow.at(r[0].x, r[0].y);
+        Mesh& m = gM.shadow.at(r[0].x, r[0].y);
         m.surface(pathMat(P.col), {0, 0, 1});
         emit(m, w, r, lit(c, n), 0.008);
       });
@@ -562,7 +558,7 @@ static void buildWorld(const World& w) {
   }
   for (auto& s : w.solids) {
     V3 mid = (s.lo + s.hi) * 0.5;
-    Mesh& M = (s.hard ? gW.props : gW.detail).at(mid.x, mid.y);
+    Mesh& M = (s.hard ? gM.props : gM.detail).at(mid.x, mid.y);
     const bool open = !closed(w, s);
     for (int f = 0; f < s.nf; f++) {
       auto& F = w.faces[s.f0 + f];
@@ -600,10 +596,10 @@ static void buildWorld(const World& w) {
         if (open) std::swap(q[1], q[2]), M.tri(A, C, B, c, 255, q);
       }
     }
-    castShadow(w, shadows, int(&s - w.solids.data()), gW.shadow.at(mid.x, mid.y));
+    castShadow(w, shadows, int(&s - w.solids.data()), gM.shadow.at(mid.x, mid.y));
   }
-  buildWater(w);
-  gW.back.surface(kPlain, {});
+  buildWater(gM, w);
+  gM.back.surface(kPlain, {});
   // Backdrop: two rows of distant peaks and a few clouds.
   if (w.theme.peaks > 0)
     for (int layer = 0; layer < 2; layer++) {
@@ -622,9 +618,9 @@ static void buildWorld(const World& w) {
           V3 n = norm(cross(y - x, z - x));
           if (dot(n, x) > 0) n = -n;
           double q = 0.88 + 0.22 * dot(n, gSun);
-          gW.back.surface(kRock, n);
-          gW.back.u = gW.back.u * 0.045, gW.back.v = gW.back.v * 0.045;  // whole cliffs, not pebbles
-          gW.back.tri(x, y, z, {u8(c.r * q), u8(c.g * q), u8(c.b * q)});
+          gM.back.surface(kRock, n);
+          gM.back.u = gM.back.u * 0.045, gM.back.v = gM.back.v * 0.045;  // whole cliffs, not pebbles
+          gM.back.tri(x, y, z, {u8(c.r * q), u8(c.g * q), u8(c.b * q)});
         };
         T(a, b, m);
         T(a, m, l);
@@ -634,12 +630,12 @@ static void buildWorld(const World& w) {
         if (h(i) > H * 0.8) {
           double s = 0.72;
           V3 u = l + (p - l) * s, v = m + (p - m) * s, x = r + (p - r) * s, in = P(i + 0.5, -3, 0);
-          gW.back.tri(u + in, v + in, p + in, {240, 244, 250});
-          gW.back.tri(v + in, x + in, p + in, {222, 230, 242});
+          gM.back.tri(u + in, v + in, p + in, {240, 244, 250});
+          gM.back.tri(v + in, x + in, p + in, {222, 230, 242});
         }
       }
     }
-  gW.back.surface(kPlain, {});
+  gM.back.surface(kPlain, {});
   World sky;
   for (int i = 0; i < 16; i++) {
     double a = i * 2.4 + 0.5, d = 260 + 420 * hash01(i, 1, 8);
@@ -655,11 +651,36 @@ static void buildWorld(const World& w) {
   for (auto& F : sky.faces) {
     double q = 0.86 + 0.14 * F.n.z;
     for (int k = 1; k + 1 < F.nv; k++)
-      gW.back.tri(sky.verts[F.v0], sky.verts[F.v0 + k], sky.verts[F.v0 + k + 1], {u8(250 * q), u8(250 * q), u8(255 * q)});
+      gM.back.tri(sky.verts[F.v0], sky.verts[F.v0 + k], sky.verts[F.v0 + k + 1], {u8(250 * q), u8(250 * q), u8(255 * q)});
   }
-  for (Layer* l : {&gW.ground, &gW.props, &gW.detail, &gW.shadow, &gW.water}) l->upload();
-  gW.back.upload();
-  buildSky(w.theme);
+  buildSky(gM, w.theme);
+}
+// Puts them on the graphics card, piece by piece, and then in the place of the old ones.
+static void classicMake(const World& w, bool real, const Upload& up) {
+  auto n = std::make_shared<ClassicMap>();
+  if (!up.p) gW.free();
+  if (up.p) {
+    auto before = up.p->undo;
+    up.p->undo = [n, before] {
+      n->free();
+      if (before) before();
+    };
+  }
+  classicMeshes(*n, w, real);
+  for (Layer ClassicMap::* l : {&ClassicMap::ground, &ClassicMap::props, &ClassicMap::detail, &ClassicMap::shadow, &ClassicMap::water}) {
+    (*n.*l).bounds();
+    for (size_t i = 0; i < (*n.*l).m.size(); i++)
+      if (!(*n.*l).m[i].empty()) up([n, l, i] { (*n.*l).m[i].upload(); });
+  }
+  up([n] { n->back.upload(); });
+  if (!real) up([n] { n->sky.upload(); });
+  up.take([n, uid = w.uid, real] {
+    if (real) std::swap(n->sky, gW.sky);
+    gW.free();
+    static_cast<ClassicMap&>(gW) = std::move(*n);
+    *n = {};
+    gW.uid = uid;
+  });
 }
 WorldStats worldStats() {
   return {gW.ground.triangles(), gW.props.triangles() + gW.detail.triangles(), gW.shadow.triangles(), gW.drawn};
@@ -705,9 +726,11 @@ static bool visible(V3 lo, V3 hi);
 }  // namespace fpv
 #include "scene_real.h"
 namespace fpv {
+static World gOwn;
+static uint32_t gOwnOf = 0;
 static const World& painted(const World& w) {  // kept until another map or the other look is wanted
-  static World own;
-  static uint32_t of = 0;
+  World& own = gOwn;
+  uint32_t& of = gOwnOf;
   if (!gOpt.game || w.light.empty()) {
     if (of) own = {}, of = 0;
     return w;
@@ -715,15 +738,62 @@ static const World& painted(const World& w) {  // kept until another map or the 
   if (of != w.uid) own = gameLook(w), of = w.uid;
   return own;
 }
+std::shared_ptr<ScenePrep> newScene() {
+  if (gHooks.prepare)
+    if (auto p = gHooks.prepare()) return p;
+  auto p = std::make_shared<ScenePrep>();
+  p->work = [game = gOpt.game](ScenePrep& s, const World& w) {
+    const Upload up{&s};
+    auto look = game && !w.light.empty() ? std::make_shared<World>(gameLook(w)) : nullptr;
+    const World& v = look ? *look : w;
+    const bool real = lowMake(v, game, up);
+    if (s.stop) return;
+    real || v.light.empty() ? classicMake(v, real, up) : classicMake(gameLook(v), false, up);
+    up.take([look, uid = w.uid, own = v.uid] {
+      if (look) gOwn = std::move(*look), gOwnOf = uid;
+      gW.uid = own;
+    });
+  };
+  return p;
+}
+void keepPainted(World&& own, uint32_t of) { gOwn = std::move(own), gOwnOf = of; }
+bool uploadScene(ScenePrep& p, double ms, bool take) {
+  if (p.at < p.gl.size() || (take && !p.last.empty())) {
+    rlDrawRenderBatchActive();
+    if (!gW.shader) loadShader();
+    const auto t0 = std::chrono::steady_clock::now();
+    while (p.at < p.gl.size()) {
+      p.gl[p.at](), p.gl[p.at] = {}, p.at++;
+      if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() >= ms) break;
+    }
+    if (take && p.at == p.gl.size()) {
+      for (auto& f : p.last) f();
+      p.last.clear(), p.undo = {};
+    }
+    rlDisableVertexArray(), rlDisableVertexBuffer(), rlActiveTextureSlot(0), rlDisableTexture();
+    rlDisableShader(), rlEnableColorBlend(), rlDisableDepthTest();
+  }
+  return p.at == p.gl.size();
+}
+bool sceneHas(const World& w) {
+  const World& v = painted(w);
+  return gHooks.prepare ? gHooks.has(v) : gW.uid == v.uid;
+}
+void dropScene(ScenePrep& p) {
+  p.stop = true;
+  if (p.undo) p.undo();
+  p.undo = {}, p.gl.clear(), p.last.clear(), p.at = 0;
+}
 void beginScene(const Camera& c, int w, int h, const World& real) {
   const World& world = painted(real);
   if (gHooks.begin) rlDrawRenderBatchActive();
   gHooked = gHooks.begin && gHooks.begin(c, w, h, world);
   if (!gW.shader) loadShader();
   if (gW.uid != world.uid && !gHooked) {
-    lowBuild(world);
+    const Upload now;
     // Without its pictures a photographic map gets the game look.
-    lowReal() || world.light.empty() ? buildWorld(world) : buildWorld(gameLook(world));
+    const bool real = lowMake(world, gOpt.game, now);
+    real || world.light.empty() ? classicMake(world, real, now) : classicMake(gameLook(world), false, now);
     gW.uid = world.uid;
   }
   gSun = world.theme.sun;

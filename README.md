@@ -203,6 +203,21 @@ If the graphics driver cannot run the enhanced renderer (OpenGL 3.3), the game u
 
 The enhanced renderer has been tested with a software OpenGL driver only. Its speed on real graphics cards is not measured.
 
+### FPV goggles and display glasses
+
+Whatever the computer sees as a monitor works. Plug it in and choose it under Settings, Graphics, "Screen or goggles". The
+simulator then opens on it whenever it is connected, also when you plug it in later.
+
+| Device | How |
+|---|---|
+| FPV goggles with an HDMI input | HDMI cable. For a 4:3 screen, set the picture shape under Camera and OSD to 4:3 |
+| Display glasses that act as a monitor (Xreal, Viture, Rokid) | USB-C cable, in a USB-C port that carries video. Use their normal 2D mode |
+| Meta Quest | A program that shows the computer's screen in the headset. The simulator is a big flat screen there, not VR |
+| DJI goggles | No: they have no HDMI input |
+| Meta Ray-Ban Display, Google's glasses | No: we know of no way to use them as a monitor for a computer |
+
+None of these has been tried with the real device yet.
+
 ## Server on the Orange Pi
 
 The quick way is `sudo bash arkiza-server-install.run`. To do the same by hand, copy `fpvsim-server-aarch64.tar.gz` to the board (64-bit Linux), then:

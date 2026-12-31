@@ -483,14 +483,16 @@ struct Weather {
 Relief buildRelief(const World& w, const RealLayout& L, int detail, bool trim) {
   Trim T;
   std::thread more;
-  if (trim) more = std::thread([&] { T = buildTrim(w, L); });
+  const bool quiet = calm();
+  if (trim) more = std::thread([&] { if (quiet) calmDown(); T = buildTrim(w, L); });
   const Weather M(w, L, detail);
   constexpr double kCell = 20;
-  const int n = clampv((int)std::thread::hardware_concurrency(), 1, 8);
+  const int n = clampv((int)std::thread::hardware_concurrency() - quiet, 1, 8);
   std::vector<std::map<std::pair<int, int>, Bag>> part((size_t)n);
   std::vector<std::thread> th;
   for (int t = 0; t < n; t++)
     th.emplace_back([&, t] {
+      if (quiet) calmDown();
       for (size_t i = size_t(t); i < L.charts.size(); i += size_t(n)) {
         const RealSkin s(w, L, L.charts[i]);
         Bag& b = part[size_t(t)][{int(std::floor(s.mid.x / kCell)), int(std::floor(s.mid.y / kCell))}];

@@ -531,7 +531,7 @@ static bool write(const std::vector<Result>& all, const std::string& data, const
   std::ofstream m(doc, std::ios::binary);
   m << "# Courses from easy to hard\n\n"
        "Written by `tools/rank_tracks.cpp`; do not edit by hand. Times are flying laps in seconds with the 5-inch.\n"
-       "`data/medals.json` also has those for the other two drones.\n\n"
+       "`data/medals.json` also has those for the other three drones.\n\n"
        "| Rank | Map | Course | Stars | Length | Bronze | Silver | Gold | Ace | What makes it hard |\n"
        "|---:|---|---|---|---:|---:|---:|---:|---:|---|\n";
   for (auto& r : all) {

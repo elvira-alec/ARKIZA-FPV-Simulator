@@ -1,5 +1,23 @@
 #include "real.h"
+#if defined(_WIN32)
+extern "C" __declspec(dllimport) int __stdcall SetThreadPriority(void*, int);
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentThread(void);
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 namespace fpv {
+static thread_local bool calm_ = false;
+bool calm() { return calm_; }
+void calmDown() {
+  calm_ = true;
+#if defined(_WIN32)
+  SetThreadPriority(GetCurrentThread(), -1);
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+  setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);
+#endif
+}
 const char* const kRealNames[kReals] = {"concrete", "floor", "plaster", "office", "brick", "rust",
                                         "sheet",    "wood",  "tiles",   "roof",   "rubble"};
 static void axes(const World& w, const Face& F, V3& U, V3& W) {

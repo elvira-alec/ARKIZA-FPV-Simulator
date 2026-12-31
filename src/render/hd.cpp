@@ -11,6 +11,7 @@
 #include "external/glad.h"
 #include "hd_plants.h"
 #include "hd_shaders.h"
+#include "photograph.h"
 #include "real.h"
 #include "raylib.h"
 #include "rlgl.h"
@@ -113,15 +114,29 @@ struct Gi {  // baked bounce light; the thread only touches this block
       if (x.joinable()) x.join();
   }
 };
-struct State {
+struct Plant {
+  Inst i;
+  char kind;
+  int variant;
+  V3 lo, hi;
+};
+struct MapGL {  // what lies on the graphics card for one map
+  Tex height, splat, flow;
+  std::vector<Buf> chunks, peaks, ground, waterB;
+  std::vector<Plant> trees;
+  bool snow = false;
+  void free();
+};
+struct State : MapGL {
+  bool soft = false;     // o is a lighter choice, because the map is only flown over behind the menu
   HdOptions o, asked;    // asked: what the pilot chose
   bool stand = false;    // o stands in for it, because nothing is painted on this map
-  bool on = false, ready = false, tried = false, active = false;
+  bool on = false, ready = false, active = false;
   bool traced = false;  // this picture is painted for the passes of hd_trace.h
   std::string why;
   Prog mat, noise, stat, terr, plant, sOnly, sDepth, pDepth, grass, sky, water, ao, rays, blur, down, resolve, steady, final_;
   GLuint ubo = 0, empty = 0, instBuf = 0, raw = 0;
-  Tex noiseT, height, splat, flow, col, dep, col2, dep2, ldr, refl, reflD, aoT[2], raysT[2], bloom[5], hist[2];
+  Tex noiseT, col, dep, col2, dep2, ldr, refl, reflD, aoT[2], raysT[2], bloom[5], hist[2];
   int turn = 0;  // which of the two holds the last picture
   float aside[2] = {};
   double dt = 0;
@@ -129,21 +144,13 @@ struct State {
   GLuint matA = 0, matB = 0, sm = 0, fSm = 0, g[3] = {};
   int matSize = 0, smSize = 0, smLayers = 0;
   uint32_t uid = 0;
-  int builtTrees = -1;
-  std::vector<Buf> chunks, peaks, ground, waterB;
+  int builtKey = -1;  // trees, grass
   Buf grassB;
   GLuint seen = 0;  // asks whether any water is to be seen
   GLuint grassPts = 0;
   int grassN = 0, grassQ = -1;
   std::map<int, Buf> plants;  // kind, variant, lod
   int plantQ = -1;
-  struct P {
-    Inst i;
-    char kind;
-    int variant;
-    V3 lo, hi;
-  };
-  std::vector<P> trees;
   FrameData fr{};
   Mat4 full;  // world to clip, for culling
   V3 eye, prevEye;
@@ -156,6 +163,7 @@ struct State {
   bool smOk[2] = {};
   int smState = -1;
   std::unique_ptr<Gi> gi;
+  std::shared_ptr<World> giWorld;  // its own copy, made beforehand
   double giMix = 0, lastT = 0, giHalf = 100;
   int giQ = -1;
   const World* world = nullptr;
@@ -225,6 +233,14 @@ void drop(Tex& t) {
   if (t.id) glDeleteTextures(1, &t.id);
   t = {};
 }
+void MapGL::free() {
+  for (Tex* t : {&height, &splat, &flow}) drop(*t);
+  for (auto* l : {&chunks, &peaks, &ground, &waterB}) {
+    for (auto& b : *l) b.free();
+    l->clear();
+  }
+  trees.clear();
+}
 void full() {
   glBindVertexArray(S.empty);
   glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -288,10 +304,12 @@ Vtx vertex(V3 p, V3 n, V3 t, float u, float v, float edge, Color3 c, int mat, ui
   hd::pack(x.n, n), hd::pack(x.t, t);
   return x;
 }
-void buildGround(const World& w) {
+using Made = std::shared_ptr<MapGL>;
+void put(const Upload& up, const Made& to, std::vector<Buf> MapGL::* l, std::vector<Vtx> v) {
+  up([to, l, v = std::move(v)] { ((*to).*l).push_back(upload(v)); });
+}
+void buildGround(const World& w, const Made& to, const Upload& up) {
   const Terrain& t = w.terrain;
-  for (auto& b : S.ground) b.free();
-  S.ground.clear();
   std::vector<V3> nr(size_t(t.n) * t.n);
   std::vector<Color3> cl(nr.size());
   auto I = [&](int i, int j) { return size_t(clampv(j, 0, t.n - 1)) * t.n + clampv(i, 0, t.n - 1); };
@@ -313,10 +331,9 @@ void buildGround(const World& w) {
       cl[I(i, j)] = {uint8_t(r / k), uint8_t(g / k), uint8_t(b / k)};
     }
   const int step = std::max(8, t.n / 14);
-  std::vector<Vtx> v;
   for (int J = 0; J < t.n - 1; J += step)
     for (int K = 0; K < t.n - 1; K += step) {
-      v.clear();
+      std::vector<Vtx> v;
       for (int j = J; j < std::min(J + step, t.n - 1); j++)
         for (int i = K; i < std::min(K + step, t.n - 1); i++) {
           auto V = [&](int a, int b) {
@@ -326,13 +343,13 @@ void buildGround(const World& w) {
           };
           V(0, 0), V(1, 0), V(1, 1), V(0, 0), V(1, 1), V(0, 1);
         }
-      S.ground.push_back(upload(v));
+      put(up, to, &MapGL::ground, std::move(v));
     }
-  drop(S.height);
   std::vector<float> hc(nr.size() * 4);  // height with the ground colour, which the grass takes over
   for (size_t i = 0; i < nr.size(); i++)
     hc[i * 4] = t.h[i], hc[i * 4 + 1] = cl[i].r / 255.f, hc[i * 4 + 2] = cl[i].g / 255.f, hc[i * 4 + 3] = cl[i].b / 255.f;
-  S.height = tex(t.n, t.n, GL_RGBA32F, GL_RGBA, GL_FLOAT, hc.data(), false, false);
+  up([to, n = t.n, hc = std::move(hc)] { to->height = tex(n, n, GL_RGBA32F, GL_RGBA, GL_FLOAT, hc.data(), false, false); });
+  if (up.stopped()) return;
   // Splat map: earth is what is left when path, grass, rock and snow or sand have taken their share.
   const int N = t.half > 160 ? 2048 : 1024;
   std::vector<uint8_t> px(size_t(N) * N * 4), tmp;
@@ -351,7 +368,7 @@ void buildGround(const World& w) {
       uint8_t* o = &px[(size_t(y) * N + x) * 4];
       o[1] = !cover.empty() ? cover[(size_t(y) * N + x) * 4 + 2] : k == 0 ? 255 : 0, o[2] = k == 2 ? 255 : 0, o[3] = k >= 3 ? 255 : 0;
     }
-  S.fr.sunCol[3] = snow > sand;
+  to->snow = snow > sand;
   auto fill = [&](const std::vector<V3>& p, int ch, uint8_t val, double grow) {  // convex polygon
     double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     V3 m;
@@ -393,11 +410,7 @@ void buildGround(const World& w) {
           px[(size_t(y) * N + x) * 4 + c] = uint8_t(s / 9);
         }
   }
-  drop(S.splat);
-  S.splat = tex(N, N, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, px.data(), true, false);
-  drop(S.flow);
-  for (auto& b : S.waterB) b.free();
-  S.waterB.clear();
+  up([to, N, px = std::move(px)] { to->splat = tex(N, N, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, px.data(), true, false); });
   if (w.waterZ < -1e8) return;
   const int M = 256;  // flow map: along the shore, stirred by slow eddies
   std::vector<uint8_t> fl(size_t(M) * M * 4);
@@ -413,7 +426,7 @@ void buildGround(const World& w) {
       uint8_t* o = &fl[(size_t(y) * M + x) * 4];
       o[0] = uint8_t(clampv(fx * .5 + .5, 0.0, 1.0) * 255), o[1] = uint8_t(clampv(fy * .5 + .5, 0.0, 1.0) * 255), o[3] = 255;
     }
-  S.flow = tex(M, M, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, fl.data(), true, false);
+  up([to, fl = std::move(fl)] { to->flow = tex(M, M, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, fl.data(), true, false); });
   // The lowest point decides whether there is any water to see at all.
   if (*std::min_element(t.h.begin(), t.h.end()) > w.waterZ) return;
   std::map<std::pair<int, int>, std::vector<Vtx>> tiles;
@@ -440,22 +453,17 @@ void buildGround(const World& w) {
     }
     y += std::max(sy, .5);
   }
-  for (auto& [k, q] : tiles) S.waterB.push_back(upload(q));
+  for (auto& [k, q] : tiles) put(up, to, &MapGL::waterB, std::move(q));
 }
-void buildThings(const World& w) {
-  for (auto* l : {&S.chunks, &S.peaks}) {
-    for (auto& b : *l) b.free();
-    l->clear();
-  }
-  S.trees.clear();
-  const bool grow = S.o.trees > 0 && S.o.masks;
-  S.builtTrees = grow ? 1 : 0;
+int thingsKey(const HdOptions& o) { return (o.trees > 0 && o.masks) * 2 + (o.masks && o.grass); }
+void buildThings(const World& w, const HdOptions& opt, const Made& to, const Upload& up) {
+  const bool grow = opt.trees > 0 && opt.masks;
   std::vector<char> skip(w.solids.size(), 0);
   for (auto& p : w.plants) {
-    if (p.kind == 'g' ? !(S.o.masks && S.o.grass) : !grow) continue;
+    if (p.kind == 'g' ? !(opt.masks && opt.grass) : !grow) continue;
     for (uint32_t i = p.s0; i < p.s1 && i < skip.size(); i++) skip[i] = 1;
     if (p.kind == 'g') continue;
-    State::P t{};
+    Plant t{};
     t.kind = p.kind;
     t.variant = int(hash01(p.seed, 3, 3) * 4) & 3;
     double z = w.ground(p.pos.x, p.pos.y), h = p.hi.z - std::max(p.lo.z, p.pos.z - .5),
@@ -477,12 +485,13 @@ void buildThings(const World& w) {
     }
     double R = r * 1.5;
     t.lo = p.pos - V3{R, R, .5}, t.hi = p.pos + V3{R, R, h * 1.1};
-    S.trees.push_back(t);
+    to->trees.push_back(t);
   }
   const double E = w.terrain.half;
   const int C = clampv(int(2 * E / 45), 4, 20);
   std::vector<std::vector<Vtx>> v(size_t(C) * C);
   for (size_t si = 0; si < w.solids.size(); si++) {
+    if (!(si & 255) && up.stopped()) return;
     if (skip[si] || photographed(w.faces[w.solids[si].f0].mat)) continue;
     auto& s = w.solids[si];
     const bool open = !closed(w, s);
@@ -580,9 +589,9 @@ void buildThings(const World& w) {
                              2));
         }
       }
-    S.peaks.push_back(upload(m));
+    put(up, to, &MapGL::peaks, std::move(m));
   }
-  for (auto& x : v) S.chunks.push_back(upload(x));
+  for (auto& x : v) put(up, to, &MapGL::chunks, std::move(x));
 }
 Color3 pathColor(const World& w, int& layer) {
   Color3 c = w.paths.empty() ? Color3{} : w.paths[0].col;
@@ -602,7 +611,8 @@ void bake(const World& w) {
   for (auto& d : g->d) d.assign(size_t(g->n) * g->n * kProbeZ * 4, 0);
   S.giHalf = std::min(w.terrain.half, w.size * 1.05);
   const double half = S.giHalf;
-  auto W = std::make_shared<World>(w);
+  auto W = S.giWorld ? std::move(S.giWorld) : std::make_shared<World>(w);
+  S.giWorld.reset();
   auto valid = std::make_shared<std::vector<uint8_t>>(size_t(g->n) * g->n * kProbeZ, 0);
   auto left = std::make_shared<std::atomic<int>>(0);
   const int rays = S.o.gi > 2 ? 128 : S.o.gi > 1 ? 96 : 48, T = clampv((int)std::thread::hardware_concurrency() - 2, 1, 12);
@@ -612,6 +622,7 @@ void bake(const World& w) {
     k[i] = S.fr.sunCol[i], k[3 + i] = S.fr.skyTop[i], k[6 + i] = S.fr.skyLow[i], k[9 + i] = S.fr.fogCol[i];
   for (int id = 0; id < T; id++)
     g->t.emplace_back([=] {
+      calmDown();
       const int n = g->n;
       V3 sun = W->theme.sun;
       for (int y; (y = g->rows++) < n && !g->stop;)
@@ -819,13 +830,13 @@ struct Loading {
   GLuint fbo = 0;
   int w = 0, h = 0;
   bool done = false;
-  double since = 0, last = 0, from = 0, to = 1;
+  double since = 0, last = 0, from = 0, to = 1, far_ = 0;
 } L_;
 void loadStep(double x) {  // 0 to 1
   if (!L_.fbo) return;
   const double t = GetTime();
   if (t - L_.since < .3 || t - L_.last < .05) return;
-  x = L_.from + (L_.to - L_.from) * std::min(x, 1.);
+  x = L_.far_ = std::max(L_.far_, L_.from + (L_.to - L_.from) * std::min(x, 1.));  // it never goes back
   GLint draw_, read, view[4];
   GLfloat clear[4];
   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_), glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
@@ -984,45 +995,68 @@ void opaque(bool mirror) {
   full();
 }
 }  // namespace
-const char* hdStart() {
-  if (S.tried) return S.ready ? nullptr : S.why.c_str();
-  S.tried = true;
-  if (rlGetVersion() != RL_OPENGL_33 && rlGetVersion() != RL_OPENGL_43) return (S.why = "needs OpenGL 3.3").c_str();
+// The programs one after the other, so that the start screen can move in between.
+static std::string gHead, gHeadV;
+static size_t gStarted = 0;
+static const std::vector<std::function<void()>>& starters() {
+  using namespace glsl;
+  static const std::vector<std::function<void()>> all{
+      [] {
+        gHead = kCommon, gHeadV = gHead;  // the shared helpers name the pixel position, which vertex shaders do not have
+        for (size_t q; (q = gHeadV.find("gl_FragCoord")) != std::string::npos;) gHeadV.replace(q, 12, "vec4(0.)");
+        S.mat = link(kFull, kMaterials);
+      },
+      [] { S.noise = link(kFull, kNoise); },
+      [] { S.stat = link(gHeadV + kStaticV, gHead + kSurfaceF); },
+      [] { S.terr = link(gHeadV + kStaticV, gHead + "#define TERRAIN\n" + kSurfaceF); },
+      [] { S.plant = link(gHeadV + kPlantV, gHead + "#define PLANT\n" + kSurfaceF); },
+      [] { S.grass = link(gHeadV + kGrassV, gHead + kSurfaceF); },
+      [] { S.sOnly = link(gHeadV + kStaticV, gHead + "void main(){}"), S.sDepth = link(gHeadV + kStaticV, gHead + kDepthF); },
+      [] { S.pDepth = link(gHeadV + kPlantV, gHead + kDepthF); },
+      [] { S.sky = link(kFull, gHead + kSkyF); },
+      [] { S.water = link(gHeadV + kWaterV, gHead + kWaterF); },
+      [] { S.ao = link(kFull, gHead + kAoF), S.rays = link(kFull, gHead + kRaysF); },
+      [] { S.blur = link(kFull, gHead + kBlurF), S.down = link(kFull, gHead + kDownF); },
+      [] { S.resolve = link(gHeadV + kGlareV, gHead + kResolveF); },
+      [] { S.final_ = link(kFull, gHead + kFinalF), S.steady = link(kFull, gHead + kSteadyF); },
+      [] {
+        glGenBuffers(1, &S.ubo), glGenBuffers(1, &S.instBuf), glGenVertexArrays(1, &S.empty);
+        for (GLuint* f : {&S.fCol, &S.fCopy, &S.fLdr, &S.fRefl, &S.fAny, &S.fSm}) glGenFramebuffers(1, f);
+        glGenSamplers(1, &S.raw);
+        glSamplerParameteri(S.raw, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+        for (GLenum p : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glSamplerParameteri(S.raw, p, GL_NEAREST);
+        GLint out, view[4];
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &out), glGetIntegerv(GL_VIEWPORT, view);
+        S.noiseT = tex(256, 256, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr, true, true);
+        target(S.fAny, S.noiseT.id, 256, 256);
+        glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST);
+        S.noise.use();
+        full();
+        glBindTexture(GL_TEXTURE_2D, S.noiseT.id);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)out), glViewport(view[0], view[1], view[2], view[3]);
+        S.ready = true;
+      }};
+  return all;
+}
+bool hdStarting(double ms) {
+  if (S.ready || !S.why.empty()) return false;
+  if (rlGetVersion() != RL_OPENGL_33 && rlGetVersion() != RL_OPENGL_43) return S.why = "needs OpenGL 3.3", false;
+  rlDrawRenderBatchActive();
+  const double t0 = now();
   try {
-    using namespace glsl;
-    const std::string C = kCommon, F = kFull;
-    std::string VC = C;  // the shared helpers name the pixel position, which vertex shaders do not have
-    for (size_t q; (q = VC.find("gl_FragCoord")) != std::string::npos;) VC.replace(q, 12, "vec4(0.)");
-    S.mat = link(F, kMaterials), S.noise = link(F, kNoise);
-    S.stat = link(VC + kStaticV, C + kSurfaceF), S.terr = link(VC + kStaticV, C + "#define TERRAIN\n" + kSurfaceF);
-    S.plant = link(VC + kPlantV, C + "#define PLANT\n" + kSurfaceF), S.grass = link(VC + kGrassV, C + kSurfaceF);
-    S.sOnly = link(VC + kStaticV, C + "void main(){}"), S.sDepth = link(VC + kStaticV, C + kDepthF),
-    S.pDepth = link(VC + kPlantV, C + kDepthF);
-    S.sky = link(F, C + kSkyF), S.water = link(VC + kWaterV, C + kWaterF), S.ao = link(F, C + kAoF), S.rays = link(F, C + kRaysF);
-    S.blur = link(F, C + kBlurF), S.down = link(F, C + kDownF), S.resolve = link(VC + kGlareV, C + kResolveF),
-    S.final_ = link(F, C + kFinalF), S.steady = link(F, C + kSteadyF);
-    glGenBuffers(1, &S.ubo), glGenBuffers(1, &S.instBuf), glGenVertexArrays(1, &S.empty);
-    for (GLuint* f : {&S.fCol, &S.fCopy, &S.fLdr, &S.fRefl, &S.fAny, &S.fSm}) glGenFramebuffers(1, f);
-    glGenSamplers(1, &S.raw);
-    glSamplerParameteri(S.raw, GL_TEXTURE_COMPARE_MODE, GL_NONE);
-    for (GLenum p : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glSamplerParameteri(S.raw, p, GL_NEAREST);
-    GLint out;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &out);
-    S.noiseT = tex(256, 256, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr, true, true);
-    target(S.fAny, S.noiseT.id, 256, 256);
-    glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST);
-    S.noise.use();
-    full();
-    glBindTexture(GL_TEXTURE_2D, S.noiseT.id);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)out);
-    glUseProgram(0), glBindVertexArray(0), glEnable(GL_BLEND);
-    S.ready = true;
+    do starters()[gStarted++]();
+    while (gStarted < starters().size() && (now() - t0) * 1000 < ms);
   } catch (std::exception& e) {
     S.why = e.what();
     fprintf(stderr, "enhanced graphics are not available: %s\n", e.what());
   }
+  glUseProgram(0), glBindVertexArray(0), glEnable(GL_BLEND), glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D, 0);
+  return !S.ready && S.why.empty();
+}
+const char* hdStart() {
+  while (hdStarting(1e9)) {}
   return S.ready ? nullptr : S.why.c_str();
 }
 // The game look keeps its bright colours on Extreme too: no film response, no weathering, no lens.
@@ -1116,14 +1150,24 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   S.prevVp = still, S.prevEye = c.pos, S.hasPrev = true;
   glBindVertexArray(0);
   materials(S.o.texSize);
-  const bool grow = S.o.trees > 0 && S.o.masks;
-  const int key = grow * 2 + (S.o.masks && S.o.grass);
-  static int builtKey = -1;
+  const int key = thingsKey(S.o);
+  L_.from = 0, L_.to = realMap(world) && iceBudget() ? .35 : 1;  // the painting takes longer than all the rest
   loadStep(.05);
-  if (S.uid != world.uid) buildGround(world), S.giQ = -1;
-  loadStep(.2);
-  if (S.uid != world.uid || builtKey != key) buildThings(world), S.smOk[0] = S.smOk[1] = false;
-  builtKey = key;
+  if (S.uid != world.uid || S.builtKey != key) {
+    const auto n = std::make_shared<MapGL>();
+    const Upload now_;
+    if (S.uid != world.uid) {
+      S.MapGL::free();
+      buildGround(world, n, now_), S.giQ = -1, S.giWorld.reset();
+    } else
+      std::swap(n->height, S.height), std::swap(n->splat, S.splat), std::swap(n->flow, S.flow), std::swap(n->ground, S.ground), std::swap(n->waterB, S.waterB), n->snow = S.snow;
+    loadStep(.2);
+    buildThings(world, S.o, n, now_);
+    S.MapGL::free();
+    static_cast<MapGL&>(S) = std::move(*n);
+    S.builtKey = key, S.smOk[0] = S.smOk[1] = false;
+  }
+  S.fr.sunCol[3] = S.snow;
   if (S.plantQ != S.o.trees) {
     for (auto& b : S.plants) b.second.free();
     S.plants.clear();
@@ -1174,6 +1218,7 @@ static void draw() {
   const V3 fwd{-S.fr.vp.m[2], -S.fr.vp.m[6], 0};
   double fl = std::max(1e-6, std::hypot(fwd.x, fwd.y));
   if (toFreeze() && (L_.fbo || ++I.wait > 3)) {  // a few pictures first, so that the pilot can read what is going on
+    L_.from = .35, L_.to = 1;
     I.wait = 0, freezeMap(), R.iced = R.ice != 0;
     S.hasPrev = false;
   }
@@ -1463,22 +1508,79 @@ void drawAmbient(const World& w, const Camera& c, V3 quad, double radius, double
   b.resize(k);
   drawSprites(out, c);
 }
+// Behind the menu nothing is painted beforehand and no rays are sorted: that takes seconds and is done for the flight.
+static HdOptions softer(HdOptions o) {
+  if (o.frozen) {
+    const HdOptions was = o;
+    o = hdPreset(1), o.range = was.range, o.texSize = was.texSize, o.bloom = was.bloom, o.exposure = was.exposure, o.sharpen = was.sharpen, o.photo = was.photo;
+  }
+  o.rayShadows = o.rayLight = o.cloudShadows = false, o.rayMirrors = 0;
+  return o;
+}
+static bool has(const World& w) { return S.on ? S.ready && S.uid == w.uid : false; }
+void hdSoft(bool on) {
+  if (S.soft == on) return;
+  S.soft = on;
+  hdSet(S.asked, S.on);
+}
+bool hdHeavy() { return S.asked.frozen || S.asked.traced(); }
+bool hdPainted(const World& w) { return !hdHeavy() || (!S.soft && S.uid == (renderOptions().game ? w.uid | 0x80000000u : w.uid)); }
+// See ScenePrep. The options are those of a map behind the menu.
+static std::shared_ptr<ScenePrep> prepare() {
+  if (!S.on) return nullptr;
+  auto p = std::make_shared<ScenePrep>();
+  const HdOptions o = softer(S.asked);
+  for (size_t i = gStarted; i < starters().size(); i++)
+    p->gl.push_back([] {
+      hdStarting(0);
+      if (!S.why.empty()) throw std::runtime_error(S.why);
+    });
+  p->gl.push_back([n = o.texSize] { materials(n); });
+  realPrograms([&](std::function<void()> f) { p->gl.push_back(std::move(f)); });
+  p->work = [o, game = renderOptions().game](ScenePrep& s, const World& w) {
+    const Upload up{&s};
+    auto look = game && !w.light.empty() ? std::make_shared<World>(gameLook(w)) : nullptr;
+    const World& v = look ? *look : w;
+    const auto n = std::make_shared<MapGL>();
+    const auto r = std::make_shared<RealMapGL>();
+    s.undo = [n, r] { n->free(), r->free(); };
+    buildGround(v, n, up);
+    if (s.stop) return;
+    buildThings(v, o, n, up);
+    if (s.stop) return;
+    if (realMap(v)) realMake(v, o, false, r, up);
+    if (s.stop) return;
+    auto own = o.gi ? std::make_shared<World>(v) : nullptr;
+    up.take([=, uid = v.uid, from = w.uid, real = realMap(v)] {  // from now on it is this one
+      if (look) keepPainted(std::move(*look), from);
+      S.MapGL::free();
+      static_cast<MapGL&>(S) = std::move(*n);
+      *n = {};
+      S.uid = uid, S.builtKey = thingsKey(o), S.smOk[0] = S.smOk[1] = false;
+      S.giQ = -1, S.giWorld = own, S.hasPrev = false;
+      if (real) realTake(*r);
+    });
+  };
+  return p;
+}
 void hdSet(const HdOptions& o, bool on) {
   if (o.shadows != S.o.shadows || o.wind != S.o.wind) S.smOk[0] = S.smOk[1] = false;
   S.o = o;
   S.asked = o;
-  S.stand = o.frozen && (I.broken || (S.world && !realMap(*S.world)));
+  if (S.soft) S.o = softer(o);
+  S.stand = S.o.frozen && (I.broken || (S.world && !realMap(*S.world)));
   // Nothing is painted there: this graphics card cannot keep the picture, or the map or look has none.
   if (S.stand) S.o = hdPreset(2), S.o.range = o.range;
   if (S.o.frozen)
     if (const char* e = std::getenv("FPV_FROZEN")) sscanf(e, "%d,%d", &S.o.frozen, &S.o.frozenPasses);  // for tests: millions of pixels, passes
   S.on = on;
-  gHooks = {begin, draw, end};
+  gHooks = {on ? prepare : nullptr, has, begin, draw, end};
 }
 bool hdOn() { return S.on && S.ready; }
 bool hdPainting() { return S.on && S.world && toFreeze(); }
 void hdLoading(unsigned picture, int w, int h) { L_ = {picture, w, h, false, GetTime()}; }
 bool hdLoaded() { return L_.done; }
+void hdLoadStep(double x) { loadStep(x); }
 const char* hdInfo() { return S.on && S.gi && !S.gi->done ? "calculating bounce light" : S.on && T.job ? "sorting triangles for the rays" : ""; }
 const char* hdTraceProblem() { return T.problem.empty() ? nullptr : T.problem.c_str(); }
 bool hdTraced() { return hdOn() && S.traced && S.o.rayShadows; }

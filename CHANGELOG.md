@@ -4,6 +4,9 @@ The newest part is shown in the game when it offers the update. One short line f
 
 ## 1.0.26
 
+- First screen: the drone flies over every map you choose, live, not only over the last one flown. The map loads in the background and nothing stops, however fast you switch.
+- Start: the name comes up at once and stays until the map is ready. No loading picture in front of it any more.
+- FPV goggles with an HDMI input and USB-C display glasses that act as a monitor (Xreal, Viture, Rokid): Settings, Graphics, "Screen or goggles". The picture goes to them by itself once they are plugged in.
 - New drone: BETAFPV Meteor75 Pro. Its own 3D model after photos of the real one, real weights, colours for every part, medal times on all courses.
 - New parts for it: 1102 motors (18000, 21000, 22000 KV), 45 mm propellers with two and three blades, LAVA II 580 and 680 batteries.
 - Air a drone has pushed down stays behind for up to 2.4 seconds, spreading and slowing. Fly back into it and it shakes the drone.

@@ -9,11 +9,10 @@ struct LowVtx {
   uint16_t lm[2];
   uint8_t c[4];
 };
-static struct {
+struct LowMap {
   uint32_t uid = 0;
   bool ok = false;
-  unsigned shader = 0, thing = 0, thingTex = 0, tex[kReals] = {}, detail = 0, light = 0, ground = 0, sky = 0, white = 0;
-  int mvp, eye, fog, params, tmvp, teye, tfog, tparams;
+  unsigned tex[kReals] = {}, detail = 0, light = 0, ground = 0, sky = 0;
   struct Buf {
     unsigned vao = 0, vbo = 0;
     int n = 0;
@@ -27,10 +26,23 @@ static struct {
   float haze[3] = {};
   double open = 0, want = 0, look = 0, last = 0;  // how bright the view is, as a logarithm
   bool start = true;
+  void free() {
+    for (unsigned* t : {&detail, &light, &ground, &sky})
+      if (*t) rlUnloadTexture(*t), *t = 0;
+    for (unsigned& t : tex)
+      if (t) rlUnloadTexture(t), t = 0;
+    for (auto* b : {&walls, &floor, &dome, &things}) {
+      if (b->vbo) rlUnloadVertexBuffer(b->vbo), rlUnloadVertexArray(b->vao);
+      *b = {};
+    }
+  }
+};
+static struct : LowMap {
+  unsigned shader = 0, thing = 0, thingTex = 0, white = 0;
+  int mvp, eye, fog, params, tmvp, teye, tfog, tparams;
 } gR;
 constexpr double kLowLight = 5;  // brightest value of the folded light
 const V3 kLowSun{3.23, 2.87, 2.05};
-bool lowReal() { return gR.ok; }
 double sunShare(int v) { return clampv((v - 18) / 225., 0., 1.); }  // JPEG leaves a little noise where there is none
 double toLight(int v) { return std::pow(v / 255.0, 2.2); }
 void lowLayout(unsigned vbo) {
@@ -40,7 +52,7 @@ void lowLayout(unsigned vbo) {
   rlSetVertexAttribute(5, 2, 0x1403, true, st, 20), rlSetVertexAttribute(3, 4, RL_UNSIGNED_BYTE, true, st, 24);
   for (int i : {0, 1, 3, 5}) rlEnableVertexAttribute(i);
 }
-void lowUpload(decltype(gR.walls)& b, const std::vector<LowVtx>& v) {
+void lowUpload(LowMap::Buf& b, const std::vector<LowVtx>& v) {
   if (b.vbo) rlUnloadVertexBuffer(b.vbo), rlUnloadVertexArray(b.vao);
   b.n = (int)v.size();
   b.vao = rlLoadVertexArray();
@@ -50,7 +62,7 @@ void lowUpload(decltype(gR.walls)& b, const std::vector<LowVtx>& v) {
   rlDisableVertexArray(), rlDisableVertexBuffer();
 }
 // Sorts the triangles from..to by where they are, on a grid of 14 x 14 over the square of 2 x half.
-void lowCells(decltype(gR.walls)& b, std::vector<LowVtx>& v, int from, int to, double half) {
+void lowCells(LowMap::Buf& b, std::vector<LowVtx>& v, int from, int to, double half) {
   constexpr int N = 14;
   std::vector<std::pair<int, int>> t;
   t.reserve(size_t(to - from) / 3);
@@ -120,25 +132,39 @@ void lowShader() {
   rlSetUniform(rlGetLocationUniform(gR.shader, "uLight"), &one, RL_SHADER_UNIFORM_INT, 1);
   rlDisableShader();
 }
-void lowFree() {
-  for (unsigned* t : {&gR.thingTex, &gR.detail, &gR.light, &gR.ground, &gR.sky})
-    if (*t) rlUnloadTexture(*t), *t = 0;
-  for (unsigned& t : gR.tex)
-    if (t) rlUnloadTexture(t), t = 0;
-  for (auto* b : {&gR.walls, &gR.floor, &gR.dome, &gR.things}) {
-    if (b->vbo) rlUnloadVertexBuffer(b->vbo), rlUnloadVertexArray(b->vao);
-    *b = {};
-  }
-}
-void lowBuild(const World& w) {
-  gR.uid = w.uid, gR.ok = false, gR.start = true, gR.look = 0;
-  if (w.light.empty()) return gOpt.game ? lowFree() : void();
+// False: this map has no pictures (any more) and is drawn like the others.
+bool lowMake(const World& w, bool game, const Upload& up) {
+  up.take([uid = w.uid, bare = w.light.empty(), game] {
+    if (!bare) return;
+    if (game) {
+      gR.free();
+      if (gR.thingTex) rlUnloadTexture(gR.thingTex), gR.thingTex = 0;
+    }
+    gR.uid = uid, gR.ok = false;
+  });
+  if (w.light.empty()) return false;
+  auto n_ = std::make_shared<LowMap>();
+  LowMap& n = *n_;
+  n.uid = w.uid;
+  if (up.p) {
+    auto before = up.p->undo;
+    up.p->undo = [n_, before] {
+      n_->free();
+      if (before) before();
+    };
+  } else
+    gR.free(), gR.uid = w.uid, gR.ok = false;
+  auto picture = [&](unsigned LowMap::* to, Picture p, bool repeat, bool mips) {
+    up([n_, to, p = std::move(p), repeat, mips] { (*n_).*to = lowTexture(p, repeat, mips); });
+  };
+  auto mesh = [&](LowMap::Buf LowMap::* to, std::vector<LowVtx> v) { up([n_, to, v = std::move(v)] { lowUpload((*n_).*to, v); }); };
   const std::string dir = w.light + "/";
   Picture lp = loadPicture(dir + "light.jpg"), wp = loadPicture(dir + "way.jpg"), gl = loadPicture(dir + "ground.jpg"),
           gw = loadPicture(dir + "groundway.jpg"), sky = loadPicture(dir + "sky.jpg", 2);
   const RealLayout L = realLayout(w);
-  if (!lp || !wp || !gl || !gw || !sky) return;  // drawn like any other map then
-  if (!gR.shader) lowShader();
+  if (!lp || !wp || !gl || !gw || !sky) return false;  // drawn like any other map then
+  if (up.stopped()) return true;
+  up([] { if (!gR.shader) lowShader(); });
   {
     const ThingMesh m = thingMesh(w, L, {lp, wp, gl, gw}, 1);
     std::vector<LowVtx> v(m.v.size());
@@ -154,26 +180,28 @@ void lowBuild(const World& w) {
       }
       o.c[3] = 255, o.uv[0] = a.uv[0] / 65535.f, o.uv[1] = a.uv[1] / 65535.f, o.lm[0] = o.lm[1] = 0;
     }
-    gR.things.cells.clear(), lowCells(gR.things, v, 0, (int)v.size(), w.terrain.half);
-    lowUpload(gR.things, v);
-    if (!gR.thingTex && !v.empty()) {
-      Picture c = thingPicture(dir);
-      if (c) {
-        gR.thingTex = rlLoadTexture(c.px.data(), c.w, c.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
-        int k = 1;
-        rlGenTextureMipmaps(gR.thingTex, c.w, c.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, &k);
-        rlTextureParameters(gR.thingTex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
-        rlTextureParameters(gR.thingTex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR);
-      }
-    }
+    lowCells(n.things, v, 0, (int)v.size(), w.terrain.half);
+    const bool any = !v.empty();
+    mesh(&LowMap::things, std::move(v));
+    if (!gR.thingTex && any)
+      if (Picture c = thingPicture(dir))
+        up([c = std::move(c)] {
+          if (gR.thingTex) return;
+          gR.thingTex = rlLoadTexture(c.px.data(), c.w, c.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+          int k = 1;
+          rlGenTextureMipmaps(gR.thingTex, c.w, c.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, &k);
+          rlTextureParameters(gR.thingTex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
+          rlTextureParameters(gR.thingTex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR);
+        });
   }
-  if (lp.w != L.w || lp.h != L.h || wp.px.size() != lp.px.size()) return;
+  if (lp.w != L.w || lp.h != L.h || wp.px.size() != lp.px.size()) return false;
   double cube[256], curve[4096];
   for (int i = 0; i < 256; i++) cube[i] = i / 255. * (i / 255.) * (i / 255.) * 3;
   for (int i = 0; i < 4096; i++) curve[i] = std::cbrt(i / 4095.) * 255 + .5;
   auto pack = [&](double v) { return uint8_t(curve[clampv(int(v / kLowLight * 4095), 0, 4095)]); };
   const double sunK[3] = {kLowSun.x, kLowSun.y, kLowSun.z};
   for (auto& c : L.charts) {
+    if (up.stopped()) return true;
     const Face& F = w.faces[c.face];
     const double nl = std::max(0., dot(F.n, w.theme.sun));
     const int m = F.mat;
@@ -216,26 +244,23 @@ void lowBuild(const World& w) {
     for (int q = 0; q < 3; q++) mean[i][q] = std::max(s[q], .004);
     return p;
   };
-  for (unsigned& t : gR.tex)
-    if (t) rlUnloadTexture(t), t = 0;
-  for (unsigned* t : {&gR.light, &gR.ground, &gR.sky, &gR.detail})
-    if (*t) rlUnloadTexture(*t), *t = 0;
   for (int i = 0; i < kReals; i++) {
-    const Picture p = load(kRealNames[i], i, 512);
-    if (!p) return;
-    gR.tex[i] = lowTexture(p, true, true);
+    Picture p = load(kRealNames[i], i, 512);
+    if (!p) return false;
+    if (up.stopped()) return true;
+    up([n_, i, p = std::move(p)] { n_->tex[i] = lowTexture(p, true, true); });
   }
   Picture as = load("asphalt", 11, 512);
   const Picture soil = w.earth ? load("rubble", 10, 512) : Picture{}, gr = load("grass", 12, 256);
-  if (!as || !gr) return;
+  if (!as || !gr) return false;
   if (!w.earth)  // this grain lies over grass and gravel as well: the long cracks of asphalt have no business there
     for (size_t k = 0; k < as.px.size(); k++) {
       const double m = std::sqrt(mean[11][k % 3]) * 255;
       as.px[k] = uint8_t(clampv(m + (as.px[k] - m) * .6, m * .80, 255.));
     }
-  gR.light = lowTexture(lp, false, false);
+  picture(&LowMap::light, std::move(lp), false, false);
   const RealMesh m = realMesh(w, L);
-  std::copy(m.first, m.first + kReals + 1, gR.first);
+  std::copy(m.first, m.first + kReals + 1, n.first);
   std::vector<LowVtx> v(m.v.size());
   auto put = [](LowVtx& o, V3 p, double u, double t, double lu, double lt, double r, double g, double b) {
     o = {{(float)p.x, (float)p.y, (float)p.z},
@@ -249,9 +274,9 @@ void lowBuild(const World& w) {
     auto c = [&](int q) { return toLight(a.c[q]) / mean[k][q] / 4 * 255; };  // the shader multiplies by four again
     put(v[i], {a.p[0], a.p[1], a.p[2]}, a.uv[0] / w.tile[k], a.uv[1] / w.tile[k], a.lm[0], a.lm[1], c(0), c(1), c(2));
   }
-  gR.walls.cells.clear();
-  for (int i = 0; i < kReals; i++) lowCells(gR.walls, v, gR.first[i], gR.first[i + 1], std::min(w.terrain.half, w.size * 1.1));
-  lowUpload(gR.walls, v);
+  for (int i = 0; i < kReals; i++) lowCells(n.walls, v, n.first[i], n.first[i + 1], std::min(w.terrain.half, w.size * 1.1));
+  mesh(&LowMap::walls, std::move(v));
+  if (up.stopped()) return true;
   // The ground: colour of what covers it and its light in one picture, the grain of asphalt over it.
   const int G = 1024;
   const auto cover = groundCover(w, G);
@@ -306,9 +331,10 @@ void lowBuild(const World& w) {
   for (int y = 0; y < 2; y++)
     for (int x = 0; x < 2; x++)
       for (int q = 0; q < 3; q++) base.px[(size_t(y) * G + x) * 3 + q] = pack(4 * std::max(std::pow(rimColour[q] / 255., 3) * kLowLight, 1e-3) + 1);
-  gR.ground = lowTexture(base, false, true);
+  picture(&LowMap::ground, std::move(base), false, true);
+  if (up.stopped()) return true;
   const int grain = w.earth ? 10 : 11;
-  gR.detail = lowTexture(w.earth ? soil : as, true, true);
+  picture(&LowMap::detail, w.earth ? soil : as, true, true);
   const double haze[3] = {.62, .70, .76};
   double hz[3] = {}, cnt = 0;
   for (int y = int(sky.h * .84); y < int(sky.h * .88); y++)
@@ -317,7 +343,7 @@ void lowBuild(const World& w) {
         const double c = sky.px[(size_t(y) * sky.w + x) * 3 + q] / 255.;
         hz[q] += std::min(c * c * 4, 1.5);
       }
-  for (int q = 0; q < 3; q++) gR.haze[q] = float(cnt ? hz[q] / cnt : haze[q]);
+  for (int q = 0; q < 3; q++) n.haze[q] = float(cnt ? hz[q] / cnt : haze[q]);
   std::vector<LowVtx> fl;
   const Terrain& t = w.terrain;
   auto G4 = [&](V3 a, V3 b, V3 c, V3 d) {
@@ -339,7 +365,7 @@ void lowBuild(const World& w) {
     V3 rim, lamp;  // light of the ground picture there, and in the bright point hidden under the edge of the land
     const uint8_t* o = &rimColour[0];
     for (int q = 0; q < 3; q++) rim[q] = std::max(std::pow(o[q] / 255., 3) * kLowLight, 1e-3), lamp[q] = 4 * rim[q] + 1;
-    gR.near_ = (int)fl.size();
+    n.near_ = (int)fl.size();
     for (auto& a : landMesh(w, 1)) {
       LowVtx v2;
       double c[3];
@@ -352,8 +378,8 @@ void lowBuild(const World& w) {
       fl.push_back(v2);
     }
   }
-  gR.floor.cells.clear(), lowCells(gR.floor, fl, 0, gR.near_, w.terrain.half), lowCells(gR.floor, fl, gR.near_, (int)fl.size(), 1050);
-  lowUpload(gR.floor, fl);
+  lowCells(n.floor, fl, 0, n.near_, w.terrain.half), lowCells(n.floor, fl, n.near_, (int)fl.size(), 1050);
+  mesh(&LowMap::floor, std::move(fl));
   std::vector<LowVtx> d;
   const double turn = w.theme.skySun / 360 + std::atan2(w.theme.sun.y, w.theme.sun.x) / (2 * kPi);
   const int N = 40, R = 14;
@@ -369,14 +395,22 @@ void lowBuild(const World& w) {
       const LowVtx a = P(0, 0), b = P(1, 0), c = P(1, 1), e = P(0, 1);
       for (auto& q : {a, b, c, a, c, e}) d.push_back(q);
     }
-  lowUpload(gR.dome, d);
-  gR.sky = lowTexture(sky, false, false);
-  rlTextureParameters(gR.sky, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_REPEAT);
-  if (!gR.white) {
-    const uint8_t one[4] = {255, 255, 255, 255};
-    gR.white = rlLoadTexture(one, 1, 1, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
-  }
-  gR.ok = true;
+  mesh(&LowMap::dome, std::move(d));
+  up([n_, sky = std::move(sky)] {
+    n_->sky = lowTexture(sky, false, false);
+    rlTextureParameters(n_->sky, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_REPEAT);
+    if (!gR.white) {
+      const uint8_t one[4] = {255, 255, 255, 255};
+      gR.white = rlLoadTexture(one, 1, 1, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+    }
+  });
+  up.take([n_] {
+    gR.free();
+    static_cast<LowMap&>(gR) = std::move(*n_);
+    *n_ = {};
+    gR.ok = true;
+  });
+  return true;
 }
 void lowDraw(const World& w) {
   // The camera answers to how bright the view is, like the one of the other levels. Reading the picture back would make a small
@@ -426,7 +460,7 @@ void lowDraw(const World& w) {
     const float a[3] = {(float)e.x, (float)e.y, (float)e.z}, p[4] = {(float)dist, (float)mul, (float)most, 0};
     rlSetUniform(gR.eye, a, RL_SHADER_UNIFORM_VEC3, 1), rlSetUniform(gR.params, p, RL_SHADER_UNIFORM_VEC4, 1);
   };
-  auto draw = [&](const decltype(gR.walls)& b, int from, int n, unsigned colour, unsigned light) {
+  auto draw = [&](const LowMap::Buf& b, int from, int n, unsigned colour, unsigned light) {
     if (!n) return;
     rlActiveTextureSlot(1), rlEnableTexture(light);
     rlActiveTextureSlot(0), rlEnableTexture(colour);

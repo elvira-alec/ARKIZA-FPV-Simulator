@@ -61,6 +61,9 @@ struct LandVtx {
 };
 std::vector<LandVtx> landMesh(const World&, int detail);  // triangles; 0 fine, 1 for weak computers
 std::vector<uint8_t> groundCover(const World&, int n);         // RGBA: asphalt, gravel, grass, puddles; n by n, whole terrain
+// A thread that must not take time away from the pictures. Threads started by it ask for calm() and do the same.
+bool calm();
+void calmDown();
 double softNoise(double x, double y, uint32_t seed);  // 0 to 1, smooth
 extern const char* const kRealNames[kReals];
 }  // namespace fpv

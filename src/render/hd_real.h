@@ -278,22 +278,16 @@ struct IceSpot {  // where a piece of wall lies in the finished picture
   int page = 0;
   bool pane = false;
 };
-struct RealGL {
+struct RealMapGL {  // of one map
   uint32_t uid = 0, shape = 0;
   int size = 0;
   std::string dir;
-  Prog wall, ground, sky, eye, thing, far_, grass;
-  Prog traced[5];  // wall, thing, ground, land and grass again, for hd_trace.h
-  Tex things;
   GLuint tvao = 0, tvbo = 0;
   int tn = 0, solid = 0;
-  Tex open;  // how far the camera has opened up
-  bool fresh = true;
   GLuint vao = 0, vbo = 0, colour = 0, relief = 0;
   int rel = 0;  // detail of the broken edges
   bool iced = false, thin = false;  // frozen, see hd_frozen.h; the relief pictures are only small copies
   Relief keep;
-  Prog pane;
   GLuint gvao = 0, gvbo = 0;
   int gn = 0;  // panes
   RealLayout keepL;
@@ -301,95 +295,143 @@ struct RealGL {
   GLuint ice = 0, tone = 0;
   double iceDens = 0, iceGround = 0;
   int icePage = 0, icePages = 0;
-  bool noIce = false;  // no room for it on this graphics card
   std::shared_ptr<std::vector<IceSpot>> spots;
   std::vector<ReliefCell> cells;
   Tex light, way, gLight, gWay, cover, pano;
   float mean[13][3] = {}, edge[3] = {};
-  float skyTop[3], skyLow[3], fog[3];
+  float skyTop[3] = {}, skyLow[3] = {}, fog[3] = {};
   float turn = 0, wear = 1, dado = 1, tile[13] = {};
   std::vector<Buf> land;
+  void freeShapes() {
+    for (GLuint* v : {&vao, &tvao, &gvao}) glDeleteVertexArrays(1, v), *v = 0;
+    for (GLuint* b : {&vbo, &tvbo, &gvbo}) glDeleteBuffers(1, b), *b = 0;
+    for (Tex* t : {&light, &way, &gLight, &gWay, &cover, &pano}) drop(*t);
+    for (auto& b : land) b.free();
+    land.clear(), cells.clear(), tn = solid = gn = 0;
+  }
+  void free() {
+    freeShapes();
+    for (GLuint* t : {&colour, &relief, &ice, &tone}) glDeleteTextures(1, t), *t = 0;
+    size = 0, uid = 0, iced = thin = false, dir.clear(), keep = {}, keepL = {}, spots.reset();
+  }
+};
+struct RealGL : RealMapGL {
+  Prog wall, ground, sky, eye, thing, far_, grass, pane;
+  Prog traced[5];  // wall, thing, ground, land and grass again, for hd_trace.h
+  Tex things;
+  Tex open;  // how far the camera has opened up
+  bool fresh = true;
+  bool noIce = false;  // no room for it on this graphics card
 } R;
 const char* const kLayer[13] = {"concrete", "floor", "plaster", "office", "brick",   "rust", "sheet",
                                 "wood",     "tiles", "roof",    "rubble", "asphalt", "grass"};
 bool realMap(const World& w) { return !w.light.empty(); }
-int iceBudget() {  // millions of pixels
-  if (S.o.frozen) return S.o.frozen;
-  if ((!S.o.rayMirrors && !S.o.rayLight) || R.noIce) return 0;
+int iceBudget(const HdOptions& o = S.o) {  // millions of pixels
+  if (o.frozen) return o.frozen;
+  if ((!o.rayMirrors && !o.rayLight) || R.noIce) return 0;
   static const char* e = std::getenv("FPV_FROZEN");
   return e ? atoi(e) : 200;
 }
-int iceKind() { return S.o.frozen ? 2 + S.o.frozen : 1000 + iceBudget(); }
-Tex picture(const std::string& f, bool repeatX, int internal = GL_RGB8) {
-  Picture p = loadPicture(f);
-  if (!p) throw std::runtime_error("cannot read " + f);
-  Tex t = tex(p.w, p.h, internal, GL_RGB, GL_UNSIGNED_BYTE, p.px.data(), true, false);
-  glGenerateMipmap(GL_TEXTURE_2D);
-  if (repeatX) {
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-  }
-  return t;
-}
+int iceKind(const HdOptions& o = S.o) { return o.frozen ? 2 + o.frozen : 1000 + iceBudget(o); }
 void paneAttribs(int stride) {
   auto at = [&](GLuint i, int n, GLenum type, bool n_, size_t o) { glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, n_, stride, (void*)o); };
   at(0, 3, GL_FLOAT, false, offsetof(GlassVtx, p)), at(1, 3, GL_BYTE, true, offsetof(GlassVtx, n)), at(2, 3, GL_BYTE, true, offsetof(GlassVtx, t));
   at(3, 4, GL_FLOAT, false, offsetof(GlassVtx, uv)), at(4, 1, GL_FLOAT, false, offsetof(GlassVtx, seed)), at(5, 4, GL_UNSIGNED_BYTE, true, offsetof(GlassVtx, e));
 }
-void realPanes(const std::vector<GlassVtx>& g) {
-  R.gn = (int)g.size();
-  if (!R.gn) return;
-  if (!R.pane.id) {
-    using namespace glsl;
-    const std::string C = kCommon;
-    std::string VC = C;
-    for (size_t q; (q = VC.find("gl_FragCoord")) != std::string::npos;) VC.replace(q, 12, "vec4(0.)");
-    R.pane = link(VC + kPaneV, C + kRealSun + kRealLight + kPaneF);
-  }
-  if (!R.gvao) glGenVertexArrays(1, &R.gvao), glGenBuffers(1, &R.gvbo);
-  glBindVertexArray(R.gvao), glBindBuffer(GL_ARRAY_BUFFER, R.gvbo);
-  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(g.size() * sizeof(GlassVtx)), g.data(), GL_STATIC_DRAW);
-  paneAttribs(sizeof(GlassVtx));
-}
-void realBuild(const World& w) {
+// Programs for these maps, each as a piece of work of its own.
+template <class F>
+void realPrograms(F each) {
   using namespace glsl;
-  if (!R.wall.id) {
-    const std::string C = kCommon;
-    std::string VC = C;
-    for (size_t q; (q = VC.find("gl_FragCoord")) != std::string::npos;) VC.replace(q, 12, "vec4(0.)");
-    R.wall = link(VC + kRealV, C + kRealSun + kRealLight + kRealF), R.ground = link(VC + kRealGroundV, C + kRealSun + kRealLight + kRealGroundF);
-    R.thing = link(VC + kThingV, C + kRealSun + kRealLight + kThingF);
-    R.grass = link(VC + kRealGrassV, C + kRealSun + kRealGrassF);
-    R.eye = link(kFull, C + kRealEyeF), R.open = tex(1, 1, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false);
-    R.far_ = link(VC + kRealFarV, C + kRealSun + kRealLight + kRealFarF);
-    R.sky = link(kFull, C + kRealSun + kRealLight + kRealSkyF);
-  }
-  const int size = S.o.texSize <= 512 ? 512 : 1024;
+  if (R.wall.id) return;
+  static const std::string C = kCommon;
+  static const std::string VC = [] {
+    std::string v = C;
+    for (size_t q; (q = v.find("gl_FragCoord")) != std::string::npos;) v.replace(q, 12, "vec4(0.)");
+    return v;
+  }();
+  each([] { if (!R.ground.id) R.ground = link(VC + kRealGroundV, C + kRealSun + kRealLight + kRealGroundF); });
+  each([] { if (!R.thing.id) R.thing = link(VC + kThingV, C + kRealSun + kRealLight + kThingF); });
+  each([] { if (!R.grass.id) R.grass = link(VC + kRealGrassV, C + kRealSun + kRealGrassF); });
+  each([] { if (!R.eye.id) R.eye = link(kFull, C + kRealEyeF), R.open = tex(1, 1, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false); });
+  each([] { if (!R.far_.id) R.far_ = link(VC + kRealFarV, C + kRealSun + kRealLight + kRealFarF); });
+  each([] { if (!R.sky.id) R.sky = link(kFull, C + kRealSun + kRealLight + kRealSkyF); });
+  each([] { if (!R.pane.id) R.pane = link(VC + kPaneV, C + kRealSun + kRealLight + kPaneF); });
+  each([] { if (!R.wall.id) R.wall = link(VC + kRealV, C + kRealSun + kRealLight + kRealF); });
+}
+using Real = std::shared_ptr<RealMapGL>;
+// A large block of corners goes over in parts of four megabytes.
+template <class T>
+void bigBuffer(const Upload& up, const Real& to, GLuint RealMapGL::* vao, GLuint RealMapGL::* vbo, std::vector<T> v, void (*attribs)()) {
+  auto d = std::make_shared<std::vector<T>>(std::move(v));
+  const size_t all = d->size() * sizeof(T), part = size_t(4) << 20;
+  up([=] {
+    glGenVertexArrays(1, &((*to).*vao)), glGenBuffers(1, &((*to).*vbo));
+    glBindVertexArray((*to).*vao), glBindBuffer(GL_ARRAY_BUFFER, (*to).*vbo);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(all), nullptr, GL_STATIC_DRAW);
+    attribs();
+    glBindVertexArray(0);
+  });
+  for (size_t at = 0; at < all; at += part)
+    up([=] {
+      glBindBuffer(GL_ARRAY_BUFFER, (*to).*vbo);
+      glBufferSubData(GL_ARRAY_BUFFER, GLintptr(at), GLsizeiptr(std::min(part, all - at)), (const char*)d->data() + at);
+      glBindBuffer(GL_ARRAY_BUFFER, 0);
+    });
+}
+struct Small {  // what the graphics card gets: two thirds of the size
+  float p[3], uv[2];
+  uint16_t lm[2], edge[4];
+  int8_t n[4], t[4];
+  uint8_t c[4], m[4];
+};
+void smallAttribs() {
+  auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
+    glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, sizeof(Small), (void*)o);
+  };
+  at(0, 3, GL_FLOAT, false, offsetof(Small, p)), at(1, 2, GL_FLOAT, false, offsetof(Small, uv)),
+      at(2, 2, GL_UNSIGNED_SHORT, true, offsetof(Small, lm));
+  at(3, 4, GL_UNSIGNED_SHORT, true, offsetof(Small, edge)), at(4, 3, GL_BYTE, true, offsetof(Small, n)),
+      at(6, 3, GL_BYTE, true, offsetof(Small, t));
+  at(7, 4, GL_UNSIGNED_BYTE, true, offsetof(Small, c)), at(8, 4, GL_UNSIGNED_BYTE, true, offsetof(Small, m));
+  glDisableVertexAttribArray(5), glVertexAttrib4f(5, 0, 0, 0, 0);  // tells the shadow pass that nothing here has holes
+}
+void thingAttribs() {
+  auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
+    glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, sizeof(ThingVtx), (void*)o);
+  };
+  at(0, 3, GL_FLOAT, false, 0), at(1, 4, GL_BYTE, true, offsetof(ThingVtx, n)), at(2, 2, GL_UNSIGNED_SHORT, true, offsetof(ThingVtx, uv));
+  at(3, 4, GL_UNSIGNED_BYTE, true, offsetof(ThingVtx, e));
+}
+int relief(const HdOptions& o) { return iceBudget(o) ? iceKind(o) : o.fine > 2 ? 2 : o.fine ? 0 : 1; }
+uint32_t shapeOf(const World& w) {
   uint32_t shape = 2166136261u;  // the same map loaded once more keeps its frozen picture
   for (auto& f : w.faces)
     for (uint32_t v : {uint32_t(int(f.d * 512)), uint32_t(int(f.n.x * 99)) ^ uint32_t(int(f.n.y * 99)) << 12, uint32_t(f.c.r | f.c.g << 8 | f.c.b << 16 | f.mat << 24)}) shape = (shape ^ v) * 16777619u;
-  if (R.uid && R.uid != w.uid && R.iced && R.shape == shape && R.dir == w.light + "/" && R.rel == iceKind()) R.uid = w.uid;
-  if (R.thin && (!S.o.frozen || R.uid != w.uid || R.rel != 2 + S.o.frozen)) R.thin = false, R.size = 0, R.uid = 0;
-  const std::string dir = w.light + "/";
-  if (R.size != size || R.dir != dir) {
-    R.size = size, R.dir = dir;
-    for (GLuint* t : {&R.colour, &R.relief}) {
-      if (*t) glDeleteTextures(1, t);
-      glGenTextures(1, t);
-      glActiveTexture(GL_TEXTURE0);
-      glBindTexture(GL_TEXTURE_2D_ARRAY, *t);
-      glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, t == &R.colour ? GL_SRGB8 : GL_RGB8, size, size, 13, 0, GL_RGB, GL_UNSIGNED_BYTE,
-                   nullptr);
-      glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  return shape;
+}
+// Everything of a map for the graphics card. photos: the photographs of the surfaces are there already.
+void realMake(const World& w, const HdOptions& o, bool photos, const Real& to, const Upload& up) {
+  auto step = [&](double x) {
+    if (!up.p) loadStep(x);
+    return !up.stopped();
+  };
+  RealMapGL& n = *to;
+  const int size = o.texSize <= 512 ? 512 : 1024;
+  n.uid = w.uid, n.shape = shapeOf(w), n.rel = relief(o), n.size = size, n.dir = w.light + "/";
+  const std::string& dir = n.dir;
+  if (!photos)
+    for (bool relief : {false, true}) {
       std::vector<Picture> pics(13);
       std::vector<std::thread> th;
       std::atomic<int> next{0};
-      for (int k = 0; k < clampv((int)std::thread::hardware_concurrency(), 1, 6); k++)
-        th.emplace_back([&, relief = t == &R.relief] {
+      const bool quiet = calm();
+      for (int k = 0; k < clampv((int)std::thread::hardware_concurrency() - quiet, 1, 6); k++)
+        th.emplace_back([&, &relief = relief] {
+          if (quiet) calmDown();
           for (int i; (i = next++) < 13;) {
-            Picture p = loadPicture(dir + kLayer[i] + (relief ? "_n.jpg" : ".jpg"));
+            Picture p = loadPicture(n.dir + kLayer[i] + (relief ? "_n.jpg" : ".jpg"));
             if (!p) continue;
-            if (p.w > size) p = loadPicture(dir + kLayer[i] + (relief ? "_n.jpg" : ".jpg"), p.w / size);
+            if (p.w > size) p = loadPicture(n.dir + kLayer[i] + (relief ? "_n.jpg" : ".jpg"), p.w / size);
             if (p.w < size) {  // smaller pictures are enlarged softly
               Picture b;
               b.w = b.h = size, b.px.resize(size_t(size) * size * 3);
@@ -410,45 +452,45 @@ void realBuild(const World& w) {
           }
         });
       for (auto& x : th) x.join();
+      if (!step(relief ? .54 : .42)) return;
+      GLuint RealMapGL::* t = relief ? &RealMapGL::relief : &RealMapGL::colour;
+      up([to, t, size, relief] {
+        glGenTextures(1, &((*to).*t));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, (*to).*t);
+        for (int m = 0; size >> m; m++)
+          glTexImage3D(GL_TEXTURE_2D_ARRAY, m, relief ? GL_RGB8 : GL_SRGB8, size >> m, size >> m, 13, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        GLfloat most = 1;
+        const char* gpu = (const char*)glGetString(GL_RENDERER);
+        const bool software = gpu && (strstr(gpu, "llvmpipe") || strstr(gpu, "softpipe"));
+        glGetFloatv(0x84FF, &most);
+        if (glGetError() == GL_NO_ERROR && most > 1 && !software)
+          glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(size > 512 ? 8.f : 4.f, most));
+      });
       for (int i = 0; i < 13; i++) {
-        loadStep((t == &R.colour ? .42 : .54) + i * .008);
         if (!pics[i]) throw std::runtime_error(std::string("cannot read ") + dir + kLayer[i]);
-        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, GL_RGB, GL_UNSIGNED_BYTE, pics[i].px.data());
-        if (t == &R.colour)
+        if (!relief)
           for (int q = 0; q < 3; q++) {
             double s = 0;
             int c = 0;
             for (size_t k = size_t(q); k < pics[i].px.size(); k += 3 * 97) s += lin(pics[i].px[k]), c++;
-            R.mean[i][q] = float(std::max(s / c, .004));
+            n.mean[i][q] = float(std::max(s / c, .004));
           }
+        up([to, t, size, i, px = std::move(pics[i].px)] {
+          glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D_ARRAY, (*to).*t);
+          glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+          glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+        });
       }
-      glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-      GLfloat most = 1;
-      const char* gpu = (const char*)glGetString(GL_RENDERER);
-      const bool software = gpu && (strstr(gpu, "llvmpipe") || strstr(gpu, "softpipe"));
-      glGetFloatv(0x84FF, &most);
-      if (glGetError() == GL_NO_ERROR && most > 1 && !software)
-        glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(size > 512 ? 8.f : 4.f, most));
+      up([to, t] { glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D_ARRAY, (*to).*t), glGenerateMipmap(GL_TEXTURE_2D_ARRAY); });
     }
-  }
-  const int rel = iceBudget() ? iceKind() : S.o.fine > 2 ? 2 : S.o.fine ? 0 : 1;
-  if (R.uid == w.uid && R.rel == rel) return;
-  R.uid = w.uid, R.shape = shape, R.rel = rel, R.fresh = true;
-  loadStep(.65);
+  if (!step(.65)) return;
   const RealLayout L = realLayout(w);
-  Relief m = buildRelief(w, L, S.o.fine ? 0 : 1, S.o.fine > 2 || S.o.frozen);
-  R.cells = std::move(m.cells), R.iced = false;
-  if (!R.vao) glGenVertexArrays(1, &R.vao), glGenBuffers(1, &R.vbo);
-  glBindVertexArray(R.vao);
-  glBindBuffer(GL_ARRAY_BUFFER, R.vbo);
-  struct Small {  // what the graphics card gets: two thirds of the size
-    float p[3], uv[2];
-    uint16_t lm[2], edge[4];
-    int8_t n[4], t[4];
-    uint8_t c[4], m[4];
-  };
+  Relief m = buildRelief(w, L, o.fine ? 0 : 1, o.fine > 2 || o.frozen);
+  if (up.stopped()) return;
+  n.cells = std::move(m.cells);
   std::vector<Small> sv(m.v.size());
   for (size_t i = 0; i < sv.size(); i++) {
     const RealVtx& a = m.v[i];
@@ -457,57 +499,45 @@ void realBuild(const World& w) {
     for (int k = 0; k < 2; k++) o.lm[k] = uint16_t(clampv(a.lm[k], 0.f, 1.f) * 65535 + .5f);
     for (int k = 0; k < 4; k++) o.edge[k] = uint16_t(clampv(a.edge[k], 0.f, 1.f) * 65535 + .5f);  // one metre and more are the same
   }
-  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(sv.size() * sizeof(Small)), sv.data(), GL_STATIC_DRAW);
-  realPanes(S.o.frozen ? std::vector<GlassVtx>{} : m.glass);
-  glBindVertexArray(R.vao), glBindBuffer(GL_ARRAY_BUFFER, R.vbo);
-  if (iceBudget()) R.keep.v = std::move(m.v), R.keep.glass = std::move(m.glass), R.keepL = L;
-  else if (R.ice) glDeleteTextures(1, &R.ice), glDeleteTextures(1, &R.tone), R.ice = R.tone = 0;
-  const int s = sizeof(Small);
-  auto at = [&](int i, int n, GLenum type, bool norm_, size_t o) {
-    glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, s, (void*)o);
-  };
-  at(0, 3, GL_FLOAT, false, offsetof(Small, p)), at(1, 2, GL_FLOAT, false, offsetof(Small, uv)),
-      at(2, 2, GL_UNSIGNED_SHORT, true, offsetof(Small, lm));
-  at(3, 4, GL_UNSIGNED_SHORT, true, offsetof(Small, edge)), at(4, 3, GL_BYTE, true, offsetof(Small, n)),
-      at(6, 3, GL_BYTE, true, offsetof(Small, t));
-  at(7, 4, GL_UNSIGNED_BYTE, true, offsetof(Small, c)), at(8, 4, GL_UNSIGNED_BYTE, true, offsetof(Small, m));
-  glDisableVertexAttribArray(5), glVertexAttrib4f(5, 0, 0, 0, 0);  // tells the shadow pass that nothing here has holes
-  if (!R.tvao) glGenVertexArrays(1, &R.tvao), glGenBuffers(1, &R.tvbo);
-  const ThingMesh tm = thingMesh(w, L,
-                                 {loadPicture(dir + "light.jpg"), loadPicture(dir + "way.jpg"), loadPicture(dir + "ground.jpg"),
-                                  loadPicture(dir + "groundway.jpg")},
-                                 S.o.texSize <= 512);
-  R.tn = (int)tm.v.size(), R.solid = tm.solid;
-  loadStep(.85);
-  glBindVertexArray(R.tvao);
-  glBindBuffer(GL_ARRAY_BUFFER, R.tvbo);
-  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(tm.v.size() * sizeof(ThingVtx)), tm.v.data(), GL_STATIC_DRAW);
-  const int ts = sizeof(ThingVtx);
-  auto tat = [&](int i, int n, GLenum type, bool norm_, size_t o) {
-    glEnableVertexAttribArray(i), glVertexAttribPointer(i, n, type, norm_, ts, (void*)o);
-  };
-  tat(0, 3, GL_FLOAT, false, 0), tat(1, 4, GL_BYTE, true, offsetof(ThingVtx, n)),
-      tat(2, 2, GL_UNSIGNED_SHORT, true, offsetof(ThingVtx, uv));
-  tat(3, 4, GL_UNSIGNED_BYTE, true, offsetof(ThingVtx, e));
-  if (R.tn && !R.things.id) {
-    const Picture c = thingPicture(dir);
-    R.things = tex(c.w, c.h, GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE, c.px.data(), true, false);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR),
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 5);
+  bigBuffer(up, to, &RealMapGL::vao, &RealMapGL::vbo, std::move(sv), smallAttribs);
+  if (!o.frozen && !m.glass.empty()) {
+    n.gn = (int)m.glass.size();
+    bigBuffer(up, to, &RealMapGL::gvao, &RealMapGL::gvbo, m.glass, +[] { paneAttribs(sizeof(GlassVtx)); });
   }
-  glBindVertexArray(0);
-  for (Tex* t : {&R.light, &R.way, &R.gLight, &R.gWay, &R.cover, &R.pano}) drop(*t);
+  if (iceBudget(o)) n.keep.v = std::move(m.v), n.keep.glass = std::move(m.glass), n.keepL = L;
+  const Picture light = loadPicture(dir + "light.jpg"), way = loadPicture(dir + "way.jpg"), gLight = loadPicture(dir + "ground.jpg"),
+                gWay = loadPicture(dir + "groundway.jpg");
+  if (!gLight || !gWay) throw std::runtime_error("cannot read " + dir + "ground.jpg");
+  ThingMesh tm = thingMesh(w, L, {light, way, gLight, gWay}, o.texSize <= 512);
+  n.tn = (int)tm.v.size(), n.solid = tm.solid;
+  if (!step(.85)) return;
+  bigBuffer(up, to, &RealMapGL::tvao, &RealMapGL::tvbo, std::move(tm.v), thingAttribs);
+  if (n.tn && !R.things.id)
+    up([c = thingPicture(dir)] {
+      if (R.things.id) return;
+      R.things = tex(c.w, c.h, GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE, c.px.data(), true, false);
+      glGenerateMipmap(GL_TEXTURE_2D);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR),
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 5);
+    });
+  auto picture = [&](Tex RealMapGL::* t, Picture p, bool repeatX) {
+    up([to, t, repeatX, p = std::move(p)] {
+      (*to).*t = tex(p.w, p.h, GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE, p.px.data(), true, false);
+      glGenerateMipmap(GL_TEXTURE_2D);
+      if (!repeatX) return;
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    });
+  };
   std::ifstream kf(dir + "light.txt");
   uint32_t key = 0;
   kf >> key;
   if (key == L.key)
-    R.light = picture(dir + "light.jpg", false), R.way = picture(dir + "way.jpg", false);
+    picture(&RealMapGL::light, light, false), picture(&RealMapGL::way, way, false);
   else {  // the shapes changed since the light was worked out: even light is better than wrong light
     fprintf(stderr, "%slight.jpg does not fit this map any more, run tools/bake.sh\n", dir.c_str());
-    const uint8_t e[3] = {80, 80, 82}, f[3] = {128, 128, 255};
-    R.light = tex(1, 1, GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE, e, true, false),
-    R.way = tex(1, 1, GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE, f, true, false);
+    const Picture e{1, 1, {80, 80, 82}}, f{1, 1, {128, 128, 255}};
+    picture(&RealMapGL::light, e, false), picture(&RealMapGL::way, f, false);
   }
   {
     std::vector<Vtx> v;
@@ -515,13 +545,13 @@ void realBuild(const World& w) {
       auto c = [&](int q) { return uint8_t(clampv(std::sqrt((double)a.c[q]), 0., 1.) * 255 + .5); };
       v.push_back(vertex(a.p, a.n, {1, 0, 0}, 0, 0, 0, {c(0), c(1), c(2)}, 0, uint8_t(a.wild * 255 + .5)));
     }
-    for (auto& b : R.land) b.free();
-    R.land = {upload(v)};
+    up([to, v = std::move(v)] { to->land = {upload(v)}; });
   }
-  R.gLight = picture(dir + "ground.jpg", false), R.gWay = picture(dir + "groundway.jpg", false);
-  R.cover = tex(1024, 1024, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, groundCover(w, 1024).data(), true, false);
-  R.pano = picture(dir + "sky.jpg", true);
-  const Picture sky = loadPicture(dir + "sky.jpg"), gl = loadPicture(dir + "ground.jpg");
+  picture(&RealMapGL::gLight, gLight, false), picture(&RealMapGL::gWay, gWay, false);
+  up([to, c = groundCover(w, 1024)] { to->cover = tex(1024, 1024, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, c.data(), true, false); });
+  const Picture sky = loadPicture(dir + "sky.jpg"), &gl = gLight;
+  if (!sky) throw std::runtime_error("cannot read " + dir + "sky.jpg");
+  picture(&RealMapGL::pano, sky, true);
   auto mean = [](const Picture& p, double y0, double y1, double scale, float* o) {
     double c[3] = {}, k = 0;
     for (int y = int(y0 * p.h); y < int(y1 * p.h); y++)
@@ -532,20 +562,40 @@ void realBuild(const World& w) {
         }
     for (int q = 0; q < 3; q++) o[q] = float(c[q] / k);
   };
-  mean(sky, 0, .4, 4, R.skyTop), mean(sky, .60, .82, 4, R.skyLow), mean(sky, .84, .88, 4, R.fog), mean(gl, 0, .03, 3, R.edge);
+  mean(sky, 0, .4, 4, n.skyTop), mean(sky, .60, .82, 4, n.skyLow), mean(sky, .84, .88, 4, n.fog), mean(gl, 0, .03, 3, n.edge);
   const V3 sun = w.theme.sun;
-  std::copy(w.tile, w.tile + 13, R.tile), R.wear = (float)w.wear, R.dado = w.dado;
-  R.turn = float(w.theme.skySun / 360 + std::atan2(sun.y, sun.x) / (2 * kPi));
+  std::copy(w.tile, w.tile + 13, n.tile), n.wear = (float)w.wear, n.dado = w.dado;
+  n.turn = float(w.theme.skySun / 360 + std::atan2(sun.y, sun.x) / (2 * kPi));
+}
+// It takes the place of the map before.
+void realTake(RealMapGL& n) {
+  const bool photos = !n.colour;
+  if (photos) std::swap(n.colour, R.colour), std::swap(n.relief, R.relief), std::copy(R.mean[0], R.mean[0] + 39, n.mean[0]);
+  R.RealMapGL::free();
+  static_cast<RealMapGL&>(R) = std::move(n);
+  n = {};
+  R.fresh = true;
+}
+void realBuild(const World& w) {
+  realPrograms([](auto f) { f(); });
+  const int size = S.o.texSize <= 512 ? 512 : 1024, rel = relief(S.o);
+  const std::string dir = w.light + "/";
+  if (R.uid && R.uid != w.uid && R.iced && R.dir == dir && R.rel == iceKind() && R.shape == shapeOf(w)) R.uid = w.uid;
+  if (R.uid == w.uid && R.rel == rel && R.size == size && R.dir == dir) return;
+  const bool photos = R.colour && !R.thin && R.size == size && R.dir == dir;
+  if (photos)
+    R.freeShapes();
+  else
+    R.RealMapGL::free();
+  if (R.ice) glDeleteTextures(1, &R.ice), glDeleteTextures(1, &R.tone), R.ice = R.tone = 0;
+  const auto n = std::make_shared<RealMapGL>();
+  realMake(w, S.o, photos, n, {});
+  realTake(*n);
 }
 void realFree() {  // the game look needs none of it, and it is most of the video memory
   if (!R.colour) return;
-  glDeleteTextures(1, &R.colour), glDeleteTextures(1, &R.relief);
-  for (Tex* t : {&R.light, &R.way, &R.gLight, &R.gWay, &R.cover, &R.pano, &R.things}) drop(*t);
-  for (auto& b : R.land) b.free();
-  R.land.clear();
-  for (GLuint* v : {&R.vao, &R.tvao, &R.gvao}) glDeleteVertexArrays(1, v), *v = 0;
-  for (GLuint* b : {&R.vbo, &R.tvbo, &R.gvbo}) glDeleteBuffers(1, b), *b = 0;
-  R.colour = R.relief = 0, R.size = 0, R.uid = 0, R.cells.clear(), R.tn = R.solid = R.gn = 0;
+  R.RealMapGL::free();
+  drop(R.things);
 }
 void realFrame(FrameData& fr) {
   for (int i = 0; i < 3; i++) fr.skyTop[i] = R.skyTop[i], fr.skyLow[i] = R.skyLow[i], fr.fogCol[i] = R.fog[i];

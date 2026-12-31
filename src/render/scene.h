@@ -1,6 +1,9 @@
 // Flat-shaded scene drawing on top of rlgl only, so the desktop client and the headless
 // HOST_RENDER worker share exactly the same code.
 #pragma once
+#include <atomic>
+#include <functional>
+#include <memory>
 #include <deque>
 #include "osd.h"
 #include "physics.h"
@@ -57,7 +60,44 @@ struct WorldStats {
   int ground, props, shadow, drawn;
 };  // triangles; drawn = in the last frame
 WorldStats worldStats();
+// A map made ready while another one is on the screen. All the thinking happens on a thread of its own, what must be handed
+// to the graphics card is noted down and done a little in every picture, and the new map appears when all of it is there.
+struct ScenePrep {
+  std::function<void(ScenePrep&, const World&)> work;  // for the thread
+  std::vector<std::function<void()>> gl;               // for the pictures
+  std::vector<std::function<void()>> last;             // takes the place of the old map
+  std::function<void()> undo;
+  size_t at = 0;
+  std::atomic<bool> stop{false};
+};
+std::shared_ptr<ScenePrep> newScene();       // notes the graphics settings of this moment
+// Goes on for so long. True: all of it is there, and with take beginScene shows the world without a wait from now on.
+bool uploadScene(ScenePrep&, double ms, bool take = true);
+void dropScene(ScenePrep&);                  // not wanted any more
+bool sceneHas(const World&);                 // beginScene would show it without a wait
+// Hands work on, or does it at once when nobody prepares anything.
+struct Upload {
+  ScenePrep* p = nullptr;
+  template <class F>
+  void operator()(F&& f) const {
+    if (p)
+      p->gl.emplace_back(std::forward<F>(f));
+    else
+      f();
+  }
+  template <class F>
+  void take(F&& f) const {  // the step to the new map, once everything is there
+    if (p)
+      p->last.emplace_back(std::forward<F>(f));
+    else
+      f();
+  }
+  bool stopped() const { return p && p->stop; }
+};
+void keepPainted(World&& own, uint32_t of);  // the game look of the map with that uid, worked out already
 struct SceneHooks {  // the enhanced renderer takes over the world when it is set and says yes
+  std::shared_ptr<ScenePrep> (*prepare)() = nullptr;  // null while it is switched off
+  bool (*has)(const World&) = nullptr;                   // this map is on the graphics card
   bool (*begin)(const Camera&, int w, int h, const World&) = nullptr;
   void (*draw)() = nullptr;
   void (*end)() = nullptr;
