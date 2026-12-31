@@ -19,6 +19,14 @@ static bool start(Pilot& pl, const Bindings& b, const PadState& p, double s) {
   for (double t = 0; t < s; t += .01) arm = pl.read(b, p, .01).arm, pl.fcArmed = arm;
   return arm;
 }
+struct Flight {  // arms like Betaflight: throttle down, and after a refusal only once the switch was off
+  bool armed = false, saw = true;
+  bool step(const RcInput& r) {
+    if (!r.arm) return saw = true, armed = false;
+    if (!armed && saw) armed = r.throttle < 0.02f, saw = armed;
+    return armed;
+  }
+};
 int main() {
   // channels: roll .5, pitch -.25, throttle 75%, yaw -1, arm on, mode low
   const float ch[8] = {0.5f, -0.25f, 0.5f, -1, 1, -1, 0, 0};
@@ -513,6 +521,18 @@ int main() {
         arm.buttons[1] = 0;
         for (int i = 0; i < 200; i++) r = q.read(c, arm, 0.005, t);
         CHECK(sink ? isNear(r.throttle, 0.19f) : r.throttle == 0);
+        // Reset with the throttle key held all through the countdown: it starts once, and does not count again.
+        Pilot h;
+        Flight fc;
+        arm.buttons[1] = 1;
+        int starts = 0;
+        bool was = false;
+        for (int i = 0; i < 1200; i++) {
+          r = h.read(c, arm, 0.005, t);
+          h.fcArmed = fc.step(r);
+          starts += r.arm && !was, was = r.arm;
+        }
+        CHECK(starts == 1 && h.fcArmed && r.throttle > 0.4f);
       }
     }
   }

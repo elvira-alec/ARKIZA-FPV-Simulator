@@ -441,7 +441,8 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
       for (int c : {kRoll, kPitch, kYaw})
         if (const float m = sum_[c] / n_; std::fabs(m) < 0.12f) rest_[c] = m;
   }
-  if (!on_ || !was || (!fcArmed && off_ < 0.5f)) r.throttle = 0;  // it only arms like this
+  const bool wait = !on_ || !was || (!fcArmed && off_ < 0.5f);  // it only arms without throttle, whatever is held
+  if (wait) r.throttle = 0;
   // A switch on an axis sets the mode by its position. A channel without a switch in the mixer of the radio stays in the
   // middle for ever and is left alone. Buttons and keys go through the modes.
   if (value(b.ch[kMode], v) && (live_ = live_ || std::fabs(v) > 0.5f)) mode_ = v < -0.33f ? 0 : v > 0.33f ? 1 : 2;
@@ -466,7 +467,7 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
     }
     if (want > 0.5f) r.yaw = clampv(r.yaw + std::copysign(hi, turn_), -1.f, 1.f);
     turn_ -= std::copysign(std::min(want * (float)dt, std::fabs(turn_)), turn_);
-    if (!on_ || less(kThrottle) || reset)
+    if (wait || less(kThrottle) || reset)
       mouseThr_ = 0;
     else if (down(kThrottle))
       mouseThr_ = std::min(1.f, std::max(mouseThr_, mouse.hover) * std::exp(1.9f * (float)std::min(dt, 0.1)));
