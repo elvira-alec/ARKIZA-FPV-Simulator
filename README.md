@@ -213,10 +213,11 @@ simulator then opens on it whenever it is connected, also when you plug it in la
 | FPV goggles with an HDMI input | HDMI cable. For a 4:3 screen, set the picture shape under Camera and OSD to 4:3 |
 | Display glasses that act as a monitor (Xreal, Viture, Rokid) | USB-C cable, in a USB-C port that carries video. Use their normal 2D mode |
 | Meta Quest | A program that shows the computer's screen in the headset. The simulator is a big flat screen there, not VR |
-| DJI goggles | No: they have no HDMI input |
+| DJI Goggles N3 | Not officially: they have no HDMI input. The free [OpenN3Display](https://github.com/nitinbngowda/OpenN3Display) sends the Windows screen to them by USB, on firmware 01.00.0900 only and at your own risk |
+| DJI Goggles 2 and Integra | The free [Goggles Bridge](https://github.com/Ammaar-Alam/goggles-bridge) sends the screen to them by USB |
 | Meta Ray-Ban Display, Google's glasses | No: we know of no way to use them as a monitor for a computer |
 
-None of these has been tried with the real device yet.
+None of these has been tried with this simulator and the real device yet. The programs for the DJI goggles are not ours.
 
 ## Server on the Orange Pi
 
