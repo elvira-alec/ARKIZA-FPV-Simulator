@@ -94,7 +94,7 @@ void iceFree() {
   if (R.ice) glDeleteTextures(1, &R.ice), glDeleteTextures(1, &R.tone);
   R.ice = R.tone = 0, I.uid = 0;
 }
-bool toFreeze() { return iceBudget() && !I.broken && !R.iced && R.keep.v.size() && realMap(*S.world); }
+bool toFreeze() { return iceBudget() && !I.broken && !R.iced && R.keep.v.size() && S.photo == 1; }
 bool frozen() { return S.o.frozen && R.iced && S.world && realMap(*S.world); }
 void glCheck(const char* what) {
   if (GLenum e = glGetError()) fprintf(stderr, "frozen: %s: error %x\n", what, e);

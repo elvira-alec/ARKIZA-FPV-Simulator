@@ -30,6 +30,34 @@ int main(int argc, char** argv) {
   std::string data = argc > 1 ? argv[1] : "data", sitl = argc > 2 ? argv[2] : "";
   Database db;
   db.load(data);
+  // --- a quad that has landed with the motors off lies still, wherever it came down
+  for (const char* m : {"race", "park", "town2"}) {
+    const World w = World::load(data + "/maps/" + m + ".json");
+    for (auto& [id, q] : db.quads)
+      for (int n = 0; n < 6; n++) {
+        const QuadParams p = buildQuad(db, q);
+        Craft c;
+        SimOptions o;
+        o.rules.damage = 0;
+        resetQuad(c.s, p, w);
+        const double x = 40 * std::sin(n * 2.4 + 1), y = 40 * std::cos(n * 1.7);
+        c.s.pos = w.spawn + V3{x, y, 0};
+        c.s.pos.z = w.ground(c.s.pos.x, c.s.pos.y) + 0.6;
+        if (w.inWater({c.s.pos.x, c.s.pos.y, c.s.pos.z - 0.6})) continue;
+        c.s.q = Quat::axis({0, 0, 1}, n) * Quat::axis({1, 0, 0}, 0.2);
+        uint64_t t = 0;
+        for (; t < 12000; t++) c.step(p, w, {}, t / 4, o, t);
+        const V3 at = c.s.pos, nose = c.s.q.rot({1, 0, 0}), up = c.s.q.rot({0, 0, 1});
+        const bool slides = len(c.s.vel) > 0.02;  // on a roof or a cliff it may
+        double turn = 0;
+        for (; t < 15000 && !slides; t++) {
+          c.step(p, w, {}, t / 4, o, t);
+          turn = std::max({turn, len(c.s.q.rot({1, 0, 0}) - nose), len(c.s.q.rot({0, 0, 1}) - up)});
+        }
+        CHECK(slides || (turn < 0.004 && len(c.s.pos - at) < 0.02), "%s on %s, %d: turned %.4f, moved %.3f m", id.c_str(), m, n, turn,
+              len(c.s.pos - at));
+      }
+  }
   // --- validator: presets pass, each rule fires on its own example
   for (auto& [id, q] : db.quads) CHECK(validate(db, q).empty(), "%s", id.c_str());
   for (auto& [id, q] : db.quads) {  // every part on offer must fit and fly, and each drone needs a real choice

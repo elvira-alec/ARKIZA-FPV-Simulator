@@ -54,6 +54,7 @@ const char* hdStart();  // null when ready, otherwise why this computer cannot r
 bool hdStarting(double ms);  // the same in pieces of so long; false: finished, or not possible
 void hdSet(const HdOptions&, bool on);
 // Behind the menu the levels that need seconds of painting or sorting before the first picture are shown a step lighter.
+std::string hdGpu();  // name of the graphics card and its driver version
 void hdSoft(bool on);
 bool hdHeavy();                // the chosen level is one of them
 bool hdPainted(const World&);  // and this map is ready for it

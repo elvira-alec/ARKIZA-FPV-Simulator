@@ -389,6 +389,12 @@ int main() {
         for (int k = i + 1; k < kChannels; k++) CHECK(!d.ch[i].keyPos || d.ch[i].keyPos != d.ch[k].keyPos);
       json j = bindingsToJson(d);
       CHECK(bindingsFromJson(j, d).ch[kStatic].keyPos == KEY_C);
+      CHECK(d.ch[kClip].keyPos == KEY_B && defaultBindings(PadKind::Gamepad).ch[kClip].button == 4);
+      j["channels"].erase(kClip);
+      CHECK(bindingsFromJson(j, d).ch[kClip].keyPos == KEY_B);
+      j["channels"][kView]["key_pos"] = (int)KEY_B;
+      CHECK(bindingsFromJson(j, d).ch[kClip].empty() && bindingsFromJson(j, d).ch[kView].keyPos == KEY_B);
+      j["channels"][kView]["key_pos"] = (int)KEY_V;
       j["channels"].erase(kStatic);
       j["channels"][kMode]["key_pos"] = (int)KEY_M, j["channels"][kMark]["key_pos"] = (int)KEY_C;
       Bindings o = bindingsFromJson(j, d);

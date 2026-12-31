@@ -16,7 +16,7 @@ int glfwGetGamepadState(int, GLFWgamepadstate*);
 namespace fpv {
 const char* kChannelName[kChannels] = {"Roll",       "Pitch",       "Throttle",       "Yaw",        "Arm, disarm", "Flight mode",
                                        "Reset quad", "Change view", "Set checkpoint", "Pause menu", "Track on/off",
-                                       "Static on/off"};
+                                       "Static on/off", "Save a clip"};
 static std::string lower(std::string s) {
   for (char& c : s) c = (char)tolower((unsigned char)c);
   return s;
@@ -45,7 +45,8 @@ Bindings defaultBindings(PadKind kind) {
                                   {KEY_M, 0},
                                   {KEY_P, 0},
                                   {KEY_T, 0},
-                                  {KEY_C, 0}};
+                                  {KEY_C, 0},
+                                  {KEY_B, 0}};
   for (int i = 0; i < kChannels; i++) b.ch[i] = {-1, false, -1, keys[i][0], keys[i][1], {}};
   auto axes = [&](std::initializer_list<int> a) {  // roll, pitch, throttle, yaw, arm, mode
     int i = 0;
@@ -59,7 +60,7 @@ Bindings defaultBindings(PadKind kind) {
       b.ch[kPitch].invert = b.ch[kThrottle].invert = true;
       // A 0, B 1, X 2, Y 3, LB 4, RB 5, View 6, Menu 7. A stays free, it chooses in the menus.
       b.ch[kMode].button = 1, b.ch[kReset].button = 2, b.ch[kView].button = 3;
-      b.ch[kMark].button = 5, b.ch[kTrack].button = 6, b.ch[kMenu].button = 7;
+      b.ch[kClip].button = 4, b.ch[kMark].button = 5, b.ch[kTrack].button = 6, b.ch[kMenu].button = 7;
       b.deadband = 0.06;  // sprung thumb sticks come to rest a little off the middle
       b.throttleFromCentre = true;
       break;
@@ -137,6 +138,15 @@ Bindings bindingsFromJson(const json& j, Bindings b) {
     move(kMark, KEY_C, KEY_M);
     if (uses(KEY_C)) b.ch[kStatic] = {};
   }
+  if (j.contains("channels") && j["channels"].size() <= kClip)  // saved before clips had a key: what the pilot chose stays
+    for (int i = 0; i < kClip; i++) {
+      auto look = [&](const Binding& k) {
+        if (k.keyPos == KEY_B || k.keyNeg == KEY_B) b.ch[kClip].keyPos = 0;
+        if (k.button >= 0 && k.button == b.ch[kClip].button) b.ch[kClip].button = -1;
+      };
+      look(b.ch[i]);
+      for (auto& o : b.ch[i].also) look(o);
+    }
   if (!j.value("arm_key", false) && j.contains("channels")) {  // saved before it could be chosen
     b.ch[kArm] = {};
     b.ch[kArm].keyPos = KEY_X;
@@ -228,7 +238,22 @@ PadState readPad(bool calm) {
     p.buttons.assign(b, b + (b ? k : 0));
     take(p);
   }
+  if (!best.present) sparePad(best);
   return best;
+}
+std::string padList() {
+  std::string s;
+  for (int i = 0; i < 16; i++) {
+    if (!glfwJoystickPresent(i)) continue;
+    int a = 0, b = 0;
+    glfwGetJoystickAxes(i, &a), glfwGetJoystickButtons(i, &b);
+    const char *n = glfwGetJoystickName(i), *g = glfwGetJoystickGUID(i);
+    PadState p;
+    p.present = true, p.id = i, p.name = n ? n : "", p.mapped = glfwJoystickIsGamepad(i), p.axes.resize(a), p.buttons.resize(b);
+    s += "[" + p.name + ", " + std::to_string(a) + " axes, " + std::to_string(b) + " buttons, id " + (g ? g : "") + ", rank " +
+         std::to_string(padRank(p, g ? g : "")) + "] ";
+  }
+  return s.empty() ? "none open" : s;
 }
 float AxisCal::apply(float v) const {
   // 1% spare at the ends so that worn sticks still reach full travel.
@@ -454,6 +479,7 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   menuPressed = pressed(kMenu, pMenu_);
   trackPressed = pressed(kTrack, pTrack_);
   staticPressed = pressed(kStatic, pStatic_);
+  clipPressed = pressed(kClip, pClip_);
   settle_ = false;
   if (mouse.on && mouse.rates) {
     // Every movement turns the quad by the same angle, whatever the yaw rates are.

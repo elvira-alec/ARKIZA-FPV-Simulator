@@ -729,7 +729,7 @@ void App::rewardsScreen() {
   for (int k = 0; k < (int)have.size(); k++)
     if (p.rank() == have[k]->name) at = k;
   if ((r = row(i++, y, "Title", p.rank(), have.size() > 1)) && !have.empty())
-    p.title = have[held(at, r, (int)have.size())]->name, st.save();
+    p.title = have[around(at, r, (int)have.size())]->name, st.save();
   y += d;
   std::vector<std::pair<int, std::string>> trail{{0, "none"}};
   for (auto& w : fpv::ways())
@@ -739,7 +739,7 @@ void App::rewardsScreen() {
   for (int k = 0; k < (int)trail.size(); k++)
     if (trail[k].first == p.trail) at = k;
   if ((r = row(i++, y, "Trail", trail[at].second, trail.size() > 1)))
-    p.trail = trail[held(at, r, (int)trail.size())].first, st.save();
+    p.trail = trail[around(at, r, (int)trail.size())].first, st.save();
   y += d;
   const bool out = backButton(i);
   static fpv::QuadParams q;

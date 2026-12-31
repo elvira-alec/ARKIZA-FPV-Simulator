@@ -2,9 +2,12 @@
 // read fails, and looks for new ones only when Windows announces a device. A radio that was plugged in before the start,
 // or that asks "Joystick?" first, could stay invisible until it was plugged in again.
 #include "input.h"
+#include <algorithm>
+#include "math3.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <xinput.h>
+#include <mmsystem.h>
 #include <cstdio>
 extern "C" {  // from the GLFW copy inside raylib
 void _glfwDetectJoystickConnectionWin32(void);
@@ -68,6 +71,39 @@ static void nameXboxPads() {
   glfwUpdateGamepadMappings(all.c_str());
 }
 #endif
+#ifdef _WIN32
+static int gStuck = 0;  // looks, half a second apart, in which Windows had a controller and GLFW had none
+#endif
+bool sparePad(PadState& p) {
+#ifdef _WIN32
+  static int at = -1, wait = 0;
+  static JOYCAPSW caps;
+  if (at < 0 && (gStuck < 7 || --wait > 0)) return false;  // the other way comes first, and asking empty places is slow
+  JOYINFOEX j{};
+  j.dwSize = sizeof j, j.dwFlags = JOY_RETURNALL;
+  if (at < 0) {
+    wait = 120;
+    for (UINT i = 0; i < 16 && at < 0; i++)
+      if (joyGetPosEx(i, &j) == JOYERR_NOERROR && joyGetDevCapsW(i, &caps, sizeof caps) == JOYERR_NOERROR && caps.wNumAxes >= 4) at = (int)i;
+    if (at < 0) return false;
+  }
+  if (joyGetPosEx((UINT)at, &j) != JOYERR_NOERROR) return at = -1, false;
+  auto axis = [&](bool there, DWORD v, UINT lo, UINT hi) {
+    if (there && hi > lo) p.axes.push_back(clampv(2.f * (v - (float)lo) / (hi - (float)lo) - 1, -1.f, 1.f));
+  };
+  p = {};
+  p.present = true, p.id = 100 + at, p.name = "USB controller";
+  // In the order of DirectInput: X Y Z Rx Ry Rz.
+  axis(true, j.dwXpos, caps.wXmin, caps.wXmax), axis(true, j.dwYpos, caps.wYmin, caps.wYmax);
+  axis(caps.wCaps & JOYCAPS_HASZ, j.dwZpos, caps.wZmin, caps.wZmax), axis(caps.wCaps & JOYCAPS_HASU, j.dwUpos, caps.wUmin, caps.wUmax);
+  axis(caps.wCaps & JOYCAPS_HASV, j.dwVpos, caps.wVmin, caps.wVmax), axis(caps.wCaps & JOYCAPS_HASR, j.dwRpos, caps.wRmin, caps.wRmax);
+  for (UINT i = 0; i < std::min(caps.wNumButtons, 32u); i++) p.buttons.push_back(j.dwButtons >> i & 1);
+  return true;
+#else
+  (void)p;
+  return false;
+#endif
+}
 bool lookForPads(double now, bool calm, bool have, bool radio) {
 #ifdef _WIN32
   static double next = 0, until = 0, slow = 0;
@@ -82,6 +118,7 @@ bool lookForPads(double now, bool calm, bool have, bool radio) {
   if (n > known) until = now + 4;  // something was plugged in: look a few times
   known = n;
   if (have || !n) failed = 0;
+  gStuck = !have && n ? gStuck + 1 : 0;
   // Looking takes some milliseconds, so in flight only after a change. Devices already open are left alone.
   if (now < until || (calm && n && !radio && now > slow)) {
     slow = now + 2;

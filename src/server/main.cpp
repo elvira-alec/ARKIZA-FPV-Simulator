@@ -875,7 +875,7 @@ struct Server {
     while (!g_stop) {  // one loop handles probing, joining and later changes
       if (!t->recvMsg(m, 500, 16384)) {
         if (!t->alive()) break;
-        if (p && idleUs(*p) > 15000000) {
+        if (p && std::min(idleUs(*p), nowUs() - heard) > 15000000) {
           logf("timeout id=%d", p->id);
           break;
         }
@@ -931,6 +931,7 @@ struct Server {
           setMap(*p, q.value("map", ""));
         } else if (ty == "collisions" && p) {
           setCollisions(*p, q.value("on", true));
+        } else if (ty == "busy") {  // loading; it was heard, that is all
         } else if (ty == "bye")
           break;
       } catch (std::exception& e) { t->sendMsg(json{{"type", "error"}, {"error", clean(e.what(), 300)}}.dump()); }

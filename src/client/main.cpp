@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <fstream>
 #include <atomic>
 #include <chrono>
@@ -11,6 +12,8 @@
 #include "look.h"
 #include "effects.h"
 #include "trial.h"
+#include "clips.h"
+#include "crash.h"
 #include "missions.h"
 #include "story.h"
 #include "video_link.h"
@@ -135,6 +138,7 @@ struct Settings : fpv::Look {
   // Offline flight
   fpv::Rules rules;
   int simSpeed = 100, autoReset = 0;
+  int clipSec = 30;           // how much of the flight a clip keeps
   bool collide = true;        // in a lobby that we open
   int board = 2, trails = 2;  // online: list of the pilots off, on (1 or 2); trails off, short, long
   bool tags = true;
@@ -151,7 +155,7 @@ struct Settings : fpv::Look {
         f("osd_sticks", sticks), f("cell_warning_v", warnCell), f("medal_in_flight", medalLine);
     Look::prefs(f);
     f("volume_master", volMaster), f("volume_motors", volMotor), f("volume_wind", volWind), f("volume_effects", volFx);
-    f("sim_speed", simSpeed), f("auto_reset_s", autoReset);
+    f("sim_speed", simSpeed), f("auto_reset_s", autoReset), f("clip_seconds", clipSec);
     f("leaderboard", board), f("pilot_trails", trails), f("pilot_names", tags), f("lobby_collisions", collide);
   }
   void clampAll() {
@@ -160,7 +164,7 @@ struct Settings : fpv::Look {
     c(mouseMode, 0, 2), c(mouseSpeed, 10, 500), c(updates, 0, 2), c(fpsLimit, 0, 1000), c(fov, 50, 130), c(shake, 0, 200),
         c(noise, 0, 2), c(shape, 0, 2), c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7), c(horizon, 0, 2),
         c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1), c(osdArea, 60, 100),
-        c(simSpeed, 10, 100), c(autoReset, 0, 10), c(board, 0, 2), c(trails, 0, 2);
+        c(simSpeed, 10, 100), c(autoReset, 0, 10), c(board, 0, 2), c(trails, 0, 2), c(clipSec, 10, fpv::ClipRecorder::kSeconds);
     gfx = fpv::clampv(gfx, 0, (int)fpv::kFrozen);
     clamp();
     for (int* v : {&volMaster, &volMotor, &volWind, &volFx}) c(*v, 0, 100);
@@ -296,6 +300,8 @@ enum class Screen {
   Medals,
   Contracts,
   Rewards,
+  Clips,
+  Replay,
   Pause,
   Fly
 };
@@ -450,8 +456,9 @@ struct App {
     if (mouse() && flying) hover = fpv::hoverThrottle(net ? net->params() : prm), pilot.setMode(st.mouseMode);
   }
   // Looks for the controller in every frame, so plugging one in is enough.
+  std::vector<float> asideAxes;  // where the sticks of a controller that was put aside rested
   bool padListed = false, padRadio = false;  // Windows has one; the one that flies is a radio
-  std::string padSeen, bannerTop, bannerSub;
+  std::string padSeen, padAside, bannerTop, bannerSub;  // padAside: plugged in, but the pilot chose the keyboard
   double bannerT = 0;
   bool bannerGood = true;
   void banner(const std::string& a, const std::string& b, bool ok) { bannerTop = a, bannerSub = b, bannerGood = ok, bannerT = 4; }
@@ -459,10 +466,24 @@ struct App {
     padListed = fpv::lookForPads(GetTime(), scr != Screen::Fly, !padSeen.empty(), padRadio);
     pad = fpv::readPad(scr != Screen::Fly);
     const std::string raw = pad.present ? pad.name : "";
-    padRadio = pad.present && fpv::kindOf(pad) != fpv::PadKind::Gamepad;
+    fpv::PadState known = pad;
+    known.mapped = true;  // something unknown that calls itself a joystick must not end the search for the real one
+    padRadio = pad.present && fpv::kindOf(known) != fpv::PadKind::Gamepad;
     // Before it is put aside: a gamepad that does not fly still works the menus.
     gPadMenu.step(pad, scr != Screen::Fly && bindCh < 0 && wizard < 0, !net, GetFrameTime());
-    const bool ignored = pad.present && st.keys && raw == st.ignorePad;
+    // Plugging it in again says clearly enough that it should fly.
+    if (!raw.empty() && padSeen.empty() && raw == st.ignorePad && scr != Screen::Fly && GetTime() > 8) st.ignorePad.clear();
+    bool ignored = pad.present && st.keys && raw == st.ignorePad;
+    // Whoever moves the sticks of a radio wants to fly with it. A gamepad works the menus as well, there FLY has to be pressed.
+    if (!ignored || scr == Screen::Fly || asideAxes.size() != pad.axes.size())
+      asideAxes = pad.axes;
+    else if (padRadio)
+      for (size_t i = 0; i < pad.axes.size() && ignored; i++)
+        if (std::fabs(pad.axes[i] - asideAxes[i]) > 0.7f) {
+          st.ignorePad.clear(), ignored = false;
+          banner("CONTROLLER", "You moved the sticks, so it flies now", true);
+        }
+    padAside = ignored ? raw : "";
     if (ignored) pad = {};
     if (raw != padSeen) {
       if (frameNo > 30) {
@@ -486,7 +507,7 @@ struct App {
     return k[pad.present ? 0 : st.keys];
   }
   void switchControl(int d) {
-    st.keys = held(pad.present ? 0 : st.keys, d, 3);
+    st.keys = around(pad.present ? 0 : st.keys, d, 3);
     if (!st.keys)
       st.ignorePad.clear();
     else if (pad.present)
@@ -611,6 +632,41 @@ struct App {
     h.range = o.range;
     fpv::hdSet(h, st.enhanced());
   }
+  // For the log: what a stutter, a lost link or a missing controller looked like. Costs nothing between the lines.
+  struct {
+    double t = 0, worst = 0;
+    int n = 0;
+    std::string pad;
+    uint64_t jumps = 0;
+    double stuck = 5;
+    bool gpu = false, told = false;
+  } lg;
+  void logWork() {
+    if (kWeb) return;
+    if (!lg.gpu)
+      lg.gpu = true, fpv::logLine("graphics card: " + fpv::hdGpu() + ", window " + std::to_string(W) + "x" + std::to_string(H));
+    if (!lg.told && landT > 1) {
+      lg.told = true;
+      if (fpv::crashedBefore()) say("The game crashed last time. Settings, \"Report a problem\" makes the file to send.");
+    }
+    const std::string p = pad.present ? pad.name : padAside.empty() ? "none" : padAside + " (not used)";
+    if (p != lg.pad) lg.pad = p, fpv::logLine("controller: " + p + ", fly with " + flyWith() + "; all: " + fpv::padList());
+    if (padListed && !pad.present && padAside.empty() && GetTime() > lg.stuck)
+      lg.stuck = GetTime() + 30, fpv::logLine("Windows lists a controller that cannot be opened; open: " + fpv::padList());
+    const double dt = GetFrameTime();
+    lg.t += dt, lg.worst = std::max(lg.worst, dt), lg.n++;
+    const bool link = net && net->stats.jumps != lg.jumps;
+    if (lg.t < (net ? 10 : 30) && !(link && lg.t > 1)) return;
+    std::string s = TextFormat("%.0f fps, slowest picture %.0f ms", lg.n / lg.t, lg.worst * 1000);
+    if (net) {
+      const auto& k = net->stats;
+      s += TextFormat(", ping %.0f ms, jitter %.0f, loss %.0f%% down %.0f%% up, own drone corrected %.0f mm mean, %llu jumps", k.rttMs,
+                      k.jitterMs, k.downLoss, k.upLoss, k.corrMm, (unsigned long long)k.jumps);
+      lg.jumps = k.jumps;
+    }
+    fpv::logLine(s);
+    lg.t = lg.worst = 0, lg.n = 0;
+  }
   void autoGfx(double dt) {  // too slow for this computer: one level down
     if (gfxWant || wait.id || (scr == Screen::Menu && !fpv::hdPainted(world))) return;  // nothing is traced behind the menu, so nothing can be said about it
     if (const char* why = st.enhanced() && st.hd.traced() ? fpv::hdTraceProblem() : nullptr) {
@@ -664,6 +720,7 @@ struct App {
     st.save();
   }
   void say(const std::string& m, bool ok = false) {
+    if (!kWeb && m != msg) fpv::logLine("message: " + m);
     msg = m;
     good = ok;
   }
@@ -800,11 +857,12 @@ struct App {
   }
   void enterFly() {
     scr = Screen::Fly;
-    if (!fpv::hdPainted(world)) beginLoad();
+    if (!fpv::hdPainted(map())) beginLoad();
     fpv::hdSoft(false);
     leave(coming), leave(ahead), turned = 0;
     flying = true;
     flown = nullptr;
+    flownBuild = setup().dump();
     setCourse();
     fx.clear();
     holding = false;
@@ -838,6 +896,7 @@ struct App {
       return say(TextFormat("This token has %d characters, a whole one has 43. Paste it again.", (int)st.token.size()));
     // As people paste it: with spaces, https:// or the port behind it.
     fpv::splitAddress(st.host, st.port);
+    if (!kWeb) fpv::logHide(st.host), fpv::logHide(st.token), fpv::logHide(st.name);
     if (!st.port) st.port = 7777;
     try {
       auto e = fpv::validate(db, cfg());
@@ -876,10 +935,10 @@ struct App {
                    true);
       }
       if (quick) return enterLobby(std::move(n), json::object());
-      n->askLobbies();
       go(Screen::Lobby);
       lounge = std::move(n);
-      loungeT = 0;
+      fpv::logLine("logged in to the server");
+      loungeT = kLobbyNews, lobbyAsked = -10, cardId = 0;
     } catch (std::exception& e) {
       if (scr == Screen::Menu) go(Screen::Server);
       if (strstr(e.what(), "does not know this token") && newHost.empty())  // only the new token is missing
@@ -887,10 +946,13 @@ struct App {
       say(e.what());
     }
   }
-  double loungeT = 0;
+  static constexpr double kLobbyNews = 10;  // seconds between two looks at the open lobbies
+  double loungeT = 0, lobbyAsked = -10;
+  int cardId = 0;  // the lobby whose card is chosen, wherever the next list has it
   void enterLobby(std::unique_ptr<fpv::NetSession> n, const json& which) {
     json q = setup();
     q.update(which);
+    if (!kWeb) fpv::logLine("joining a lobby: " + which.dump());
     n->join(st.name, q);
     net = std::move(n);
     flownPath = {};
@@ -974,12 +1036,9 @@ struct App {
       go(Screen::Server);
       return say("Connection to the server was lost.");
     }
-    if ((loungeT += GetFrameTime()) > 3) {
-      loungeT = 0;
-      try {
-        n->askLobbies();
-      } catch (std::exception&) {}  // the next round sees that the link is gone
-    }
+    n->pollLobbies();
+    if (((loungeT += GetFrameTime()) > kLobbyNews || IsKeyPressed(KEY_F5)) && GetTime() - lobbyAsked > 1)
+      loungeT = 0, lobbyAsked = GetTime(), n->refreshLobbies();
     title("LOBBIES");
     fpv::drawText(s * 24, s * 3.5f, s, net ? "you are in: " + net->lobby.name : st.host, {160, 205, 225}, false);
     // On the left what to do, on the right a card for every open lobby.
@@ -1013,7 +1072,17 @@ struct App {
       if (net->mapId != st.map && row(i++, y += d, "Take my lobby to this map", "", false) == 2)
         change = {{"type", "map"}, {"map", st.map}};
     }
-    y = std::max(y + d * 1.35f, s * (net ? 38.0f : 35.7f));
+    y = std::max(y + d * 1.35f, s * (net ? 35.7f : 33.4f));
+    using News = fpv::NetSession::News;
+    const std::string age = std::to_string((fpv::nowUs() - n->newsUs) / 1000000) + " s ago";
+    fpv::drawText(s * 4, y - s * 1.7f, s * 0.8f,
+                  n->news == News::Asking || n->news == News::None ? "Refreshing..."
+                  : n->news == News::Failed                        ? "No answer from the server, " + age
+                                                                   : "Updated " + age,
+                  n->news == News::Failed ? fpv::Color3{255, 150, 120} : fpv::Color3{150, 176, 190}, false);
+    if (row(i++, y, "Refresh lobbies", "", false) == 2)
+      loungeT = kLobbyNews;
+    y += d;
     const bool other = !net && row(i++, y, "Server and name", "", false) == 2;
     const bool leave = row(i++, y += net ? 0 : d, "Back", "", false) == 2;
     rowW = keepW, rowValue = keepV;
@@ -1030,6 +1099,10 @@ struct App {
     const float cw = std::min((wide - gap * (cols - 1)) / cols, s * 24), top = s * 10.2f, high = H - s * 3.5f - top,
                 ch = std::min(cw * 0.45f, std::max((high - gap) / 2 - s * 6.4f, s * 6)) + s * 6.4f;
     const int fits = std::max(1, int((high + gap) / (ch + gap) + 0.01f)), lines = (total + cols - 1) / cols;
+    if (cardId && sel >= i)
+      for (int k = 0; k < total; k++)
+        if (n->lobbies[k].id == cardId) sel = i + k;
+    if (sel >= i + total) sel = std::max(0, total ? i + total - 1 : i - 1);
     const int at = sel >= i ? (sel - i) / cols : 0;
     if (sel >= i) cardLine = fpv::clampv(cardLine, at - fits + 1, at);
     cardLine -= (int)GetMouseWheelMove();
@@ -1056,7 +1129,9 @@ struct App {
       else
         nav(i + total);
     }
-    footer(sel >= i ? "Enter joins. Left leads back to your own lobby." : "Right leads to the open lobbies.");
+    cardId = sel >= i && sel < i + total ? n->lobbies[sel - i].id : 0;
+    footer(n->news == News::Failed ? "The server did not answer. This is the list from before."
+           : sel >= i              ? "Enter joins. Left leads back to your own lobby." : "Right leads to the open lobbies.");
     if (want.is_null()) return;
     if (!canSteer()) return say(kNoPad);
     if (net) {
@@ -1340,6 +1415,9 @@ struct App {
       case Screen::Contracts:
         to = Screen::Missions;
         break;
+      case Screen::Replay:
+        to = Screen::Clips;
+        break;
       case Screen::Rewards:
       case Screen::Updates:
       case Screen::Rates:
@@ -1374,6 +1452,7 @@ struct App {
       cameFrom[s] = scr;
     expand = false;
     if (scr == Screen::Menu) quiet();
+    if (s == Screen::Lobby) loungeT = kLobbyNews;
     scr = s;
     sel = 0;
     landFresh = true;
@@ -1398,8 +1477,10 @@ struct App {
     }
     fpv::drawText(s * 4, H - s * 2.6f, s, t, {130, 145, 155}, false);
   }
-  // Every choice ends at its first and last value, none starts again from the other side.
+  // Levels, sizes and percentages end at their first and last value.
   static int held(int at, int d, int n) { return std::max(0, std::min(at + d, n - 1)); }
+  // Lists of things without an order, such as maps and drones, start again from the other side.
+  static int around(int at, int d, int n) { return ((at + d) % n + n) % n; }
   template <class M>
   static std::string other(const M& m, const std::string& cur, int d) {
     std::vector<std::string> k;
@@ -1408,7 +1489,7 @@ struct App {
       if (id == cur) at = (int)k.size();
       k.push_back(id);
     }
-    return k[held(at, d, (int)k.size())];
+    return k[around(at, d, (int)k.size())];
   }
   bool textField(int f, std::string& v, size_t mx) {
     if (editField != f) {
@@ -1457,11 +1538,11 @@ struct App {
     rlClearColor(14, 19, 24, 255);
     rlClearScreenBuffers();
     fpv::beginOverlay(W, H);
-    if (const Texture2D& t = widePicture(); t.id) {
+    if (const Texture2D& t = widePicture(mapId()); t.id) {
       const float fit = std::min(t.height / (float)H, t.width / (float)W), w = W * fit, h = H * fit;
       DrawTexturePro(t, {(t.width - w) / 2, (t.height - h) * 0.6f, w, h}, {0, 0, (float)W, (float)H}, {0, 0}, 0, WHITE);
     }
-    const std::string t = upper(mapName(st.map));
+    const std::string t = upper(mapName(mapId()));
     fpv::drawRect(0, H * 0.84f, (float)W, H * 0.16f, {14, 19, 24}, 0.55f);
     fpv::drawText((W - fpv::textWidth(t, u())) / 2, H * 0.865f, u(), t, {240, 244, 246});
     fpv::endOverlay();
@@ -1630,23 +1711,23 @@ struct App {
   }
   static double ease(double t) { return t = fpv::clampv(t, 0.0, 1.0), t * t * (3 - 2 * t); }
   std::map<std::string, Texture2D> wide;  // the maps from above, for the first screen
-  const Texture2D& widePicture() {
-    if (!wide.count(st.map)) {
+  const Texture2D& widePicture(const std::string& id) {
+    if (!wide.count(id)) {
       Texture2D t{};
-      const fpv::Picture p = fpv::loadPicture(data + "/previews/" + st.map + "_wide.jpg", 1);
+      const fpv::Picture p = fpv::loadPicture(data + "/previews/" + id + "_wide.jpg", 1);
       if (p.w) {
         t = LoadTextureFromImage({(void*)p.px.data(), p.w, p.h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8});
         SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);
       }
-      wide[st.map] = t;
+      wide[id] = t;
     }
-    return wide[st.map];
+    return wide[id];
   }
   RenderTexture2D cover{};
   double driftT = 0;
   // Until the map is there, the quad flies on in front of a picture of it that moves along.
   void landCover(const fpv::DrawQuad& d, const fpv::Camera& cam) {
-    const Texture2D& t = widePicture();
+    const Texture2D& t = widePicture(st.map);
     rlClearColor(22, 29, 35, 255);
     rlClearScreenBuffers();
     fpv::beginOverlay(W, H);
@@ -1752,8 +1833,8 @@ struct App {
     }
     return hov && choice && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) ? -1 : 0;
   }
-  void padStatus() {  // bottom left: what flies the quad, with the live sticks
-    const float s = u(), x = s * 4, y = H - s * (msg.empty() ? 7.6f : 11.4f);
+  void padStatus() {  // beside the last rows, which have no values: what flies the quad, with the live sticks
+    const float s = u(), x = s * 17, y = H - s * (msg.empty() ? 9.6f : 11.4f);
     const float blink = nagT > 0 ? 0.5f + 0.5f * (float)std::sin(nagT * 14) : 0;
     const bool ok = canSteer();
     const fpv::Color3 c =
@@ -1763,7 +1844,8 @@ struct App {
                             : st.keys == 1 ? "WASD AND MOUSE"
                             : st.keys      ? "KEYBOARD"
                                            : "NO CONTROLLER YET";
-    const std::string arm = !pad.present ? "Ready."
+    const std::string arm = !padAside.empty() ? padAside.substr(0, 34) + " is plugged in. \"Fly with\" switches to it."
+                            : !pad.present ? "Ready."
                             : st.handArm ? "Ready. You arm by hand."
                                          : "Ready. Throttle down starts the countdown.";
     fpv::drawText(x + s * 1.8f, y, s, top, ok ? fpv::Color3{240, 246, 248} : c);
@@ -1812,9 +1894,10 @@ struct App {
       if (titleT > 0.6) fpv::drawText(tx, ty + size * 1.32f, size * 0.30f, "FPV FLIGHT SIMULATOR", {255, 196, 128});
     }
     if (show < 0.5f) return;
-    float y = s * 12.6f, d = s * 2.5f;
+    float y = s * 12.6f, d = s * 2.2f;
     int i = 0, r;
     if (item(i++, y, "FLY", "", false, true) == 2) {
+      if (!padAside.empty() && gPadMenu.hit(fpv::PadMenu::kOk)) st.ignorePad.clear(), st.save(), findPad();
       if (!canSteer()) {
         nagT = 1.4;
         return;
@@ -1832,6 +1915,7 @@ struct App {
     const bool onQuad = sel == i - 1;
     if (item(i++, y += d, "Missions", "level " + std::to_string(st.prog.level()), false) == 2) return go(Screen::Missions);
     if (!kWeb && item(i++, y += d, "Online", "", false) == 2) return go(Screen::Server);
+    if (!kWeb && item(i++, y += d, "Clips", "", false) == 2) return go(Screen::Clips);
     if (item(i++, y += d, "Settings", "", false) == 2) return go(Screen::Settings);
     if (!kWeb && item(i++, y += d, "Quit", "", false) == 2) quit = true;
     nav(i);
@@ -2060,7 +2144,7 @@ struct App {
     for (auto& [k, v] : st.builds)
       if (!db.quads.count(k)) all.push_back(k);
     const int at = int(std::find(all.begin(), all.end(), id) - all.begin()), n = (int)all.size();
-    return all[at < n ? held(at, r, n) : 0];
+    return all[at < n ? around(at, r, n) : 0];
   }
   // Distance of the outside camera. It comes closer to a small quad, but only so far that it still looks small.
   static double chaseAway(const fpv::QuadParams& p) { return 0.40 + p.radius * 2.1; }
@@ -2108,9 +2192,9 @@ struct App {
       if (int r = row(i++, y, part[k], fpv::kPaint[at].name, true)) {
         auto& own = st.paintFor[st.quad];
         own.resize(q.paint.size());
-        int to = own[k] + r;
-        while (to >= 0 && to < fpv::kPaints && !st.prog.paintOpen(to)) to += r;
-        if (to >= 0 && to < fpv::kPaints) own[k] = to;
+        int to = around(own[k], r, fpv::kPaints);
+        while (to != own[k] && !st.prog.paintOpen(to)) to = around(to, r, fpv::kPaints);
+        own[k] = to;
         st.save();
       }
       if (at) {
@@ -2147,7 +2231,7 @@ struct App {
     auto choose = [&](const char* name, const auto& all, fpv::Part part, const std::string& now) {
       if (!(r = row(i++, y += d, name, all.at(now).name, true))) return;
       fpv::QuadConfig t = c;
-      for (std::string id = other(all, now, r), was = now; id != was; was = id, id = other(all, id, r))
+      for (std::string id = other(all, now, r); id != now; id = other(all, id, r))
         if (fpv::fitPart(db, t, part, id)) {
           auto& o = own();
           o.frame = t.frame, o.motor = t.motor, o.prop = t.prop, o.battery = t.battery, o.esc = t.esc, o.kv = 0;
@@ -2335,7 +2419,7 @@ struct App {
                      [&](int q) {
                        static const float start[fpv::kRatesTypes][3] = {
                            {1, .7f, 0}, {.37f, .8f, .5f}, {1, .7f, 0}, {.07f, .67f, 0}, {1, .67f, 0}};  // similar speeds for all
-                       const int to = held(r.type, q, fpv::kRatesTypes);
+                       const int to = around(r.type, q, fpv::kRatesTypes);
                        if (to == r.type) return;
                        r.type = to;
                        for (int a = 0; a < 3; a++)
@@ -2730,6 +2814,7 @@ struct App {
                                  "move a switch or press a button",
                                  "move a switch or press a button",
                                  "move a switch or press a button",
+                                 "move a switch or press a button",
                                  "move a switch or press a button"};
     static_assert(sizeof kAsk / sizeof *kAsk == fpv::kChannels, "one question for every channel");
     static const char* kKeys[2][4] = {
@@ -2913,6 +2998,16 @@ struct App {
     if (page("Damage, battery, wind", st.rules.god ? "god mode" : "for flying offline", Screen::Flight)) return;
     if (!kWeb && !net && page("Online", st.name, Screen::Server)) return;
     if (page("Updates", std::string("version ") + fpv::kVersion, Screen::Updates)) return;
+    if (!kWeb) {
+      const bool report = row(i++, y, "Report a problem", "all logs in one file", false) == 2;
+      y += d;
+      if (report) {
+        const std::string f = fpv::makeReport();
+        if (f.empty()) return say("The report could not be written.");
+        OpenURL(fs::path(f).parent_path().string().c_str());
+        return say("Send the file ARKIZA-report.txt from the folder that just opened.", true);
+      }
+    }
     const int act = buttons(i, {{"Back"}, {"Reset settings", true, true}});
     if (act == 1) {
       Settings n;
@@ -2984,7 +3079,7 @@ struct App {
          "F11 or Alt+Enter also switches."},
         {"Screen or goggles", screenName(st.screen),
          [&](int r) {
-           st.screen = held(st.screen, r, std::max(screens, st.screen) + 1);
+           st.screen = around(st.screen, r, std::max(screens, st.screen) + 1);
            if (st.screen) st.fullscreen = true;
          },
          "Goggles with HDMI and USB-C display glasses are screens too."},
@@ -3082,14 +3177,14 @@ struct App {
               st.osdHide & fpv::kHideAll ? "off"
                                          : std::vector<const char*>{"classic", "minimal", "racing", "everything"}[st.osdStyle],
               [&](int r) {
-                const int k = held(st.osdHide & fpv::kHideAll ? 4 : st.osdStyle, r, 5);
+                const int k = around(st.osdHide & fpv::kHideAll ? 4 : st.osdStyle, r, 5);
                 st.osdHide = k == 4 ? st.osdHide | fpv::kHideAll : st.osdHide & ~fpv::kHideAll;
                 if (k < 4) st.osdStyle = k;
               },
               ""},
              {"Centre pointer",
               std::vector<const char*>{"classic", "dot", "cross", "open cross", "wings", "circle", "chevron", "none"}[st.pointer],
-              [&](int r) { st.pointer = held(st.pointer, r, 8); }, ""},
+              [&](int r) { st.pointer = around(st.pointer, r, 8); }, ""},
              {"Video static",
               st.noise == 1   ? "off"
               : st.noise == 2 ? "analogue, always"
@@ -3104,7 +3199,7 @@ struct App {
               st.shape == 1   ? "4:3"
               : st.shape == 2 ? "16:9"
                               : "fill the window",
-              [&](int r) { st.shape = held(st.shape, r, 3); }, "4:3 looks like classic analogue goggles.", true},
+              [&](int r) { st.shape = around(st.shape, r, 3); }, "4:3 looks like classic analogue goggles.", true},
              {"Damage shake", pct(st.shake), [&](int r) { st.shake += 25 * r; }, "", true}},
             nullptr);
   }
@@ -3113,14 +3208,14 @@ struct App {
     auto flip = [&](int b) { return [this, b](int) { st.osdHide ^= b; }; };
     options("OSD DETAILS",
             {{"OSD colour", std::vector<const char*>{"white", "green", "amber", "cyan"}[st.osdColor],
-              [&](int r) { st.osdColor = held(st.osdColor, r, 4); }, ""},
+              [&](int r) { st.osdColor = around(st.osdColor, r, 4); }, ""},
              {"OSD text size", pct(st.osdSize), [&](int r) { st.osdSize += 5 * r; }, ""},
              {"Units", st.imperial ? "mph and feet" : "km/h and metres", [&](int) { st.imperial = !st.imperial; }, ""},
              {"Low battery warning", TextFormat("%.1f V per cell", st.warnCell), [&](int r) { st.warnCell += 0.1 * r; }, ""},
              {"Horizon",
               st.osdHide & fpv::kHideHorizon ? "off" : std::vector<const char*>{"narrow", "wide", "solid bars"}[st.horizon],
               [&](int r) {
-                int k = held(st.osdHide & fpv::kHideHorizon ? 3 : st.horizon, r, 4);
+                int k = around(st.osdHide & fpv::kHideHorizon ? 3 : st.horizon, r, 4);
                 st.osdHide = k == 3 ? st.osdHide | fpv::kHideHorizon : st.osdHide & ~fpv::kHideHorizon;
                 if (k < 3) st.horizon = k;
               },
@@ -3273,19 +3368,21 @@ struct App {
     if (pads && mapWant.empty())
       if (int r = row(i++, y += d, "Reset goes to", home_ < 0 ? "start of the map" : "start of " + tracks[home_].name, true)) {
         const int n = (int)tracks.size() + 1;  // 0 is the map
-        int k = home_ + 1 + r;
-        while (k > 0 && k < n && !tracks[k - 1].pad) k += r;
-        if (k >= 0 && k < n) home_ = k - 1;
+        int k = around(home_ + 1, r, n);
+        while (k > 0 && !tracks[k - 1].pad) k = around(k, r, n);
+        home_ = k - 1;
         homePicked = true, goal_ = -1;
       }
     if (net && row(i++, y += d, "Lobbies",
                    net->lobby.name + ", " + std::to_string(net->scores().size()) + " of " + std::to_string(net->lobby.max),
                    false) == 2) {
-      loungeT = 3;
+      loungeT = kLobbyNews;
       return go(Screen::Lobby);
     }
     if (!story.on() && row(i++, y += d, "Track and laps", trackName(), false) == 2) return go(Screen::Track);
     if (row(i++, y += d, "Missions", "level " + std::to_string(st.prog.level()), false) == 2) return go(Screen::Missions);
+    if (!kWeb && row(i++, y += d, "Clips", fpv::describe(binds.ch[fpv::kClip], false, pad.present, xbox()) + " saves the last " + std::to_string(st.clipSec) + " s", false) == 2)
+      return go(Screen::Clips);
     if (story.on() && row(i++, y += d, "End the contract", "finished stages are kept", false) == 2) {
       story.stop(), setCourse();
       scr = Screen::Fly;
@@ -3318,7 +3415,7 @@ struct App {
     int i = 0;
     title("TRACK AND LAPS");
     if (int r = row(i++, y, "Track", trackName(), true)) {
-      st.course = held(st.course, r, 3);
+      st.course = around(st.course, r, 3);
       setCourse();
       st.save();
     }
@@ -3711,6 +3808,114 @@ struct App {
     offT = net->own().out.armed ? 0 : offT + dt;
     if (offT > 0.4) net->sendControl(newSetup), newSetup = nullptr, flownMass = -1;
   }
+  // ---- parts of a picture that the flight and a clip have in common ----
+  void intoPicture(int& w, int& h) {
+    w = std::max(160, W * pixels / 100);
+    h = std::max(90, H * pixels / 100);
+    if (rt.texture.width != w || rt.texture.height != h) {
+      if (rt.id) UnloadRenderTexture(rt);
+      rt = LoadRenderTexture(w, h);
+      SetTextureFilter(rt.texture, TEXTURE_FILTER_BILINEAR);
+    }
+    rlEnableFramebuffer(rt.id);
+  }
+  void stretchPicture() {  // the smaller picture over the window
+    rlSetTexture(rt.texture.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255, 255, 255, 255);
+    rlTexCoord2f(0, 1), rlVertex2f(0, 0);
+    rlTexCoord2f(0, 0), rlVertex2f(0, (float)H);
+    rlTexCoord2f(1, 0), rlVertex2f((float)W, (float)H);
+    rlTexCoord2f(1, 1), rlVertex2f((float)W, 0);
+    rlEnd();
+    rlDrawRenderBatchActive();
+    rlSetTexture(rlGetTextureIdDefault());
+  }
+  void shapeOf(int w, int h, int& vw, int& vh) const {
+    const double as = st.shape == 1 ? 4.0 / 3 : st.shape == 2 ? 16.0 / 9 : double(w) / h;
+    vw = std::min(w, (int)std::lround(h * as)), vh = std::min(h, (int)std::lround(w / as));
+  }
+  void shapeBars() {
+    int vw, vh;
+    shapeOf(W, H, vw, vh);
+    if (vw < W)
+      fpv::drawRect(0, 0, (W - vw) / 2.f, (float)H, {0, 0, 0}),
+          fpv::drawRect((W + vw) / 2.f, 0, (W - vw) / 2.f + 1, (float)H, {0, 0, 0});
+    if (vh < H)
+      fpv::drawRect(0, 0, (float)W, (H - vh) / 2.f, {0, 0, 0}),
+          fpv::drawRect(0, (H + vh) / 2.f, (float)W, (H - vh) / 2.f + 1, {0, 0, 0});
+  }
+  void osdLook(fpv::OsdData& o) const {
+    o.warnCell = (float)st.warnCell, o.imperial = st.imperial, o.showSticks = st.sticks;
+    o.hide = st.osdHide, o.noise = st.noise, o.textSize = st.osdSize / 100.f, o.area = st.osdArea / 100.f;
+    o.style = st.osdStyle, o.pointer = st.pointer, o.horizon = st.horizon, o.color = st.osdColor;
+  }
+  void drawOsdIn(const fpv::OsdData& o, int w, int h) {
+    int vw, vh;
+    shapeOf(w, h, vw, vh);
+    rlPushMatrix();
+    rlTranslatef((w - vw) / 2.f, (h - vh) / 2.f, 0);
+    fpv::drawOsd(o, vw, vh);
+    rlPopMatrix();
+  }
+  void shadowsOf(const fpv::QuadState& s, const fpv::V3& pos, const fpv::Quat& q, const fpv::QuadParams& p,
+                 const std::vector<fpv::RemoteQuad>& rem) {
+    std::vector<fpv::HdDrone> all;  // for shadows and mirrors: the own one too, although the pilot never sees it
+    auto put = [&](const fpv::V3& at, const fpv::Quat& how, const fpv::QuadParams& k, double tip) {
+      all.push_back({at, how, k.frame.wheelbase / 2, k.propD / 2, k.frame.wheelbase * .08, tip});
+    };
+    double rev = 0;
+    for (int i = 0; i < 4; i++) rev += std::fabs(s.motorW[i]) / 4;
+    if (s.fate != fpv::kExploded && photo.empty()) put(pos, q, p, rev * p.propD / 2 / 100);
+    for (auto& r : rem) put(r.pos, r.q, *r.p, 0);
+    fpv::hdDrones(all);
+  }
+  void drawOthers(const std::vector<fpv::RemoteQuad>& rem, double dt) {
+    for (auto& r : rem) {
+      auto& a = rrot[r.id];
+      fpv::DrawQuad d;
+      d.pos = r.pos;
+      d.q = r.q;
+      d.p = r.p;
+      for (int i = 0; i < 4; i++) {
+        a[i] = std::fmod(a[i] + r.rotorW[i] * dt, 2 * fpv::kPi);
+        d.rotorAngle[i] = a[i];
+        d.rotorW[i] = r.rotorW[i];
+        d.bladesLost[i] = r.blades >> (2 * i) & 3;
+      }
+      d.armGone = r.flags >> 4;
+      fpv::drawQuadModel(d);
+      fx.watch(r.id, *d.p, r.pos, r.q, {}, d.bladesLost, d.armGone, r.flags & 4 ? 1 : r.flags & 8 ? 2 : 0, false);
+    }
+  }
+  // ---- clips: clips_ui.h ----
+  fpv::ClipRecorder tape;
+  std::string flownBuild;  // the drone in the air, for the tape
+  bool filmCut = false;
+  void film(const fpv::QuadState& s, const fpv::V3& pos, const fpv::Quat& q, bool armed, double lapMs, const std::vector<fpv::RemoteQuad>& rem);
+  bool saveClip();
+  std::future<std::string> clipJob;  // writes the file; what went wrong, or nothing
+  void clipDone(bool wait);
+  struct SavedClip {
+    std::string file, map, quad, length, day;
+  };
+  std::vector<SavedClip> clipList;
+  int clipTop = 0, clipSel = 0, clipKill = -1;
+  void listClips();
+  void clipsScreen();
+  fpv::Clip clip;
+  fpv::ClipView shot_;
+  fpv::ClipCams clipCams;
+  fpv::QuadParams clipQuad;
+  std::vector<fpv::QuadParams> clipOthers;
+  fpv::VideoLink clipVideo;
+  std::string clipMapBack;  // the map that was chosen before
+  double clipT = 0, clipIdle = 0;
+  int clipSpeed = 3, clipEye = 0;
+  bool clipRuns = true, clipPadV = false, clipDrag = false, clipArmed = false;
+  void watchClip(const std::string& file);
+  void endClip();
+  void replay(double dt);
   void fly(double dt) {
     double t0 = GetTime();
     if (scr == Screen::Fly && !flown.is_null() && quadWant.empty() && mapWant.empty() && st.quad == flownName && setup() == flown)
@@ -3845,7 +4050,16 @@ struct App {
     }
     if (rst && !paused) homePicked = false;
     if (paused) dt = 0;
-    if (w->uid != courseUid) courseUid = w->uid, setCourse();  // the server changed the map
+    if (!kWeb && !paused && photo.empty()) {
+      if (rst) filmCut = true;
+      tape.scene(mapId(), net ? net->ownBuild() : flownBuild, tilt());
+      if (tape.due(std::min(dt, 0.1) * (net ? 1 : st.simSpeed / 100.0))) film(*s, pos, q, armed, lp->start >= 0 ? tk - lp->start : -1.0, rem);
+      if (pilot.clipPressed) saveClip();
+    }
+    if (w->uid != courseUid) {
+      if (courseUid && !fpv::hdPainted(*w)) beginLoad();
+      courseUid = w->uid, setCourse();
+    }  // the server changed the map
     if (story.on() && (pilot.trackPressed || pilot.markPressed) && !paused) note("NOT DURING A CONTRACT");
     if (!paused && pilot.trackPressed && !recording && !story.on()) toggleTrack();
     if (!paused && pilot.staticPressed) {  // between static and what was set before it
@@ -3941,27 +4155,8 @@ struct App {
                  paused ? 0 : dt);
     }
     const bool air = video.on() && photo.empty(), viaTex = air || pixels != 100;
-    if (viaTex) {
-      rw = std::max(160, W * pixels / 100);
-      rh = std::max(90, H * pixels / 100);
-      if (rt.texture.width != rw || rt.texture.height != rh) {
-        if (rt.id) UnloadRenderTexture(rt);
-        rt = LoadRenderTexture(rw, rh);
-        SetTextureFilter(rt.texture, TEXTURE_FILTER_BILINEAR);
-      }
-      rlEnableFramebuffer(rt.id);
-    }
-    {
-      std::vector<fpv::HdDrone> all;  // for shadows and mirrors: the own one too, although the pilot never sees it
-      auto put = [&](const fpv::V3& at, const fpv::Quat& how, const fpv::QuadParams& k, double tip) {
-        all.push_back({at, how, k.frame.wheelbase / 2, k.propD / 2, k.frame.wheelbase * .08, tip});
-      };
-      double rev = 0;
-      for (int i = 0; i < 4; i++) rev += std::fabs(s->motorW[i]) / 4;
-      if (s->fate != fpv::kExploded && photo.empty()) put(pos, q, *p, rev * p->propD / 2 / 100);
-      for (auto& r : rem) put(r.pos, r.q, *r.p, 0);
-      fpv::hdDrones(all);
-    }
+    if (viaTex) intoPicture(rw, rh);
+    shadowsOf(*s, pos, q, *p, rem);
     fpv::beginScene(cam, rw, rh, *w);
     fpv::drawWorld(nullptr);
     if (recording) {
@@ -4020,22 +4215,7 @@ struct App {
       d.damage(*s);
       fpv::drawQuadModel(d);
     }
-    for (auto& r : rem) {
-      auto& a = rrot[r.id];
-      fpv::DrawQuad d;
-      d.pos = r.pos;
-      d.q = r.q;
-      d.p = r.p;
-      for (int i = 0; i < 4; i++) {
-        a[i] = std::fmod(a[i] + r.rotorW[i] * dt, 2 * fpv::kPi);
-        d.rotorAngle[i] = a[i];
-        d.rotorW[i] = r.rotorW[i];
-        d.bladesLost[i] = r.blades >> (2 * i) & 3;
-      }
-      d.armGone = r.flags >> 4;
-      fpv::drawQuadModel(d);
-      fx.watch(r.id, *d.p, r.pos, r.q, {}, d.bladesLost, d.armGone, r.flags & 4 ? 1 : r.flags & 8 ? 2 : 0, false);
-    }
+    drawOthers(rem, dt);
     {
       fpv::DrawQuad d;
       d.p = p;
@@ -4070,12 +4250,7 @@ struct App {
     if (outside) o.hullLoss = std::min(o.hullLoss, 0.29f);  // the outside view has no video link
     o.noiseT = (float)std::fmod(wallT, 1000.0);
     o.fovY = (float)cam.fovY;
-    o.warnCell = (float)st.warnCell;
-    o.imperial = st.imperial;
-    o.showSticks = st.sticks;
-    o.hide = st.osdHide;
-    o.noise = st.noise;
-    o.textSize = st.osdSize / 100.f;
+    osdLook(o);
     o.stick[0] = rc.roll;
     o.stick[1] = rc.pitch;
     o.stick[2] = rc.throttle;
@@ -4084,10 +4259,6 @@ struct App {
     o.lap = lp->laps;
     o.gate = lp->next;
     o.gates = trial.racing() ? (int)trial.gates.size() : 0;
-    o.style = st.osdStyle;
-    o.pointer = st.pointer;
-    o.horizon = st.horizon;
-    o.color = st.osdColor;
     {
       const auto& a = trial.pass;
       o.cpAge = float(wallT - passT + 1e-3);
@@ -4108,13 +4279,7 @@ struct App {
       o.lq = 100;
     }
     const auto osd = [&](int w, int h) {
-      const double as = st.shape == 1 ? 4.0 / 3 : st.shape == 2 ? 16.0 / 9 : double(w) / h;
-      const int vw = std::min(w, (int)std::lround(h * as)), vh = std::min(h, (int)std::lround(w / as));
-      o.area = st.osdArea / 100.f;
-      rlPushMatrix();
-      rlTranslatef((w - vw) / 2.f, (h - vh) / 2.f, 0);
-      if (!paused && photo.empty()) fpv::drawOsd(o, vw, vh);
-      rlPopMatrix();
+      if (!paused && photo.empty()) drawOsdIn(o, w, h);
     };
     if (air) {  // the flight controller writes into the camera picture, so the text suffers with it
       fpv::beginOverlay(rw, rh);
@@ -4125,32 +4290,15 @@ struct App {
     fpv::beginOverlay(W, H);
     if (air)
       fpv::drawVideo(rt.texture.id, W, H, video.snow, video.look, wallT);
-    else if (viaTex) {  // stretch the smaller picture over the window
-      rlSetTexture(rt.texture.id);
-      rlBegin(RL_QUADS);
-      rlColor4ub(255, 255, 255, 255);
-      rlTexCoord2f(0, 1), rlVertex2f(0, 0);
-      rlTexCoord2f(0, 0), rlVertex2f(0, (float)H);
-      rlTexCoord2f(1, 0), rlVertex2f((float)W, (float)H);
-      rlTexCoord2f(1, 1), rlVertex2f((float)W, 0);
-      rlEnd();
-      rlDrawRenderBatchActive();
-      rlSetTexture(rlGetTextureIdDefault());
-    }
+    else if (viaTex)
+      stretchPicture();
     {
-      const double as = st.shape == 1 ? 4.0 / 3 : st.shape == 2 ? 16.0 / 9 : double(W) / H;
-      const int vw = std::min(W, (int)std::lround(H * as)), vh = std::min(H, (int)std::lround(W / as));
       if (!air) osd(W, H);
       if (net && !paused) drawTags(cam, rem);
       if (!paused && !demo) drawPortalName(cam);
       if (net && !paused && photo.empty()) drawBoard();
       if (!paused && photo.empty()) drawGoalText(cam, o.lapMs, dt);
-      if (vw < W)
-        fpv::drawRect(0, 0, (W - vw) / 2.f, (float)H, {0, 0, 0}),
-            fpv::drawRect((W + vw) / 2.f, 0, (W - vw) / 2.f + 1, (float)H, {0, 0, 0});
-      if (vh < H)
-        fpv::drawRect(0, 0, (float)W, (H - vh) / 2.f, {0, 0, 0}),
-            fpv::drawRect(0, (H + vh) / 2.f, (float)W, (H - vh) / 2.f + 1, {0, 0, 0});
+      shapeBars();
     }
     if (!paused) autoGfx(dt);
     if (st.showFps) {
@@ -4210,6 +4358,7 @@ struct App {
   }
 };
 #include "missions_ui.h"
+#include "clips_ui.h"
 // Without a window: for scripts and for the automatic test of the installer.
 static int updateNow() {
   using U = fpv::Updater;
@@ -4302,6 +4451,7 @@ int main(int argc, char** argv) {
   }
   SetTraceLogLevel(LOG_WARNING);
   a.st.load(configPath());
+  if (!kWeb) fpv::crashWatch((fs::path(configPath()).parent_path() / "crash.txt").string());
   if (gfx >= 0) a.st.level(std::min(gfx, (int)fpv::kFrozen)), a.st.gfxAuto = false;
   if (look >= 0) a.st.game = look;
   if (uncapped) a.st.vsync = false, a.st.fpsLimit = 0;
@@ -4341,11 +4491,13 @@ int main(int argc, char** argv) {
         {"surface", Screen::Surface}, {"picture", Screen::Picture},     {"view", Screen::View},
         {"sound", Screen::Sound},     {"flight", Screen::Flight},       {"updates", Screen::Updates},
         {"menu", Screen::Menu},       {"colours", Screen::Paint},       {"missions", Screen::Missions},
-        {"medals", Screen::Medals},   {"contracts", Screen::Contracts}, {"rewards", Screen::Rewards}};
+        {"medals", Screen::Medals},   {"contracts", Screen::Contracts}, {"rewards", Screen::Rewards},
+        {"clips", Screen::Clips}};
     if (!a.demo) {
       if (a.st.lastVersion != fpv::kVersion) {
         a.updFresh = !a.st.lastVersion.empty() && fpv::newerVersion(fpv::kVersion, a.st.lastVersion);
         a.st.lastVersion = fpv::kVersion;
+        a.st.ignorePad.clear();  // up to 1.0.26 a click could put a controller aside and never bring it back
         if (a.updFresh && !local && !online) a.scr = Screen::Updates;
       }
       if (a.st.updates != 2) a.upd.check();
@@ -4364,6 +4516,12 @@ int main(int argc, char** argv) {
       frames++;
       a.frameNo = frames;
       a.findPad();
+      if (static int seen = -1, lvl = -1; !kWeb && (seen != (int)a.scr || lvl != a.st.gfx)) {
+        seen = (int)a.scr, lvl = a.st.gfx;
+        fpv::crashDoing("screen " + std::to_string(seen) + ", graphics " + std::to_string(lvl) + ", map " + a.mapId() +
+                        (a.net ? ", online" : "") + ", " + a.st.quad);
+      }
+      a.logWork();
       if (!kWeb && frames % 60 == 0 && GetMonitorCount() != a.screens) a.applyWindow();  // goggles were plugged in or out
       if (a.scr != Screen::Fly && frames > 5)
         a.menuFps = a.menuFps ? a.menuFps * 0.95 + 0.05 / std::max(dt, 1e-4) : 1 / std::max(dt, 1e-4);
@@ -4384,7 +4542,7 @@ int main(int argc, char** argv) {
         a.st.fullscreen = !a.st.fullscreen, a.applyWindow();
       a.fps = a.fps ? a.fps * 0.95 + 0.05 / std::max(dt, 1e-4) : 60;
       BeginDrawing();
-      if (a.gfxWant && (a.scr == Screen::Fly || a.scr == Screen::Pause || a.scr == Screen::Menu))
+      if (a.gfxWant && (a.scr == Screen::Fly || a.scr == Screen::Pause || a.scr == Screen::Menu || a.scr == Screen::Replay))
         a.scr == Screen::Menu ? a.applyVideo() : (a.beginLoad(), a.applyVideo());  // once, when the world comes back into view
       if (begun && a.demo && scrName == "pause" && a.scr == Screen::Fly && GetTime() - start > a.demo * .8) a.scr = Screen::Pause;
       bool flying = a.scr == Screen::Fly || a.scr == Screen::Pause;
@@ -4395,16 +4553,19 @@ int main(int argc, char** argv) {
       }
       a.holdMouse(a.mouse() && a.scr == Screen::Fly && !a.demo);
       if (flying)
-        a.fly(dt);
+        a.clipDone(false), a.fly(dt);
       else {
         if (a.net) {
           a.keepOnline();
           if (!a.net->alive()) { a.lost(); }
         } else
           a.pilot.settle(), a.rc = a.pilot.read(a.binds, a.pad, dt);
-        if (!a.gfxWant) a.landWork(dt);
+        a.clipDone(false);
+        if (!a.gfxWant && a.scr != Screen::Replay) a.landWork(dt);
         if (a.scr == Screen::Menu)
           a.landScene(dt);
+        else if (a.scr == Screen::Replay)
+          a.replay(dt);
         else {
           rlClearColor(22, 29, 35, 255);
           rlClearScreenBuffers();
@@ -4474,6 +4635,9 @@ int main(int argc, char** argv) {
           case Screen::Rewards:
             a.rewardsScreen();
             break;
+          case Screen::Clips:
+            a.clipsScreen();
+            break;
           case Screen::View:
             a.view();
             break;
@@ -4509,7 +4673,21 @@ int main(int argc, char** argv) {
     static auto* loop = &frame;  // the browser calls it; this function stays where it is
     emscripten_set_main_loop([] { (*loop)(); }, 0, true);
 #endif
-    while (!a.quit && !WindowShouldClose() && frame()) {}
+    double failed = -100;
+    for (bool on = true; on && !a.quit && !WindowShouldClose();) try {
+        on = frame();
+      } catch (std::exception& e) {  // it ends the flight, not the game, unless it happens again at once
+        if (a.demo || GetTime() - failed < 10) throw;
+        failed = GetTime();
+        fprintf(stderr, "error: %s\n", e.what());
+        fpv::crashNote(e.what());
+        if (a.net || a.flying) a.leave();
+        a.lounge.reset();
+        a.scr = Screen::Menu;
+        a.say(e.what());
+        rlDisableFramebuffer();
+        EndDrawing();
+      }
     if (code) return code;
     if (a.demo && !ft.empty()) {
       std::sort(ft.begin(), ft.end());
@@ -4525,6 +4703,7 @@ int main(int argc, char** argv) {
     if (!a.demo) a.st.save();
   } catch (std::exception& e) {
     fprintf(stderr, "error: %s\n", e.what());
+    fpv::crashNote(e.what());
     CloseWindow();
     return 1;
   }

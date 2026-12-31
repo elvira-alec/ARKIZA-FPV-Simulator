@@ -54,6 +54,7 @@ std::string Updater::page() { return "https://github.com/elvira-alec/ARKIZA-FPV-
 const char* hdStart() { return "install the game for the better levels."; }
 void hdSet(const HdOptions&, bool) {}
 bool hdOn() { return false; }
+std::string hdGpu() { return ""; }
 const char* hdInfo() { return ""; }
 bool hdPainting() { return false; }
 void hdLoading(unsigned, int, int) {}

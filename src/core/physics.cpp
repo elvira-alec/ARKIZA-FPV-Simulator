@@ -321,7 +321,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
   // Contacts: body sphere plus one sphere per rotor. Fast quads look at places in between as well, so that no pole or
   // branch fits between two steps.
   const V3 pts[5] = {{0, 0, 0}, p.motorPos[0], p.motorPos[1], p.motorPos[2], p.motorPos[3]};
-  const double tipR = p.frame.ducted ? D / 2 * 0.75 : D / 2 * 0.62, bodyR = p.frame.ducted ? 0.012 : 0.03;
+  const double tipR = p.frame.ducted ? D / 2 * 0.75 : D / 2 * 0.62, bodyR = p.frame.ducted ? 0.009 : 0.03;  // stands on its ducts or arms, not on its belly
   struct Touch {
     V3 n, at, nb, slide;  // normal; contact point from the centre, normal and friction so far in body axes
     double vn, give, push, jn;
@@ -372,6 +372,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
       }
     }
   }
+  if (s.still && !s.onGround) s.still -= std::min<int>(s.still, 3);
   if (hits) {
     // All contacts are solved together in body axes, a few rounds until they agree.
     V3 out, v = s.q.inv(s.vel);
@@ -409,6 +410,25 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
       }
     }
     s.vel = s.q.rot(v);
+    // With the motors off nothing rolls or rocks on for long, and what stands on three parts, or has hardly moved for a
+    // while, stays where it is. Without this the contacts keep the quad, and the camera on it, moving for ever.
+    if (s.onGround && std::max({s.motorW[0], s.motorW[1], s.motorW[2], s.motorW[3]}) < 60) {
+      s.w = s.w * std::max(0.0, 1 - 20 * dt);
+      const double hold = 1 / std::sqrt(1 + world.friction * world.friction);  // steeper than this it slides
+      int parts = 0;
+      double deep = 0;
+      for (int k = 0; k < hits; k++) {
+        if (touch[k].n.z > hold) parts |= 1 << touch[k].part;
+        deep = std::max(deep, touch[k].push);
+      }
+      int feet = 0;
+      for (int k = 0; k < 5; k++) feet += parts >> k & 1;
+      const double fast = len(s.vel), turn = len(s.w);
+      s.still = fast < 0.02 && turn < 0.25 ? std::min(s.still + 1, 1000) : std::max(s.still - 3, 0);
+      if (fast > 0.1 || turn > 0.6)
+        s.still = 0;  // pushed
+      else if (deep < 0.002 && (feet >= 3 || s.still > 400)) s.pos = s.pos - out, s.vel = {}, s.w = {};
+    }
     if (ru.damage > 0 && !ru.god && !s.fate)
       for (int k = 0; k < hits; k++) {
         const Touch& h = touch[k];

@@ -5,7 +5,7 @@
 namespace fpv {
 // Channels in Betaflight order: AETR sticks, then AUX switches and simulator actions.
 // kArm starts and stops the motors by hand. A switch says which, a key or button changes it.
-enum Channel { kRoll, kPitch, kThrottle, kYaw, kArm, kMode, kReset, kView, kMark, kMenu, kTrack, kStatic, kChannels };
+enum Channel { kRoll, kPitch, kThrottle, kYaw, kArm, kMode, kReset, kView, kMark, kMenu, kTrack, kStatic, kClip, kChannels };
 extern const char* kChannelName[kChannels];
 struct Binding {
   int axis = -1;
@@ -38,6 +38,9 @@ struct PadState {
 };
 // Call every frame. calm: a pause of some milliseconds does not matter. True when Windows lists a controller.
 bool lookForPads(double now, bool calm, bool have, bool radio);
+// A controller that Windows has but GLFW cannot open, read the old way (winmm). Only for when there is no other.
+bool sparePad(PadState&);
+std::string padList();  // everything that calls itself a controller, for the log
 int padRank(const PadState&, const std::string& guid);  // the highest one flies, 0 is no controller
 // The controller that flies; RC transmitters in USB joystick mode included. With calm (nobody is flying) one that is moved
 // or pressed takes over from the others.
@@ -94,7 +97,7 @@ Bindings mouseBindings();        // WASD, space for throttle
 class Pilot {
  public:
   RcInput read(const Bindings&, const PadState&, double dt, const MouseFly& = {});
-  bool reset = false, viewPressed = false, markPressed = false, staticPressed = false, menuPressed = false,
+  bool reset = false, viewPressed = false, markPressed = false, staticPressed = false, clipPressed = false, menuPressed = false,
        trackPressed = false;          // true for one read per press
   bool camKeys = false;               // up and down arrows tilt the camera, so they do not fly
   void settle() { settle_ = true; }   // what is held at the next read was pressed for the menu, not for the quad
@@ -128,7 +131,7 @@ class Pilot {
   int n_ = 0;
   int mode_ = 0;
   float thr_ = 0, mouseThr_ = 0, turn_ = 0;
-  bool pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false, pStatic_ = false;
+  bool pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false, pStatic_ = false, pClip_ = false;
   float key_[4] = {};
 };
 std::string describe(const Binding&, bool stick, bool pad, bool gamepad = false);  // gamepad: names as on an Xbox pad

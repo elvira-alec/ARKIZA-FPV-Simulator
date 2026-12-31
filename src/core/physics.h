@@ -13,6 +13,7 @@ struct QuadState {  // plain data: copied, rewound and sent over the network
   bool crashed = false, onGround = true;
   // Damage, 1 = new, 0 = gone. A prop loses whole blades as its value falls.
   double prop[4] = {1, 1, 1, 1}, arm[4] = {1, 1, 1, 1}, hull = 1, phase[4] = {};
+  uint16_t still = 0;  // ms on the ground without the motors and hardly moving
   uint8_t fate = 0;  // Fate; anything but kFine also sets crashed
 };
 enum Fate : uint8_t { kFine, kExploded, kInWater, kOutOfRange };

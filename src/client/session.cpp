@@ -7,7 +7,7 @@ NetSession::~NetSession() {
   stop_ = true;
   if (rxT_.joinable()) rxT_.join();
   if (ctlT_.joinable()) ctlT_.join();
-  if (ctl_) ctl_->close();
+  if (ctl_ && !ask_) ctl_->close();  // otherwise the thread that still listens has it, and closes it as the last one
   closeSock(us_);
 }
 void NetSession::connect(const std::string& host, int port, const std::string& token, const std::string& pinned,
@@ -64,6 +64,31 @@ void NetSession::readLobbies(const json& j) {
   lobbies.clear();
   for (auto& l : j.at("lobbies")) lobbies.push_back(lobbyFrom(l));
   moreLobbies = j.value("more", true);
+  news = News::Fresh, newsUs = nowUs();
+}
+void NetSession::refreshLobbies() {
+  if (news == News::Asking) return;
+  news = News::Asking, newsUs = nowUs();
+  if (joined()) return void(ctl_->sendMsg("{\"type\":\"lobbies\"}"));  // the answer comes in like everything else
+  ask_ = std::make_shared<Ask>();
+  std::thread([a = ask_, c = ctl_] {
+    std::string m;
+    if (c->sendMsg("{\"type\":\"lobbies\"}") && c->recvMsg(m, 5000, 65536)) a->answer = m;
+    a->done = true;
+  }).detach();
+}
+void NetSession::pollLobbies() {
+  if (news != News::Asking) return;
+  if (ask_ && ask_->done) {
+    const auto a = std::move(ask_);
+    ask_ = nullptr;
+    try {
+      if (!a->answer.empty()) return readLobbies(json::parse(a->answer));
+    } catch (std::exception&) {}
+    news = News::Failed, newsUs = nowUs();
+    if (a->answer.empty()) ctl_->close();  // a late answer would be taken for the one to the next question
+  } else if (!ask_ && nowUs() > newsUs + 5000000)
+    news = News::Failed, newsUs = nowUs();
 }
 void NetSession::askLobbies() {
   ctl_->sendMsg("{\"type\":\"lobbies\"}");
@@ -90,6 +115,9 @@ std::vector<Score> NetSession::scores() const {
   return v;
 }
 void NetSession::join(const std::string& name, const json& setup) {
+  while (ask_ && !ask_->done) sleepUs(1000);  // only one may listen; at most five seconds
+  if (ask_ && ask_->answer.empty()) throw std::runtime_error("The server did not answer.");
+  ask_ = nullptr;
   json q = setup;
   q["type"] = "join";
   q["name"] = name;
@@ -126,16 +154,23 @@ void NetSession::join(const std::string& name, const json& setup) {
   us_ = udpFor(addr_);
   lastUpd_ = nowUs();
   rxT_ = std::thread([this] { rxLoop(); });
+  seenUs_ = nowUs();
   ctlT_ = std::thread([this] { ctlLoop(); });
 }
 void NetSession::sendControl(const json& j) { ctl_->sendMsg(j.dump()); }
 void NetSession::ctlLoop() {
   std::string m;
-  while (!stop_ && ctl_->alive())
+  uint64_t told = 0;
+  while (!stop_ && ctl_->alive()) {
+    // Painting a new map can hold up the game for longer than the server waits. This thread says that somebody is there.
+    const uint64_t now = nowUs(), seen = seenUs_;
+    if (seen && now > seen + 2000000 && now < seen + 180000000 && now > told + 2000000)
+      told = now, ctl_->sendMsg("{\"type\":\"busy\"}");
     if (ctl_->recvMsg(m, 100)) {
       std::lock_guard<std::mutex> l(qMu_);
       ctlQ_.push_back(m);
     }
+  }
 }
 void NetSession::rxLoop() {
   uint8_t b[2048];
@@ -349,6 +384,7 @@ void NetSession::onState(const StatePacket& p, uint64_t at) {
 }
 void NetSession::update(const RcInput& rc, bool reset, int track) {
   uint64_t now = nowUs();
+  seenUs_ = now;
   {
     std::deque<std::string> q;
     {
@@ -476,7 +512,7 @@ std::vector<RemoteQuad> NetSession::remotes() {
     RemoteQuad r;
     r.id = id;
     const Meta& m = meta_[id];
-    r.name = m.name, r.colour = m.colour, r.p = &m.p;
+    r.name = m.name, r.colour = m.colour, r.p = &m.p, r.build = &m.build;
     double f = b.tick > a.tick ? clampv((t - a.tick) / (b.tick - a.tick), 0.0, 1.0) : 0, h = (b.tick - a.tick) * 1e-3;
     const bool moved = len(b.s.pos - a.s.pos) > 3 + 60 * h;  // put back on a platform
     if (moved) f = f < 1 ? 0 : 1, h = 0;

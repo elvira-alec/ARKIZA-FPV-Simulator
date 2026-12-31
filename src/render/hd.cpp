@@ -166,7 +166,8 @@ struct State : MapGL {
   std::shared_ptr<World> giWorld;  // its own copy, made beforehand
   double giMix = 0, lastT = 0, giHalf = 100;
   int giQ = -1;
-  const World* world = nullptr;
+  const World* world = nullptr;  // only from begin() to end(): online the map goes with the connection
+  int photo = -1;                // what the last one was: 1 a photographic map, 0 not, -1 nothing drawn yet
 } S;
 double now() {
   static auto t0 = std::chrono::steady_clock::now();
@@ -1085,7 +1086,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)S.out);
     return false;
   }
-  S.world = &world;
+  S.world = &world, S.photo = realMap(world);
   if (S.asked.frozen && (I.broken || !realMap(world)) != S.stand) hdSet(S.asked, S.on);
   S.eye = c.pos;
   const double t = now(), dt = clampv(t - S.lastT, 0.0, 0.1);
@@ -1357,7 +1358,7 @@ static void draw() {
   glDepthMask(true);
 }
 static void end() {
-  if (!S.active) return;
+  if (!S.active) return void(S.world = nullptr);
   S.active = false;
   glDisable(GL_DEPTH_TEST), glDisable(GL_BLEND), glDepthMask(false);
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)S.out);
@@ -1372,6 +1373,7 @@ static void end() {
   for (int i = 1; i >= 0; i--) glActiveTexture(GL_TEXTURE0 + i), glBindTexture(GL_TEXTURE_2D, 0);
   glBindVertexArray(0), glUseProgram(0);
   glEnable(GL_BLEND), glDepthMask(true);
+  S.world = nullptr;
 }
 void hdLens(float& x, float& y, int w, int h) {
   if (!S.on || renderOptions().game || S.o.lens <= 0 || h <= 0) return;
@@ -1523,6 +1525,10 @@ void hdSoft(bool on) {
   S.soft = on;
   hdSet(S.asked, S.on);
 }
+std::string hdGpu() {
+  const char *r = (const char*)glGetString(GL_RENDERER), *v = (const char*)glGetString(GL_VERSION);
+  return std::string(r ? r : "?") + ", OpenGL " + (v ? v : "?");
+}
 bool hdHeavy() { return S.asked.frozen || S.asked.traced(); }
 bool hdPainted(const World& w) { return !hdHeavy() || (!S.soft && S.uid == (renderOptions().game ? w.uid | 0x80000000u : w.uid)); }
 // See ScenePrep. The options are those of a map behind the menu.
@@ -1568,7 +1574,7 @@ void hdSet(const HdOptions& o, bool on) {
   S.o = o;
   S.asked = o;
   if (S.soft) S.o = softer(o);
-  S.stand = S.o.frozen && (I.broken || (S.world && !realMap(*S.world)));
+  S.stand = S.o.frozen && (I.broken || S.photo == 0);
   // Nothing is painted there: this graphics card cannot keep the picture, or the map or look has none.
   if (S.stand) S.o = hdPreset(2), S.o.range = o.range;
   if (S.o.frozen)
@@ -1577,7 +1583,7 @@ void hdSet(const HdOptions& o, bool on) {
   gHooks = {on ? prepare : nullptr, has, begin, draw, end};
 }
 bool hdOn() { return S.on && S.ready; }
-bool hdPainting() { return S.on && S.world && toFreeze(); }
+bool hdPainting() { return S.on && toFreeze(); }
 void hdLoading(unsigned picture, int w, int h) { L_ = {picture, w, h, false, GetTime()}; }
 bool hdLoaded() { return L_.done; }
 void hdLoadStep(double x) { loadStep(x); }

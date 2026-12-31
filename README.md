@@ -69,6 +69,7 @@ fpvsim-linux-x86_64/fpvsim
 - **Quick join** goes where most people are. When every lobby is full, a new one opens.
 - **Start this lobby** opens your own on the map you chose. Others see it in their list. Only you can move it to another map.
 - **Drones collide** decides whether pilots in a lobby you open can hit each other. You can change it later from the same menu. The main lobby follows `"collisions"` in `server.json`. After a reset you pass through others until you are clear of them.
+- The list renews itself every 10 seconds. **Refresh lobbies** (or F5) does it at once.
 - Change the lobby in flight with Esc, Lobbies.
 - Every pilot has a colour, on the quad, on the faint trail behind it and on the leaderboard. A small list on the right always shows everybody in your lobby. While you fly a track it also shows their best laps there, and on the left the three fastest pilots of today, this week and all time (kept by the server in `records.json`, by pilot name, for all drones together; days change at midnight on the server). Trails, names and the list can be turned off under Settings, Online, More options.
 
@@ -89,6 +90,7 @@ The flying keys below work only while "Fly with" is set to "keyboard only" and n
 | Analogue static on/off | C | |
 | Pause menu | P or Esc | Menu button |
 | Menus | Arrows, Enter, Esc | D-pad or left stick, A, B |
+| Save the last seconds as a clip | B | LB |
 | Full screen | F11 | |
 | Camera tilt | Page Up/Down, or Up/Down arrows while a controller flies | |
 
@@ -126,6 +128,18 @@ If a switch does nothing, check that it is assigned to a channel in the radio's 
 3. Check that every bar follows its stick.
 
 For a gamepad whose throttle stick springs back, set "Throttle" to "zero at stick centre".
+
+### Controller not found?
+
+Set "Fly with" on the first screen to "controller", or just move the sticks of the radio. A radio has to be in USB joystick mode. If it still does not fly, Settings, "Report a problem" writes a file that says what Windows and the game see.
+
+## Clips
+
+B (LB on a gamepad) saves the last 30 seconds of the flight, 10 to 120 under "Clips" in the menu. A clip is not a video: it keeps where the drones were and how they turned, a few kilobytes, and the game draws it again when you watch it, with today's graphics settings, from the cockpit, behind or beside, slower or faster.
+
+## Report a problem
+
+Settings, "Report a problem" puts the logs of this run and the one before, and the note of the last crash, into `ARKIZA-report.txt` and opens its folder. Nothing is sent by itself. Tokens, the server address and your pilot name are left out.
 
 ## Laps and checkpoints
 

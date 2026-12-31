@@ -31,6 +31,7 @@ struct RemoteQuad {
   int id, colour = 0;
   std::string name;
   const QuadParams* p = nullptr;
+  const std::string* build = nullptr;  // as the server sent it
   V3 pos;
   Quat q;
   double rotorW[4];
@@ -60,6 +61,11 @@ class NetSession {
   // Quick join, or with {"lobby": id} or {"create": {"name", "map"}} in the setup.
   void join(const std::string& name, const json& setup);
   void askLobbies();  // the answer ends up in lobbies; waits for it before joining, comes later in flight
+  // The same without waiting for anything. Call pollLobbies() for every picture.
+  void refreshLobbies();
+  void pollLobbies();
+  enum class News { None, Asking, Fresh, Failed } news = News::None;
+  uint64_t newsUs = 0;  // when it became that; with Failed the old list stays
   std::vector<LobbyInfo> lobbies;
   bool moreLobbies = true;  // the server allows another one
   LobbyInfo lobby;          // the one we are in
@@ -88,6 +94,7 @@ class NetSession {
   const QuadConfig& config() const { return params_.config; }
   Impair impair;
   bool admin = false;
+  const std::string& ownBuild() const { return ownBuild_; }
   const Rules& rules() const { return opt_.rules; }
   uint64_t newestInputUs = 0;
 
@@ -103,6 +110,11 @@ class NetSession {
   const Database& db_;
   std::string dataDir_;
   std::shared_ptr<TlsStream> ctl_;
+  struct Ask {
+    std::atomic<bool> done{false};
+    std::string answer;  // empty: none came
+  };
+  std::shared_ptr<Ask> ask_;  // a thread that waits for the list, before joining
   Addr addr_;
   Sock us_ = kNoSock;
   uint32_t session_ = 0;
@@ -168,6 +180,7 @@ class NetSession {
   int track_ = 0;
   int laps_ = 0;
   std::string ownBuild_;
+  std::atomic<uint64_t> seenUs_{0};  // the game was busy with the link; see ctlLoop
   struct Snap {
     double tick;
     OtherState s;

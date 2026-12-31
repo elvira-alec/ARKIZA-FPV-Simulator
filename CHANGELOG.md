@@ -2,6 +2,19 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.27
+
+- Controller not detected: a click on "Fly with" could put it aside for good, and no click brought it back. Now the choice goes round, moving the sticks of a radio takes over by itself, and a controller that Windows has but the game cannot open is read another way.
+- After landing with the motors off the drone lies still. It used to rock and creep on its own.
+- Lobbies: "Refresh lobbies" on the lobby page (or F5), and by itself every 10 seconds. The page says how old the list is, the card you chose stays chosen, and nothing stops while the server answers.
+- Creating a lobby no longer crashes the game with Extreme performance.
+- A slow computer is no longer thrown out of a lobby while it loads the map.
+- Clips: B (LB on a gamepad) saves the last 30 seconds of the flight. Not a video but the flight itself, drawn again when you watch it: from the cockpit, behind or beside, slower or faster. "Clips" is on the first screen and in the pause menu.
+- Settings, "Report a problem": all logs in one file to send. Also written when the game crashes.
+- Lists of maps, drones, parts, modes and colours go round at the end. Amounts still stop.
+- Grass seen against the sun is grass again, not white squares.
+- Reset with a flight key held no longer starts the countdown over and over.
+
 ## 1.0.26
 
 - First screen: the drone flies over every map you choose, live, not only over the last one flown. The map loads in the background and nothing stops, however fast you switch.

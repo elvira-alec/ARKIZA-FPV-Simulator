@@ -1309,6 +1309,7 @@ void endScene() {
   rlDrawRenderBatchActive();
   if (gHooked) gHooks.end();
   gHooked = false;
+  gCur = nullptr;  // the map may be gone before the next picture
 }
 void drawQuadPreview(const DrawQuad& d, const Camera& c, const World& world, int x, int y, int w, int h, int windowH,
                      Color3 back, bool keep) {
