@@ -3,7 +3,7 @@
 #include "net.h"
 #include "physics.h"
 namespace fpv {
-constexpr int kProto = 7, kBlock = 4;  // one input sample covers 4 ticks (250 Hz)
+constexpr int kProto = 8, kBlock = 4;  // the sticks count every 4 ticks (250 Hz)
 constexpr int kLobbySize = 10;         // most pilots on one map, one colour for each
 enum : uint8_t { kInput = 1, kState = 2 };
 // Paint numbers (kPaint) of the pilots of a lobby, told apart even when far away.
@@ -45,44 +45,29 @@ inline InputSample getSample(Reader& r) {
   s.flags = r.get<uint8_t>();
   return s;
 }
-struct InputPacket {
-  uint32_t clientUs = 0, ackTick = 0, newestBlock = 0;
-  std::vector<InputSample> samples;
-};  // samples[i] is block newestBlock - i
-inline Bytes encode(const InputPacket& p) {
-  Writer w;
-  w.put(p.clientUs);
-  w.put(p.ackTick);
-  w.put(p.newestBlock);
-  w.put((uint8_t)p.samples.size());
-  for (auto& s : p.samples) put(w, s);
-  return w.b;
-}
-inline bool decode(const Bytes& b, InputPacket& p) {
-  Reader r(b);
-  p.clientUs = r.get<uint32_t>();
-  p.ackTick = r.get<uint32_t>();
-  p.newestBlock = r.get<uint32_t>();
-  int n = r.get<uint8_t>();
-  if (n > 32) return false;
-  p.samples.clear();
-  for (int i = 0; i < n; i++) p.samples.push_back(getSample(r));
-  return r.ok;
-}
-
-struct OwnState {
-  QuadState s;
-  float iterm[3] = {}, attErr[2] = {};
-  float motor[4] = {};
-  bool armed = false;
-  uint8_t epoch = 0;
-  uint8_t track = 0;  // the one flown last; lap, best and laps belong to it
-  LapState lap;
-  uint32_t best = 0;  // on this track since joining the lobby, a reset does not clear them
-  uint16_t laps = 0;
+// Since version 8 everybody simulates the own quad at home, exactly as offline, and tells the server its way: one sample
+// every kSampleTicks. The server checks it (judge.h), passes it on, times the laps and decides about collisions.
+constexpr int kSampleTicks = 16, kSampleKeep = 1024;  // kept until the server has them, enough for 16 s without a link
+struct FlightSample {
+  uint32_t seq = 0, tick = 0;  // seq without gaps; tick is the clock of the pilot, in ms
+  uint8_t stage = 0;           // the server counts it up with every new map, lobby or quad
+  uint8_t epoch = 0;           // counted up with every reset
+  uint8_t fixAck = 0, bumpAck = 0;
+  V3 pos, vel;
+  Quat q;
+  V3 w;
+  uint16_t rpm[4] = {};  // rad/s
+  uint8_t flags = 0;     // see OtherState
+  uint8_t blades = 0;
+  uint8_t pilot = 0;  // 1-127 throttle stick, 128 arm switch
+};
+struct FlightPacket {
+  uint32_t clientUs = 0;
+  std::vector<FlightSample> samples;  // the newest ones first, then what the server misses
 };
 struct OtherState {
   uint8_t id = 0;
+  uint32_t tick = 0;  // the clock of that pilot
   V3 pos, vel;
   Quat q;
   uint8_t rpm[4] = {};
@@ -91,12 +76,23 @@ struct OtherState {
   uint32_t best = 0;   // best lap in ms on the track of the pilot who gets this packet, 0 = none
   uint16_t laps = 0;
 };  // rpm in units of 25 rad/s
+struct Bump {  // another quad was hit: added once to the own one
+  uint8_t seq = 0, epoch = 0;
+  V3 dv, dw;  // m/s in world axes, rad/s in body axes
+  float prop[4] = {}, arm[4] = {}, hull = 0;  // what broke
+};
 struct StatePacket {
-  uint32_t tick = 0, echoUs = 0, lastBlock = 0;
+  uint32_t tick = 0, echoUs = 0, have = 0;  // have: all samples up to this one are here
   uint16_t echoHoldUs = 0;
-  int16_t margin = 0;
-  uint8_t upLoss = 0;
-  OwnState own;
+  uint8_t upLoss = 0, stage = 0;
+  uint8_t fixSeq = 0;
+  bool fix = false;  // the way was not possible: go back to here
+  V3 fixPos, fixVel;
+  Quat fixQ;
+  std::vector<Bump> bumps;  // until they are acknowledged
+  uint8_t track = 0;        // the one flown last; best and laps belong to it
+  uint32_t best = 0;        // since joining the lobby, a reset does not clear them
+  uint16_t laps = 0;
   std::vector<OtherState> others;
 };
 inline void put(Writer& w, V3 v) {
@@ -107,117 +103,150 @@ inline V3 getV(Reader& r) {
   for (int i = 0; i < 3; i++) v[i] = r.get<float>();
   return v;
 }
+inline void putShort(Writer& w, V3 v, double k) {
+  for (int i = 0; i < 3; i++) w.put((int16_t)std::lround(clampv(v[i] * k, -32767.0, 32767.0)));
+}
+inline V3 getShort(Reader& r, double k) {
+  V3 v;
+  for (int i = 0; i < 3; i++) v[i] = r.get<int16_t>() / k;
+  return v;
+}
+inline void putQ(Writer& w, const Quat& q) {
+  for (double v : {q.w, q.x, q.y, q.z}) w.put((int16_t)std::lround(clampv(v, -1.0, 1.0) * 32767));
+}
+inline Quat getQ(Reader& r) {
+  Quat q;
+  q.w = r.get<int16_t>() / 32767.0, q.x = r.get<int16_t>() / 32767.0;
+  q.y = r.get<int16_t>() / 32767.0, q.z = r.get<int16_t>() / 32767.0;
+  return q;
+}
+constexpr double kShortV = 100, kShortW = 500;
+inline Bytes encode(const FlightPacket& p) {
+  Writer w;
+  w.put(p.clientUs);
+  w.put((uint8_t)p.samples.size());
+  for (auto& s : p.samples) {
+    w.put(s.seq), w.put(s.tick);
+    w.put(s.stage), w.put(s.epoch), w.put(s.fixAck), w.put(s.bumpAck);
+    put(w, s.pos);
+    putShort(w, s.vel, kShortV);
+    putQ(w, s.q);
+    putShort(w, s.w, kShortW);
+    for (auto m : s.rpm) w.put(m);
+    w.put(s.flags), w.put(s.blades), w.put(s.pilot);
+  }
+  return w.b;
+}
+inline bool finite(V3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+inline bool decode(const Bytes& b, FlightPacket& p) {
+  Reader r(b);
+  p.clientUs = r.get<uint32_t>();
+  const int n = r.get<uint8_t>();
+  if (n > 32) return false;
+  p.samples.clear();
+  for (int i = 0; i < n && r.ok; i++) {
+    FlightSample s;
+    s.seq = r.get<uint32_t>(), s.tick = r.get<uint32_t>();
+    s.stage = r.get<uint8_t>(), s.epoch = r.get<uint8_t>(), s.fixAck = r.get<uint8_t>(), s.bumpAck = r.get<uint8_t>();
+    s.pos = getV(r);
+    s.vel = getShort(r, kShortV);
+    s.q = getQ(r);
+    s.w = getShort(r, kShortW);
+    for (auto& m : s.rpm) m = r.get<uint16_t>();
+    s.flags = r.get<uint8_t>(), s.blades = r.get<uint8_t>(), s.pilot = r.get<uint8_t>();
+    const double l = s.q.w * s.q.w + s.q.x * s.q.x + s.q.y * s.q.y + s.q.z * s.q.z;
+    if (!finite(s.pos) || len(s.pos) > 1e5 || !(l > 0.9 && l < 1.1)) return false;
+    s.q = s.q.normalized();
+    p.samples.push_back(s);
+  }
+  return r.ok;
+}
+inline uint8_t flagsOf(const QuadState& s, bool armed) {
+  int f = (s.crashed ? 1 : 0) | (armed ? 2 : 0) | (s.fate == kExploded ? 4 : 0) | (s.fate == kInWater ? 8 : 0);
+  for (int i = 0; i < 4; i++)
+    if (s.arm[i] <= 0) f |= 16 << i;
+  return (uint8_t)f;
+}
+inline uint8_t bladesOf(const QuadState& s, int blades) {
+  int b = 0;
+  for (int i = 0; i < 4; i++) b |= std::min(3, bladesLost(s.prop[i], blades)) << (2 * i);
+  return (uint8_t)b;
+}
+inline FlightSample sampleOf(const Craft& c, const QuadParams& p, uint32_t tick) {
+  FlightSample f;
+  f.tick = tick;
+  f.pos = c.s.pos, f.vel = c.s.vel, f.q = c.s.q, f.w = c.s.w;
+  for (int i = 0; i < 4; i++) f.rpm[i] = (uint16_t)std::lround(clampv(c.s.motorW[i], 0.0, 65535.0));
+  f.flags = flagsOf(c.s, c.out.armed), f.blades = bladesOf(c.s, p.blades);
+  return f;
+}
+// The part of a quad that a sample tells. Battery and chips in the blades stay with the pilot.
+inline QuadState stateOf(const FlightSample& f, const QuadParams& p) {
+  QuadState s;
+  s.pos = f.pos, s.vel = f.vel, s.q = f.q, s.w = f.w;
+  s.vbat = openCircuitCell(0.7, p.vCellMax) * p.cells;
+  s.crashed = f.flags & 1;
+  s.fate = f.flags & 4 ? kExploded : f.flags & 8 ? kInWater : f.flags & 1 ? kOutOfRange : kFine;
+  for (int i = 0; i < 4; i++) {
+    s.motorW[i] = f.rpm[i];
+    s.arm[i] = f.flags & (16 << i) ? 0 : 1;
+    const int lost = f.blades >> (2 * i) & 3;
+    s.prop[i] = lost ? std::max(0.0, 1 - lost / (double)p.blades) : 1;
+  }
+  return s;
+}
 inline Bytes encode(const StatePacket& p) {
   Writer w;
-  w.put(p.tick);
-  w.put(p.echoUs);
-  w.put(p.lastBlock);
-  w.put(p.echoHoldUs);
-  w.put(p.margin);
-  w.put(p.upLoss);
-  auto& o = p.own;
-  auto& s = o.s;
-  put(w, s.pos);
-  put(w, s.vel);
-  for (double v : {s.q.w, s.q.x, s.q.y, s.q.z}) w.put((float)v);
-  put(w, s.w);
-  for (double m : s.motorW) w.put((float)m);
-  for (double x : s.wash) w.put((uint8_t)std::lround(x * 255));
-  for (double v : {s.usedAh, s.vPol, s.vbat, s.amps}) w.put((float)v);
-  for (float i : o.iterm) w.put(i);
-  for (float a : o.attErr) w.put((int16_t)std::lround(clampv(a, -180.f, 180.f) * 100));
-  w.put((uint8_t)((o.armed ? 1 : 0) | (s.crashed ? 2 : 0) | (s.onGround ? 4 : 0)));
-  for (int i = 0; i < 4; i++) {
-    w.put((uint16_t)std::lround(s.prop[i] * 65535));
-    w.put((uint16_t)std::lround(s.arm[i] * 65535));
-    w.put((uint8_t)std::lround(s.phase[i] / (2 * kPi) * 255));
+  w.put(p.tick), w.put(p.echoUs), w.put(p.have), w.put(p.echoHoldUs);
+  w.put(p.upLoss), w.put(p.stage), w.put(p.fixSeq);
+  w.put((uint8_t)p.fix);
+  if (p.fix) put(w, p.fixPos), putShort(w, p.fixVel, kShortV), putQ(w, p.fixQ);
+  w.put((uint8_t)p.bumps.size());
+  for (auto& b : p.bumps) {
+    w.put(b.seq), w.put(b.epoch);
+    put(w, b.dv), put(w, b.dw);
+    for (float x : b.prop) w.put((uint8_t)std::lround(clampv(x, 0.f, 1.f) * 255));
+    for (float x : b.arm) w.put((uint8_t)std::lround(clampv(x, 0.f, 1.f) * 255));
+    w.put((uint8_t)std::lround(clampv(b.hull, 0.f, 1.f) * 255));
   }
-  w.put((uint16_t)std::lround(std::max(s.hull, 0.0) * 65535));
-  w.put(s.fate);
-  w.put(o.epoch);
-  w.put(o.track);
-  w.put((uint8_t)o.lap.next);
-  w.put((uint16_t)o.lap.laps);
-  w.put((int32_t)(o.lap.start));
-  w.put((uint32_t)o.lap.last);
-  w.put((uint32_t)o.lap.best);
-  w.put(o.best);
-  w.put(o.laps);
+  w.put(p.track), w.put(p.best), w.put(p.laps);
   w.put((uint8_t)p.others.size());
   for (auto& t : p.others) {
-    w.put(t.id);
+    w.put(t.id), w.put(t.tick);
     put(w, t.pos);
-    for (double v : {t.q.w, t.q.x, t.q.y, t.q.z}) w.put((int16_t)std::lround(v * 32767));
-    for (int i = 0; i < 3; i++) w.put((int16_t)clampv(t.vel[i] * 100, -32767.0, 32767.0));
+    putQ(w, t.q);
+    putShort(w, t.vel, kShortV);
     w.raw(t.rpm, 4);
-    w.put(t.flags);
-    w.put(t.blades);
-    w.put(t.best);
-    w.put(t.laps);
+    w.put(t.flags), w.put(t.blades), w.put(t.best), w.put(t.laps);
   }
   return w.b;
 }
 inline bool decode(const Bytes& b, StatePacket& p) {
   Reader r(b);
-  p.tick = r.get<uint32_t>();
-  p.echoUs = r.get<uint32_t>();
-  p.lastBlock = r.get<uint32_t>();
-  p.echoHoldUs = r.get<uint16_t>();
-  p.margin = r.get<int16_t>();
-  p.upLoss = r.get<uint8_t>();
-  auto& o = p.own;
-  auto& s = o.s;
-  s.pos = getV(r);
-  s.vel = getV(r);
-  s.q.w = r.get<float>();
-  s.q.x = r.get<float>();
-  s.q.y = r.get<float>();
-  s.q.z = r.get<float>();
-  s.w = getV(r);
-  for (double& m : s.motorW) m = r.get<float>();
-  for (double& x : s.wash) x = r.get<uint8_t>() / 255.0;
-  s.usedAh = r.get<float>();
-  s.vPol = r.get<float>();
-  s.vbat = r.get<float>();
-  s.amps = r.get<float>();
-  for (float& i : o.iterm) i = r.get<float>();
-  for (float& a : o.attErr) a = r.get<int16_t>() / 100.f;
-  uint8_t f = r.get<uint8_t>();
-  o.armed = f & 1;
-  s.crashed = f & 2;
-  s.onGround = f & 4;
-  for (int i = 0; i < 4; i++) {
-    s.prop[i] = r.get<uint16_t>() / 65535.0;
-    s.arm[i] = r.get<uint16_t>() / 65535.0;
-    s.phase[i] = r.get<uint8_t>() / 255.0 * 2 * kPi;
+  p.tick = r.get<uint32_t>(), p.echoUs = r.get<uint32_t>(), p.have = r.get<uint32_t>(), p.echoHoldUs = r.get<uint16_t>();
+  p.upLoss = r.get<uint8_t>(), p.stage = r.get<uint8_t>(), p.fixSeq = r.get<uint8_t>();
+  p.fix = r.get<uint8_t>();
+  if (p.fix) p.fixPos = getV(r), p.fixVel = getShort(r, kShortV), p.fixQ = getQ(r).normalized();
+  p.bumps.clear();
+  for (int n = r.get<uint8_t>(); n > 0 && r.ok; n--) {
+    Bump k;
+    k.seq = r.get<uint8_t>(), k.epoch = r.get<uint8_t>();
+    k.dv = getV(r), k.dw = getV(r);
+    for (float& x : k.prop) x = r.get<uint8_t>() / 255.f;
+    for (float& x : k.arm) x = r.get<uint8_t>() / 255.f;
+    k.hull = r.get<uint8_t>() / 255.f;
+    p.bumps.push_back(k);
   }
-  s.hull = r.get<uint16_t>() / 65535.0;
-  s.fate = r.get<uint8_t>();
-  o.epoch = r.get<uint8_t>();
-  o.track = r.get<uint8_t>();
-  o.lap.next = r.get<uint8_t>();
-  o.lap.laps = r.get<uint16_t>();
-  o.lap.start = r.get<int32_t>();
-  o.lap.last = r.get<uint32_t>();
-  o.lap.best = r.get<uint32_t>();
-  o.best = r.get<uint32_t>();
-  o.laps = r.get<uint16_t>();
-  int n = r.get<uint8_t>();
+  p.track = r.get<uint8_t>(), p.best = r.get<uint32_t>(), p.laps = r.get<uint16_t>();
   p.others.clear();
-  for (int i = 0; i < n && r.ok; i++) {
+  for (int n = r.get<uint8_t>(); n > 0 && r.ok; n--) {
     OtherState t;
-    t.id = r.get<uint8_t>();
+    t.id = r.get<uint8_t>(), t.tick = r.get<uint32_t>();
     t.pos = getV(r);
-    t.q.w = r.get<int16_t>() / 32767.0;
-    t.q.x = r.get<int16_t>() / 32767.0;
-    t.q.y = r.get<int16_t>() / 32767.0;
-    t.q.z = r.get<int16_t>() / 32767.0;
-    for (int k = 0; k < 3; k++) t.vel[k] = r.get<int16_t>() / 100.0;
+    t.q = getQ(r);
+    t.vel = getShort(r, kShortV);
     for (auto& m : t.rpm) m = r.get<uint8_t>();
-    t.flags = r.get<uint8_t>();
-    t.blades = r.get<uint8_t>();
-    t.best = r.get<uint32_t>();
-    t.laps = r.get<uint16_t>();
+    t.flags = r.get<uint8_t>(), t.blades = r.get<uint8_t>(), t.best = r.get<uint32_t>(), t.laps = r.get<uint16_t>();
     p.others.push_back(t);
   }
   return r.ok;

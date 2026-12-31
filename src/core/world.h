@@ -162,7 +162,8 @@ struct LapState {
   int laps = 0;
   int64_t start = -1, last = 0, best = 0;
 };
-void updateLap(const std::vector<Gate>&, LapState&, V3 from, V3 to, int64_t tick);
+// took: ms from one place to the other, for ways longer than one tick.
+void updateLap(const std::vector<Gate>&, LapState&, V3 from, V3 to, int64_t tick, int64_t took = 0);
 // The curve a pilot would draw from one opening to the next, if nothing were in the way. k: wider or tighter.
 std::vector<V3> swing(V3 a, V3 da, V3 b, V3 db, double k = 1);
 bool passes(const Gate&, V3 from, V3 to);  // through the opening in the right direction

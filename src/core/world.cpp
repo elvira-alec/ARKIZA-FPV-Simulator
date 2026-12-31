@@ -605,8 +605,13 @@ bool passes(const Gate& g, V3 a, V3 b) {
   V3 p = a + (b - a) * (da / (da - db)) - g.c;
   return std::fabs(dot(p, g.side())) <= g.w / 2 && std::fabs(dot(p, g.up())) <= g.h / 2;
 }
-void updateLap(const std::vector<Gate>& gates, LapState& s, V3 a, V3 b, int64_t tick) {
+void updateLap(const std::vector<Gate>& gates, LapState& s, V3 a, V3 b, int64_t tick, int64_t took) {
   if (gates.empty()) return;
+  if (took > 1) {
+    const V3 f = gates[0].dir();
+    const double da = dot(a - gates[0].c, f), db = dot(b - gates[0].c, f);
+    if (da < 0 && db >= 0) tick -= std::lround(took * db / (db - da));
+  }
   if (s.next && passes(gates[0], a, b)) {
     s.start = tick, s.next = 1 % (int)gates.size();
     return;

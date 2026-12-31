@@ -24,11 +24,35 @@ static void follow(const std::vector<V3>& line, const Craft& c, size_t& at, RcIn
   r.pitch = stick(1, ahead * 12), r.roll = stick(0, -left * 12), r.yaw = 0;
   r.throttle = (float)clampv(0.24 + 0.12 * a.z, 0.0, 0.6);
 }
+// Hard acro by the clock: punches, rolls, flips, yaw spins and dives, far above the ground. The same sticks in every run.
+static RcInput acro(double t) {
+  RcInput r;
+  r.arm = t > 0.3;
+  const double k = t - 0.8;
+  if (k < 0) return r;
+  r.throttle = 0.75f;
+  if (k < 2.2) return r;  // up first
+  const int part = int((k - 2.2) / 0.5);
+  const float way = part / 8 % 2 ? -1.f : 1.f;
+  switch (part % 8) {
+    case 0: r.throttle = 0.35f, r.roll = way; break;
+    case 1: r.throttle = 0.8f; break;
+    case 2: r.throttle = 0.3f, r.pitch = way; break;
+    case 3: r.throttle = 0.85f, r.yaw = 0.5f * way; break;
+    case 4: r.throttle = 0.5f, r.roll = -way, r.pitch = 0.6f; break;
+    case 5: r.throttle = 0.9f, r.roll = 0.2f; break;
+    case 6: r.throttle = 0.4f, r.yaw = -way, r.pitch = -way * 0.8f; break;
+    default: r.throttle = 0.95f;
+  }
+  return r;
+}
 int main(int argc, char** argv) {
   std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*", build = "{}", lobby, name = "bot";
   int port = 7777, secs = 10, track = -1, start = -1, lap = 0, meet = 0, takeoffs = 0;
   double frame = 1, stall = 0, stallAt = 5, step = 0, count = 0.12;
   Impair im;
+  double acroS = 0, cut = 0;
+  std::string cheat;
   bool quiet = false, crash = false, list = false;
   for (int i = 1; i + 1 < argc; i += 2) {
     std::string a = argv[i], v = argv[i + 1];
@@ -84,6 +108,14 @@ int main(int argc, char** argv) {
       takeoffs = std::stoi(v);
     else if (a == "--count")  // with --takeoffs: seconds from the reset to armed
       count = std::stod(v);
+    else if (a == "--stalls")  // ms without a link, every 3 s
+      im.stallMs = std::stod(v);
+    else if (a == "--cut")  // ms without any packet, once after 6 s
+      cut = std::stod(v);
+    else if (a == "--cheat")  // speed, teleport, wall, fast, slow, lap: the server has to refuse it
+      cheat = v;
+    else if (a == "--acro")  // seconds of hard flying, then compares with the same sticks flown offline
+      acroS = std::stod(v);
     else if (a == "--quiet")
       quiet = v == "1";
     else {
@@ -173,6 +205,110 @@ int main(int argc, char** argv) {
       printf("takeoffs=%d of %d resets=%d mean=%.2fs slowest=%.2fs\n", up, takeoffs, resets, total / std::max(up, 1), slow);
       return up == takeoffs && resets == takeoffs ? 0 : 1;
     }
+    if (cut > 0) s.impair.cutFrom = nowUs() + 6000000, s.impair.cutTo = s.impair.cutFrom + uint64_t(cut * 1000);
+    if (cheat == "fast") s.impair.clock = 1.2;
+    if (cheat == "slow") s.impair.clock = 0.8;
+    if (!cheat.empty()) {
+      const uint64_t from = nowUs() + 5000000;
+      double done = 0;
+      s.impair.lie = [&s, cheat, from, done](FlightSample& f) mutable {
+        const double t = nowUs() > from ? (nowUs() - from) * 1e-6 : 0;
+        if (t <= 0) return;
+        if (cheat == "speed") f.pos += f.vel * t, f.vel = f.vel * 2;
+        if (cheat == "teleport") f.pos.x += int(t) % 2 * 20;
+        if (cheat == "wall") {  // straight down through the ground at a fair speed
+          f.vel = {0, 0, -10}, f.pos.z -= 10 * t;
+        }
+        if (cheat == "lap") {  // from checkpoint to checkpoint on straight lines
+          const auto& g = s.world.tracks.at(0).gates;
+          done += 0.016 * 25;
+          double way = done;
+          for (size_t i = 0;; i++) {
+            const V3 a = g[i % g.size()].c - g[i % g.size()].dir(), b = g[(i + 1) % g.size()].c - g[(i + 1) % g.size()].dir();
+            const double l = len(b - a);
+            if (way > l) {
+              way -= l;
+              continue;
+            }
+            f.pos = a + (b - a) * (way / l), f.vel = (b - a) * (25 / l);
+            break;
+          }
+        }
+      };
+    }
+    if (acroS > 0) {
+      // What the pilot saw, against the same sticks flown without any network from the same start.
+      struct Shot {
+        uint32_t tick;
+        RcInput rc;
+        V3 pos;
+        Quat q;
+        bool armed;
+        V3 exact;  // without the part of a tick since the last step
+      };
+      std::vector<Shot> shots;
+      Craft start;
+      uint32_t t0 = 0;
+      SimOptions so;
+      so.rules = s.rules();
+      int offs = 0, pulls = 0;
+      double cpu = 0, cpuMax = 0, worstPull = 0;
+      bool armed = false;
+      const uint64_t from = nowUs();
+      V3 was, wasV;
+      uint64_t wasUs = 0;
+      for (double t = 0; t < acroS + 2; t = (nowUs() - from) * 1e-6) {
+        const RcInput r = t < 2 ? RcInput{} : [&] {
+          RcInput x = acro(t - 2);
+          return x;
+        }();
+        const uint64_t a = nowUs();
+        s.update(r, false);
+        const double d = (nowUs() - a) * 1e-3;
+        if (!s.alive()) throw std::runtime_error("Connection lost. " + s.lastError);
+        if (t >= 2 && !t0) t0 = s.tick(), start = s.own();
+        if (t0) {
+          cpu += d, cpuMax = std::max(cpuMax, d);
+          const Craft& c = s.own();
+          if (armed && !c.out.armed) offs++;
+          armed = c.out.armed;
+          shots.push_back({s.tick(), r, s.viewPos(), s.viewQuat(), armed, c.s.pos});
+          const uint64_t us = a;  // the moment that this picture shows
+          if (wasUs) {  // further than the speed and the strongest acceleration explain
+            const double h = (us - wasUs) * 1e-6, off = len(s.viewPos() - was - (wasV + c.s.vel) * (h / 2)) - 200 * h * h - 0.004 - len(c.s.vel) * 0.0015;
+            pulls += off > 0, worstPull = std::max(worstPull, off);
+          }
+          was = s.viewPos(), wasV = c.s.vel, wasUs = us;
+        }
+        sleepUs(uint64_t(frame * 1000));
+      }
+      Craft c = start;
+      double worst = 0, sum = 0, turn = 0;
+      size_t n = 0, i = 0;
+      RcInput r;
+      for (uint32_t k = t0; i < shots.size();) {
+        while (i < shots.size() && shots[i].tick <= k) {
+          r = shots[i].rc;
+          const double d = len(shots[i].exact - c.s.pos);
+          const Quat e = shots[i].q * c.s.q.conj();
+          worst = std::max(worst, d), sum += d, turn = std::max(turn, 2 * std::acos(std::min(1.0, std::fabs(e.w))) * 180 / kPi), n++, i++;
+        }
+        if (i >= shots.size()) break;
+        k++;
+        RcInput use = shots[i].rc;  // the sticks of the picture in which this step was flown
+        if (use.arm && !c.out.armed) use.throttle = 0;
+        c.step(s.params(), s.world, use, k / kBlock, so, k);
+        if (k > shots.back().tick) break;
+      }
+      const auto& k = s.stats;
+      printf(
+          "acro: offline_diff_mean=%.4fm offline_diff_max=%.4fm turned_max=%.1fdeg pulls=%d worst_pull=%.0fmm jumps=%llu disarms=%d "
+          "rtt=%.0fms update_mean=%.3fms update_max=%.2fms up=%.0fkbit/s down=%.0fkbit/s height=%.0f laps=%d\n",
+          sum / std::max<size_t>(n, 1), worst, turn, pulls, worstPull * 1e3, (unsigned long long)k.jumps, offs, k.rttMs,
+          cpu / std::max<size_t>(shots.size(), 1), cpuMax, k.upBytes * 8.0 / (acroS + 2) / 1000, k.bytes * 8.0 / (acroS + 2) / 1000,
+          s.own().s.pos.z, s.lap().laps);
+      return worst < 0.001 && !pulls && !k.jumps && !offs ? 0 : 1;
+    }
     V3 eye;
     uint64_t eyeUs = 0;
     int eyeId = 0, eyeN = 0, eyeStops = 0;
@@ -181,6 +317,7 @@ int main(int argc, char** argv) {
     uint64_t t0 = nowUs(), sum = 0, n = 0, worst = 0, lateWorst = 0;
     bool flew = false;
     double maxZ = 0;
+    uint64_t bumps = 0;
     int seen = 0;
     double hoverZ = 0, tryAt = 1, up = 0;  // up: when the motors were seen armed
     int tries = 1;
@@ -214,7 +351,6 @@ int main(int argc, char** argv) {
       n++;
       worst = std::max(worst, d);
       if (t > secs - 5) lateWorst = std::max(lateWorst, d);
-      if (t < 3) s.stats.corrMaxMm = 0;
       maxZ = std::max(maxZ, c.pos.z);
       hoverZ = c.pos.z;
       flew |= c.pos.z > s.world.spawn.z + 2;
@@ -236,14 +372,13 @@ int main(int argc, char** argv) {
           const double d = len(o.pos - s.own().s.pos);
           closest = std::min(closest, t > 4 ? d : 1e9);
         }
+      if (getenv("BUMPS") && s.stats.bumps > bumps) bumps = s.stats.bumps, printf("t=%.2f hit, speed %.1f m/s\n", t, len(c.vel));
       if (!s.alive()) throw std::runtime_error("Connection lost. " + s.lastError + (s.updating ? " (update)" : ""));
       sleepUs(uint64_t(frame * 1000));
       if (stall > 0 && t > stallAt) sleepUs(uint64_t(stall * 1000)), stall = 0;
       if (step > 0 && t > 6) s.impair.delayMs += step, step = 0;
       if (getenv("TRACE") && n % 30 == 0)
-        printf("t=%.2f upd=%lluus rtt=%.0f margin=%.0f resyncs=%llu jumps=%llu replays=%llu\n", t, (unsigned long long)d,
-               s.stats.rttMs, s.stats.marginMs, (unsigned long long)s.stats.resyncs, (unsigned long long)s.stats.jumps,
-               (unsigned long long)s.stats.replays);
+        printf("t=%.2f upd=%lluus rtt=%.0f jumps=%llu\n", t, (unsigned long long)d, s.stats.rttMs, (unsigned long long)s.stats.jumps);
     }
     if (crash) {
       auto& q = s.own().s;
@@ -257,7 +392,11 @@ int main(int argc, char** argv) {
       printf("start=%d off=%.2f m\n", start, off);
       return off < 1 ? 0 : 1;
     }
-    if (meet) printf("collisions=%d closest=%.3f m hull=%.2f\n", s.lobby.collisions, closest, s.own().s.hull);
+    if (!cheat.empty()) {
+      printf("cheat %s: sent back %llu times\n", cheat.c_str(), (unsigned long long)s.stats.jumps);
+      return 0;
+    }
+    if (meet) printf("collisions=%d closest=%.3f m hull=%.2f bumps=%llu\n", s.lobby.collisions, closest, s.own().s.hull, (unsigned long long)s.stats.bumps);
     if (const Records* r = s.records(); lap && r)
       for (auto* l : {&r->day, &r->week, &r->all})
         for (auto& [who, ms] : *l) printf("%s %s %u\n", l == &r->day ? "day" : l == &r->week ? "week" : "all", who.c_str(), ms);
@@ -267,11 +406,11 @@ int main(int argc, char** argv) {
     if (track >= 0) printf("track=%d next=%d timed=%d\n", s.boardTrack(), s.lap().next, s.lap().start >= 0);
     auto& k = s.stats;
     printf(
-        "controller=%s flew=%s alt=%.1f rtt=%.1fms jitter=%.1fms loss_down=%.1f%% loss_up=%.1f%% input_margin=%.1fms "
-        "correction_mean=%.2fmm correction_max=%.1fmm attitude_corr=%.3fdeg jumps=%llu down=%.0fkbit/s update_mean=%lluus "
+        "controller=%s flew=%s alt=%.1f rtt=%.1fms jitter=%.1fms loss_down=%.1f%% loss_up=%.1f%% jumps=%llu "
+        "bumps=%llu up=%.0fkbit/s down=%.0fkbit/s update_mean=%lluus "
         "update_max=%lluus late_max=%lluus others=%d arm_tries=%d\n",
-        s.fcName.c_str(), flew ? "yes" : "no", hoverZ, k.rttMs, k.jitterMs, k.downLoss, k.upLoss, k.marginMs, k.corrMm,
-        k.corrMaxMm, k.corrDeg, (unsigned long long)k.jumps, k.bytes * 8.0 / secs / 1000, (unsigned long long)(sum / n),
+        s.fcName.c_str(), flew ? "yes" : "no", hoverZ, k.rttMs, k.jitterMs, k.downLoss, k.upLoss,
+        (unsigned long long)k.jumps, (unsigned long long)k.bumps, k.upBytes * 8.0 / secs / 1000, k.bytes * 8.0 / secs / 1000, (unsigned long long)(sum / n),
         (unsigned long long)worst, (unsigned long long)lateWorst, seen, tries);
     return flew ? 0 : 1;
   } catch (std::exception& e) {

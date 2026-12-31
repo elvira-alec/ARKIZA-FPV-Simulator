@@ -8,6 +8,7 @@
 #include <thread>
 #include "config.h"
 #include "courses.h"
+#include "judge.h"
 #include "protocol.h"
 #include "records.h"
 #include "tunnel.h"
@@ -86,29 +87,38 @@ struct Player {
   Rates rates;
   Craft craft;
   std::unique_ptr<SitlFc> sitl;
-  uint8_t epoch = 0;
-  bool resetHeld = false, linkLost = false;
-  ArmHelp armHelp;
-  uint64_t refusedUs = 0;
   int slot = 0;
-  struct In {
-    uint32_t block = 0;
-    InputSample s;
-  };
-  In in[256];
-  uint32_t newest = 0, lastSeen = 0;
   InputSample held;
-  uint64_t lastRxUs = 0;
+  uint64_t lastRxUs = 0;  // a datagram that opened
   uint32_t echoUs = 0;
-  uint32_t hostInputId = 0;
-  uint32_t appliedInputId = 0;
-  InputSample hostSample;
   RateLimit udpRate{450, 900};
   uint64_t lossTop = 0, lossRx = 0, rxCount = 0, lossT = 0;
   uint8_t loss = 0;
-  bool sitlFailed = false;
   uint32_t flightTicks = 0;
   bool ghost = true;  // just put on a platform: passes through others until it is clear of them
+  // The flight as the pilot tells it. craft holds the newest place that the judge accepted.
+  Judge judge;
+  uint8_t stage = 0;  // counts up with every new map, lobby or quad; what was flown before that is void
+  int place = 0;      // where it starts then
+  bool live = false;  // heard something of this stage
+  std::vector<FlightSample> wait = std::vector<FlightSample>(kSampleKeep);  // by seq, until all before it are here
+  uint32_t have = 0, newest = 0;
+  uint64_t gapUs = 0;
+  bool fixing = false;  // was sent back and has not confirmed it
+  uint8_t fixSeq = 0, bumpSeq = 0, bumpAck = 0;
+  FlightSample fix;
+  std::vector<Bump> bumps;  // not confirmed yet
+  struct At {
+    double ms;  // on the clock of the server
+    FlightSample s;
+  };
+  std::deque<At> way;  // the last second, for collisions
+  uint64_t toldUs = 0;
+  // Only for pilots in a browser, whose quads the server flies.
+  bool resetHeld = false;
+  ArmHelp armHelp;
+  uint32_t hostInputId = 0, appliedInputId = 0;
+  InputSample hostSample;
 };
 using PlayerPtr = std::shared_ptr<Player>;
 
@@ -213,7 +223,7 @@ struct Server {
     p.slot = 0;
     while (used.count(p.slot)) p.slot++;
     p.courses.enter(*l->world);
-    respawn(p);
+    newStage(p);
   }
   void tidy(std::shared_ptr<Lobby> l) {  // somebody left l
     if (!l || l->id == 1) return;
@@ -283,7 +293,7 @@ struct Server {
       for (auto& [s, o] : players)
         if (o->lobby == b) {
           o->courses.enter(*w);
-          respawn(*o);
+          newStage(*o);
         }
     }
     broadcastRoster(b);
@@ -303,7 +313,7 @@ struct Server {
   void respawn(Player& p, int track = -1) {
     uint32_t sd = p.craft.seed;
     Rates r = p.rates;
-    if (p.craft.out.armed) logf("disarm id=%d name=\"%s\" why=reset", p.id, p.name.c_str());
+    if (p.craft.out.armed && p.host) logf("disarm id=%d name=\"%s\" why=reset", p.id, p.name.c_str());
     p.craft = Craft{};
     p.craft.seed = sd;
     p.craft.fc.rates = r;
@@ -313,12 +323,20 @@ struct Server {
       bool free = true;
       for (auto& [s, o] : players)
         if (o.get() != &p && o->lobby == p.lobby) free &= len(o->craft.s.pos - p.craft.s.pos) > 0.35;
+      p.place = k;
       if (free) break;
     }
-    p.epoch++;
     p.ghost = true;
     p.flightTicks = 0;
     p.courses.restart();
+    p.way.clear();
+  }
+  // Another map, lobby or quad: the pilot hears of it with the roster and begins again on a platform.
+  void newStage(Player& p) {
+    p.stage++;
+    p.live = p.fixing = false;  // hits stay in the list until they are confirmed, the pilot ignores them
+    p.judge.restart();
+    respawn(p);
   }
 
   // ---- simulation thread ----
@@ -344,6 +362,7 @@ struct Server {
     size_t active = 0;
     const int every = std::max(1, 1000 / cfg.stateHz);
     while (!g_stop) {
+      const int step = hostViewers > 0 ? 1 : 4;  // pilots with the game fly at home, only those in a browser are flown here
       uint64_t now = nowUs();
       if (now < next) {
         waitUntil(next);
@@ -356,13 +375,13 @@ struct Server {
       uint64_t t0 = nowUs();
       {
         std::lock_guard<std::mutex> l(mu);
-        stepAll();
+        stepAll(step);
         active = players.size();
       }
       uint32_t dt = uint32_t(nowUs() - t0);
-      next += 1000;
+      next += step * 1000;
       if (active) h.add(dt);
-      if (++div >= every) {
+      if ((div += step) >= every) {
         div = 0;
         {
           std::lock_guard<std::mutex> l(cvMu);
@@ -391,7 +410,7 @@ struct Server {
     while (nowUs() < us) std::this_thread::yield();
 #endif
   }
-  static std::string stateOf(const Player& p) {
+  static std::string describe(const Player& p) {
     const auto& s = p.craft.s;
     char b[160];
     snprintf(b, sizeof b, "height=%.1f speed=%.1f tilt=%.0f throttle=%.2f broken=%d fate=%d battery=%.1f",
@@ -401,37 +420,80 @@ struct Server {
     return b;
   }
   RcInput inputFor(Player& p) {
-    if (p.host) {
-      p.appliedInputId = p.hostInputId;
-      p.held = p.hostSample;
-    } else {
-      uint32_t b = (tick - cfg.radioLatencyMs) / kBlock;
-      auto& e = p.in[b & 255];
-      if (e.block == b) p.held = e.s;
-    }
+    p.appliedInputId = p.hostInputId;
+    p.held = p.hostSample;
     bool rst = p.held.flags & 8;
     if (rst && !p.resetHeld) respawn(p, resetTrack(p.held));
     p.resetHeld = rst;
     RcInput r = unpackRc(p.held);
-    p.linkLost = nowUs() - p.lastRxUs > 1000000;
-    if (p.linkLost) { r = RcInput{}; }  // failsafe disarm
+    if (nowUs() - p.lastRxUs > 1000000) r = RcInput{};
     p.armHelp.apply(r, p.craft.out.armed);
-    if (p.armHelp.wait == 250 && nowUs() - p.refusedUs > 5000000) {
-      p.refusedUs = nowUs();
-      logf("arm refused id=%d name=\"%s\" flags=0x%x %s", p.id, p.name.c_str(), p.craft.out.disableFlags, stateOf(p).c_str());
-    }
     return r;
   }
-  void stepAll() {
-    tick++;
+  // ---- flights of the pilots, checked ----
+  void lapDone(Player& p, int track, bool counts, uint32_t end) {
+    const World& w = *p.lobby->world;
+    const LapState& l = p.courses.on(track).lap;
+    if (!counts) {
+      logf("lap refused id=%d name=\"%s\" ms=%lld clock_slip=%.0f doubtful=%.0f%%", p.id, p.name.c_str(), (long long)l.last,
+           p.judge.slipped(end - (uint32_t)l.last, end), p.judge.share * 100);
+    } else if (flown.size() < 1000)
+      flown.push_back({p.lobby->map, Records::key(p.lobby->map, w.tracks[track]), p.name, (uint32_t)l.last});
+  }
+  void accept(Player& p, const FlightSample& s) {
+    if (s.stage != p.stage || (p.fixing && s.fixAck != p.fixSeq)) return;
+    const World& w = *p.lobby->world;
+    const FlightSample was = p.judge.last();
+    const bool first = !p.live || s.epoch != was.epoch, back = p.fixing;
+    if (p.live && s.tick > was.tick && s.tick < was.tick + kSampleTicks / 2) return;  // nobody sends that many
+    if (const char* why = p.judge.look(w, p.params, opt.rules, s, nowUs() / 1000.0)) {
+      const uint64_t now = nowUs();
+      if (now - p.toldUs > 1000000) {
+        p.toldUs = now;
+        logf("flight refused id=%d name=\"%s\" why=\"%s\" at=%.1f,%.1f,%.1f speed=%.1f", p.id, p.name.c_str(), why, s.pos.x, s.pos.y,
+             s.pos.z, len(s.vel));
+      }
+      if (!p.live) {  // not even once on a platform
+        p.fix = sampleOf(p.craft, p.params, s.tick);
+      } else
+        p.fix = was;
+      p.fix.stage = p.stage, p.fix.epoch = s.epoch, p.fix.tick = s.tick;
+      p.live = true, p.fixing = true, p.fixSeq++;
+      p.judge.hold(p.fix);
+      p.courses.restart();
+      return;
+    }
+    p.fixing = false;
+    const bool armed = s.flags & 2, wasArmed = p.craft.out.armed;
+    p.held.throttle = uint16_t((s.pilot & 127) * 516), p.held.flags = s.pilot >> 7;
+    if (first) p.ghost = true, p.flightTicks = 0, p.courses.restart(), p.way.clear();
+    p.live = true;
+    p.craft.s = stateOf(s, p.params), p.craft.out.armed = armed;
+    if (wasArmed && !armed)  // pilot: the game stops the motors after a landing, a crash or for a reset
+      logf("disarm id=%d name=\"%s\" why=%s %s", p.id, p.name.c_str(), first ? "reset" : s.pilot & 128 ? "flight controller" : "pilot",
+           describe(p).c_str());
+    if (armed && !first) p.flightTicks += s.tick - was.tick;
+    while (!p.bumps.empty() && (int8_t)(p.bumps.front().seq - s.bumpAck) <= 0) p.bumps.erase(p.bumps.begin());
+    p.bumpAck = s.bumpAck;
+    p.way.push_back({std::max(p.judge.when(s.tick), p.way.empty() ? -1e18 : p.way.back().ms + 1), s});
+    while (p.way.size() > 64) p.way.pop_front();
+    if (first || back || p.craft.s.crashed) return;
+    if (const int k = p.courses.move(w.tracks, was.pos, s.pos, was.tick, s.tick); k >= 0)
+      lapDone(p, k, p.judge.lapCounts(s.tick - p.courses.on(k).lap.last, s.tick), s.tick);
+  }
+  void stepAll(int ticks) {
+    tick += ticks;
     static std::vector<FcIn> in;  // only the simulation thread comes here
-    static std::vector<Player*> ps;
+    static std::vector<Player*> ps, all;
     static std::vector<FcOut> out;
     static std::vector<char> sent;
     if (in.size() < players.size())
       in.resize(players.size()), ps.resize(in.size()), out.resize(in.size()), sent.resize(in.size());
     int n = 0;
+    all.clear();
     for (auto& [s, p] : players) {
+      all.push_back(p.get());
+      if (!p->host || ticks > 1) continue;
       ps[n] = p.get();
       RcInput rc = inputFor(*p);
       in[n] = p->craft.sense(p->params, rc, tick / kBlock, opt, tick);
@@ -457,35 +519,116 @@ struct Server {
       Player& p = *ps[i];
       V3 a = p.craft.s.pos;
       const World& w = *p.lobby->world;
-      const bool was = p.craft.out.armed;
       p.craft.apply(p.params, w, out[i], opt, tick);
-      if (was && !p.craft.out.armed)  // pilot: the game stops the motors after a landing, a crash or for a reset
-        logf("disarm id=%d name=\"%s\" why=%s flags=0x%x %s", p.id, p.name.c_str(),
-             p.linkLost      ? "link lost for 1 s"
-             : !in[i].rc.arm ? "pilot"
-                             : "flight controller",
-             p.craft.out.disableFlags, stateOf(p).c_str());
       if (p.craft.out.armed) p.flightTicks++;
-      if (p.craft.s.crashed) continue;
-      const int k = p.courses.move(w.tracks, a, p.craft.s.pos, tick);
-      if (k >= 0 && flown.size() < 1000)
-        flown.push_back({p.lobby->map, Records::key(p.lobby->map, w.tracks[k]), p.name, (uint32_t)p.courses.on(k).lap.last});
-    }
-    bump(ps.data(), n);
-  }
-  void bump(Player* const* ps, int n) {  // drones against drones
-    static bool close[256];
-    std::fill(close, close + std::min(n, 256), false);
-    for (int i = 0; i < n && i < 256; i++)
-      for (int k = i + 1; k < n && k < 256; k++) {
-        Player &a = *ps[i], &b = *ps[k];
-        if (a.lobby != b.lobby || !a.lobby->collide) continue;
-        if ((a.ghost || b.ghost) && closeBy(a.craft.s, a.params, b.craft.s, b.params, 0.1))
-          close[i] = close[k] = true;
-        else if (!a.ghost && !b.ghost)
-          collide(a.craft.s, a.params, b.craft.s, b.params, opt.rules, 1e-3);
+      if (tick % kSampleTicks == 0) {
+        p.live = true;
+        p.way.push_back({nowUs() / 1000.0, sampleOf(p.craft, p.params, tick)});
+        while (p.way.size() > 64) p.way.pop_front();
       }
-    for (int i = 0; i < n && i < 256; i++) ps[i]->ghost &= close[i];
+      if (p.craft.s.crashed) continue;
+      if (const int k = p.courses.move(w.tracks, a, p.craft.s.pos, tick - 1, tick); k >= 0) lapDone(p, k, true, tick);
+    }
+    if (tick % 8 < (uint32_t)ticks) bump(all);
+  }
+  // ---- drones against drones ----
+  // Everybody's way is known a little later than it was flown, so this looks at the last stretch that both have told. Who was
+  // hit gets the push once, as an event, and adds it to the own flight; until that is confirmed the two do not meet again.
+  struct Pair {
+    double ms = 0;
+    bool open = false;
+    uint8_t a = 0, b = 0;  // the hits that have to be confirmed
+  };
+  std::map<std::pair<int, int>, Pair> pairs;
+  static QuadState placeAt(const Player& p, double ms) {
+    size_t i = p.way.size() - 1;
+    while (i > 0 && p.way[i - 1].ms > ms) i--;
+    if (i == 0) return stateOf(p.way[0].s, p.params);
+    const auto &x = p.way[i - 1], &y = p.way[i];
+    const double span = y.ms - x.ms, f = clampv((ms - x.ms) / span, 0.0, 1.0), h = span * 1e-3;
+    QuadState s = stateOf(y.s, p.params);
+    if (h > 0.2) return s;
+    s.pos = x.s.pos + x.s.vel * (h * f) + (y.s.pos - x.s.pos - x.s.vel * h) * (f * f);
+    s.vel = x.s.vel + (y.s.vel - x.s.vel) * f;
+    s.w = x.s.w + (y.s.w - x.s.w) * f;
+    const double k = x.s.q.w * y.s.q.w + x.s.q.x * y.s.q.x + x.s.q.y * y.s.q.y + x.s.q.z * y.s.q.z < 0 ? -f : f;
+    const Quat &q = x.s.q, &r = y.s.q;
+    s.q = Quat{q.w * (1 - f) + r.w * k, q.x * (1 - f) + r.x * k, q.y * (1 - f) + r.y * k, q.z * (1 - f) + r.z * k}.normalized();
+    return s;
+  }
+  static uint8_t hit(Player& p, const QuadState& was, const QuadState& is) {
+    Bump b;
+    b.dv = is.vel - was.vel, b.dw = is.w - was.w;
+    for (int i = 0; i < 4; i++) b.prop[i] = float(was.prop[i] - is.prop[i]), b.arm[i] = float(was.arm[i] - is.arm[i]);
+    b.hull = float(was.hull - is.hull);
+    if (p.host) {
+      QuadState& s = p.craft.s;
+      s.vel += b.dv, s.w += b.dw, s.hull -= b.hull, s.still = 0;
+      for (int i = 0; i < 4; i++) s.prop[i] = std::max(0.0, s.prop[i] - b.prop[i]), s.arm[i] = std::max(0.0, s.arm[i] - b.arm[i]);
+      return p.bumpAck = p.bumpSeq;
+    }
+    b.seq = ++p.bumpSeq, b.epoch = p.way.back().s.epoch;
+    p.bumps.push_back(b);
+    return b.seq;
+  }
+  void bump(const std::vector<Player*>& ps) {
+    const double now = nowUs() / 1000.0;
+    if (pairs.size() > 5000) pairs.clear();
+    static std::vector<char> close;
+    close.assign(ps.size(), false);
+    for (size_t i = 0; i < ps.size(); i++)
+      for (size_t k = i + 1; k < ps.size(); k++) {
+        Player &a = *ps[i], &b = *ps[k];
+        if (a.lobby != b.lobby || !a.lobby->collide || !a.live || !b.live || a.way.size() < 2 || b.way.size() < 2) continue;
+        if ((a.ghost || b.ghost) && closeBy(a.craft.s, a.params, b.craft.s, b.params, 0.1)) close[i] = close[k] = true;
+        const double end = std::min(a.way.back().ms, b.way.back().ms);
+        auto far_ = [&](double span) {  // cannot have met in that time
+          const V3 d = a.way.back().s.pos - b.way.back().s.pos;
+          const double r = a.params.radius + b.params.radius + 1 + 2 * (len(a.way.back().s.vel) + len(b.way.back().s.vel) + 5) * span;
+          return dot(d, d) > r * r;
+        };
+        if (far_(0.1) || now - end > 1000) continue;  // who has not been heard for a second is only a picture
+        Pair& m = pairs[{std::min(a.id, b.id), std::max(a.id, b.id)}];
+        const bool turned = a.id > b.id;
+        if (m.open) {
+          if ((int8_t)(a.bumpAck - (turned ? m.b : m.a)) < 0 || (int8_t)(b.bumpAck - (turned ? m.a : m.b)) < 0) continue;
+          m.open = false, m.ms = end;
+        }
+        m.ms = std::max(m.ms, std::max(end - 200, std::max(a.way.front().ms, b.way.front().ms)));
+        if (a.ghost || b.ghost) m.ms = end;
+        for (; m.ms < end; m.ms += 1) {
+          QuadState x = placeAt(a, m.ms), y = placeAt(b, m.ms);
+          if (!closeBy(x, a.params, y, b.params, 0.02)) {  // skip what the two cannot have closed in that time
+            const double gap = len(x.pos - y.pos) - a.params.radius - b.params.radius - 0.02;
+            m.ms += std::floor(clampv(gap / (len(x.vel - y.vel) + 10) * 1000 - 1, 0.0, 200.0));
+            continue;
+          }
+          const QuadState x0 = x, y0 = y;
+          int still = 0;
+          bool touched = false;
+          for (int j = 0; j < 15 && still < 3; j++) {  // the touch lasts a few ms
+            const bool t = collide(x, a.params, y, b.params, opt.rules, 1e-3);
+            touched |= t;
+            if (!t && !j) break;
+            still = t ? 0 : still + 1;
+            for (QuadState* s : {&x, &y}) s->pos += s->vel * 1e-3, s->q = (s->q * Quat::rotvec(s->w * 1e-3)).normalized();
+          }
+          if (!touched) continue;
+          // They must part at walking pace at least, or two that lean on each other would stay inside each other until the
+          // next hit can be told.
+          const V3 d = x0.pos - y0.pos, n = len(d) > 1e-4 ? norm(d) : V3{0, 0, 1};
+          if (const double v = dot(x.vel - y.vel, n); v < 0.8) {
+            const double k = (0.8 - v) / (a.params.mass + b.params.mass);
+            x.vel += n * (k * b.params.mass), y.vel += n * (-k * a.params.mass);
+          }
+          m.open = true;
+          const uint8_t sa = hit(a, x0, x), sb = hit(b, y0, y);
+          m.a = turned ? sb : sa, m.b = turned ? sa : sb;
+          logf("hit id=%d and id=%d at %.1f m/s", a.id, b.id, len(x0.vel - y0.vel));
+          break;
+        }
+      }
+    for (size_t i = 0; i < ps.size(); i++) ps[i]->ghost &= close[i];
   }
   void tellUpdate() {
     std::vector<std::shared_ptr<TlsStream>> v;
@@ -524,7 +667,6 @@ struct Server {
   }
   void sitlDied(Player& p) {
     p.sitl.reset();
-    p.sitlFailed = true;
     logf("error: Betaflight SITL for player %d stopped, using the built-in controller", p.id);
   }
 
@@ -549,30 +691,31 @@ struct Server {
     if (!p->udpRate.take(now)) return;
     Bytes pl;
     uint8_t type;
-    InputPacket ip;
+    FlightPacket ip;
     if (!p->rx.open(d, n, pl, type) || type != kInput || !decode(pl, ip)) return;
     std::lock_guard<std::mutex> l(mu);
     p->peer = from;
     p->peer.set = true;
     p->rxCount++;
     if (p->rx.lastSeq < p->rx.top) return;  // late duplicate
-    uint32_t cur = tick / kBlock;
-    if (ip.newestBlock > cur + 200) {  // too far ahead to be kept, but say so: silence reads as "late" and drives it further
-      p->newest = std::min(ip.newestBlock, cur + 7000);
-      return;
-    }
-    for (size_t i = 0; i < ip.samples.size() && i < ip.newestBlock; i++) {
-      uint32_t b = ip.newestBlock - (uint32_t)i;
-      if (b + 50 < cur) break;
-      auto& e = p->in[b & 255];
-      if (e.block != b) {
-        e.block = b;
-        e.s = ip.samples[i];
-      }
-    }
     p->echoUs = ip.clientUs;
-    p->lastRxUs = now;           // only for input that counts, so that the failsafe works when all of it is refused
-    p->newest = ip.newestBlock;  // of the newest packet, not the highest ever: a client may step back
+    p->lastRxUs = now;
+    for (auto& s : ip.samples) {
+      if (s.seq <= p->have || s.seq > p->have + kSampleKeep * 4) continue;
+      if (s.seq > p->have + kSampleKeep - 1) p->have = s.seq - (kSampleKeep - 1);  // the pilot no longer has the ones before
+      p->wait[s.seq % kSampleKeep] = s;
+      p->newest = std::max(p->newest, s.seq);
+    }
+    auto next = [&] {
+      while (p->have < p->newest && p->wait[(p->have + 1) % kSampleKeep].seq == p->have + 1)
+        accept(*p, p->wait[++p->have % kSampleKeep]), p->gapUs = now;
+    };
+    next();
+    if (p->have >= p->newest) p->gapUs = now;
+    if (now - p->gapUs > 4000000) {  // lost for good
+      while (p->have < p->newest && p->wait[(p->have + 1) % kSampleKeep].seq != p->have + 1) p->have++;
+      next();
+    }
     if (now - p->lossT > 1000000) {
       uint64_t ex = p->rx.top - p->lossTop, got = p->rxCount - p->lossRx;
       if (p->lossT && ex) p->loss = (uint8_t)std::lround(100.0 * (got >= ex ? 0 : ex - got) / ex);
@@ -592,20 +735,17 @@ struct Server {
   static OtherState other(const Player& p) {
     OtherState o;
     o.id = (uint8_t)p.id;
+    o.tick = p.way.empty() ? 0 : p.way.back().s.tick;
     o.pos = p.craft.s.pos;
     o.vel = p.craft.s.vel;
     o.q = p.craft.s.q;
     for (int i = 0; i < 4; i++) o.rpm[i] = (uint8_t)clampv(p.craft.s.motorW[i] / 25, 0.0, 255.0);
-    auto& s = p.craft.s;
-    o.flags = (s.crashed ? 1 : 0) | (p.craft.out.armed ? 2 : 0) | (s.fate == kExploded ? 4 : 0) | (s.fate == kInWater ? 8 : 0);
-    for (int i = 0; i < 4; i++) {
-      if (s.arm[i] <= 0) o.flags |= 16 << i;
-      o.blades |= std::min(3, bladesLost(s.prop[i], p.params.blades)) << (2 * i);
-    }
+    o.flags = flagsOf(p.craft.s, p.craft.out.armed);
+    o.blades = bladesOf(p.craft.s, p.params.blades);
     return o;  // best and laps depend on who gets the packet, see txLoop
   }
   void txLoop() {
-    uint32_t seen = 0, round = 0;
+    uint32_t seen = 0;
     struct Out {
       PlayerPtr p;
       StatePacket s;
@@ -621,32 +761,26 @@ struct Server {
       {
         std::lock_guard<std::mutex> l(mu);
         uint64_t now = nowUs();
-        round++;
         std::map<const Lobby*, std::vector<std::pair<OtherState, const Player*>>> all;
-        for (auto& [s, p] : players) all[p->lobby.get()].push_back({other(*p), p.get()});
+        for (auto& [s, p] : players)
+          if (p->live && !p->way.empty()) all[p->lobby.get()].push_back({other(*p), p.get()});
         for (auto& [s, p] : players) {
           if (!p->peer.set || p->host) continue;
           StatePacket k;
           k.tick = tick;
           k.echoUs = p->echoUs;
           k.echoHoldUs = (uint16_t)std::min<uint64_t>(now - p->lastRxUs, 65535);
-          k.lastBlock = p->newest;
-          k.margin = (int16_t)clampv<int64_t>((int64_t)p->newest * kBlock - tick, -30000, 30000);
+          k.have = p->have;
           k.upLoss = p->loss;
-          k.own.s = p->craft.s;
-          for (int i = 0; i < 3; i++) k.own.iterm[i] = p->craft.out.iterm[i];
-          k.own.armed = p->craft.out.armed;
-          for (int i = 0; i < 2; i++) k.own.attErr[i] = p->craft.out.attErr[i];
-          k.own.epoch = p->epoch;
+          k.stage = p->stage;
+          k.fixSeq = p->fixSeq, k.fix = p->fixing;
+          if (k.fix) k.fixPos = p->fix.pos, k.fixVel = p->fix.vel, k.fixQ = p->fix.q;
+          k.bumps = p->bumps;
           const Course& mine = p->courses.now();
-          k.own.track = p->courses.track(), k.own.lap = mine.lap;
-          k.own.best = mine.best, k.own.laps = mine.laps;
-          // In a full lobby each of the others comes in every second or fourth packet, or a server with several would need more
-          // than the upload of a home connection. The clients draw the way between two reports.
-          auto& v = all[p->lobby.get()];
-          const unsigned part = v.size() <= 7 ? 1 : v.size() <= 12 ? 2 : 4;
-          for (size_t i = 0; i < v.size(); i++)
-            if (auto& [st, who] = v[i]; who != p.get() && (i + round) % part == 0) {
+          k.track = p->courses.track(), k.best = mine.best, k.laps = mine.laps;
+          // Where the others are, 62 times a second. The clients draw the way between two reports.
+          for (auto& [st, who] : all[p->lobby.get()])
+            if (who != p.get()) {
               k.others.push_back(st);
               const Course c = who->courses.on(p->courses.track());  // on the track that this pilot flies
               k.others.back().best = c.best, k.others.back().laps = c.laps;
@@ -732,7 +866,8 @@ struct Server {
     QuadParams np = buildQuad(db, c);
     Rates r = q.contains("rates") ? ratesFromJson(q["rates"]) : p.rates;
     std::unique_ptr<SitlFc> f;
-    bool real = cfg.fc == "sitl";
+    const double top = topSpeed(np);
+    bool real = cfg.fc == "sitl" && p.host;  // everybody else flies at home
     if (real) {  // every one is a process of its own, so only the first pilots get one; the built-in one flies the same
       std::lock_guard<std::mutex> l(mu);
       int n = 0;
@@ -745,8 +880,8 @@ struct Server {
     p.params = np;
     p.rates = r;
     p.sitl.swap(f);
-    p.sitlFailed = false;
-    if (p.lobby) respawn(p);
+    p.judge.fit(top);
+    if (p.lobby) newStage(p);
   }
   uint64_t idleUs(Player& p) {
     std::lock_guard<std::mutex> l(mu);
@@ -760,6 +895,8 @@ struct Server {
       e.update({{"id", p->id},
                 {"name", p->name},
                 {"colour", p->slot},
+                {"stage", p->stage},
+                {"place", p->place},
                 {"rates", ratesToJson(p->rates)},
                 {"fc", p->sitl ? "betaflight" : "builtin"}});
       a.push_back(e);
@@ -864,7 +1001,12 @@ struct Server {
       return;
     }
     if (q.value("proto", 0) != kProto) {
-      t->sendMsg(json{{"ok", false}, {"error", "Client and server versions differ."}}.dump());
+      const bool old = q.value("proto", 0) < kProto;
+      t->sendMsg(json{{"ok", false},
+                      {"error", old ? "Your game is older than this server. Please update it: github.com/elvira-alec/ARKIZA-FPV-Simulator"
+                                    : "This server runs an older version than your game. Update it with: sudo arkiza-update"}}
+                     .dump());
+      logf("refused ip=%s why=\"%s game\"", ip.c_str(), old ? "older" : "newer");
       return;
     }
     json info = hello();
@@ -875,7 +1017,7 @@ struct Server {
     while (!g_stop) {  // one loop handles probing, joining and later changes
       if (!t->recvMsg(m, 500, 16384)) {
         if (!t->alive()) break;
-        if (p && std::min(idleUs(*p), nowUs() - heard) > 15000000) {
+        if (p && std::min(idleUs(*p), nowUs() - heard) > 10000000) {
           logf("timeout id=%d", p->id);
           break;
         }
@@ -914,6 +1056,8 @@ struct Server {
                     {"rules", rulesToJson(cfg.rules)},
                     {"map", p->lobby->map},
                     {"colour", p->slot},
+                    {"stage", p->stage},
+                    {"place", p->place},
                     {"lobby", lobbyJson(*p->lobby)},
                     {"fc", p->sitl ? "betaflight" : "builtin"},
                     {"admin", admin}};
