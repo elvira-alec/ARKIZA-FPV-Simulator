@@ -4,7 +4,7 @@ An FPV quadcopter simulator for Linux and Windows, with a server for a small boa
 
 - Physics at 1 kHz: motor, propeller, battery, drag, prop wash, ground effect and damage are calculated from real component data.
 - On Linux the real **Betaflight 4.5.2** firmware flies the quad.
-- **Windows uses the built-in controller, not Betaflight SITL.** It follows Betaflight closely (less than 1°/s difference in rotation speed). Windows players who join a Linux server fly with Betaflight there.
+- **Windows uses the built-in controller, not Betaflight SITL.** It follows Betaflight closely (less than 1°/s difference in rotation speed). Online everybody flies with it, on their own computer.
 - Four stock quads (GEPRC Vapor X5, DeepSpace Seeker3, BETAFPV Air75 II and Meteor75 Pro), your own quads, five maps, laps, multiplayer.
 
 Not yet tested: a real Windows PC (only Wine), a real radio, a real GPU, sound output, the Orange Pi, play over the internet. See [docs/decisions.md](docs/decisions.md) for sources and known gaps, [docs/perf.md](docs/perf.md) for measurements.
@@ -320,7 +320,7 @@ The relay cannot read the traffic. Login and flight data stay encrypted between 
 
 ## Rendering modes
 
-- **CLIENT_RENDER** (normal): your computer draws the picture and predicts your quad.
+- **CLIENT_RENDER** (normal): your computer draws the picture and flies your quad, exactly as offline. A bad connection never touches your own flight, only the others move less smoothly. The server checks every flight, times the laps and decides when drones hit each other.
 - **HOST_RENDER (experimental):** the server draws the picture and sends video to a browser, for computers without a usable GPU. It is off by default and needs a working GPU driver on the server. In software it managed about 16 fps on the test machine.
 
 To try it on the board: run `./build_worker.sh`, then `sudo ./install_server.sh`, set `modes.host_render` to `true` and restart. Then open `https://<server>:7777` in a browser. The browser warns about the self-signed certificate; compare the fingerprint before you continue.

@@ -138,6 +138,7 @@ struct Settings : fpv::Look {
   // Offline flight
   fpv::Rules rules;
   int simSpeed = 100, autoReset = 0;
+  int ghost = 1;              // the lap to beat flies along
   int clipSec = 30;           // how much of the flight a clip keeps
   bool collide = true;        // in a lobby that we open
   int board = 2, trails = 2;  // online: list of the pilots off, on (1 or 2); trails off, short, long
@@ -151,7 +152,7 @@ struct Settings : fpv::Look {
     f("camera_shake", shake), f("osd_hide", osdHide), f("video_static", noise), f("picture_shape", shape),
         f("osd_text_size", osdSize), f("osd_area", osdArea), f("osd_style", osdStyle), f("osd_pointer", pointer),
         f("osd_horizon", horizon), f("osd_color", osdColor), f("course", course), f("course_before_off", lastCourse),
-        f("course_arrows", arrows), f("compare_with", versus), f("no_countdown_after_reset", skipCount), f("imperial", imperial),
+        f("course_arrows", arrows), f("compare_with", versus), f("ghost", ghost), f("no_countdown_after_reset", skipCount), f("imperial", imperial),
         f("osd_sticks", sticks), f("cell_warning_v", warnCell), f("medal_in_flight", medalLine);
     Look::prefs(f);
     f("volume_master", volMaster), f("volume_motors", volMotor), f("volume_wind", volWind), f("volume_effects", volFx);
@@ -163,7 +164,7 @@ struct Settings : fpv::Look {
     auto c = [](int& v, int lo, int hi) { v = fpv::clampv(v, lo, hi); };
     c(mouseMode, 0, 2), c(mouseSpeed, 10, 500), c(updates, 0, 2), c(fpsLimit, 0, 1000), c(fov, 50, 130), c(shake, 0, 200),
         c(noise, 0, 2), c(shape, 0, 2), c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7), c(horizon, 0, 2),
-        c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1), c(osdArea, 60, 100),
+        c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1), c(ghost, 0, 1), c(osdArea, 60, 100),
         c(simSpeed, 10, 100), c(autoReset, 0, 10), c(board, 0, 2), c(trails, 0, 2), c(clipSec, 10, fpv::ClipRecorder::kSeconds);
     gfx = fpv::clampv(gfx, 0, (int)fpv::kFrozen);
     clamp();
@@ -227,6 +228,7 @@ struct Settings : fpv::Look {
           l.split = v.value("splits_ms", l.split), l.speed = v.value("speeds_ms", l.speed);
           for (int q : v.value("trace_dm", std::vector<int>{})) l.trace.push_back(q * 0.1f);
           l.trace.resize(l.trace.size() / 3 * 3);
+          for (int q : v.value("turn_pm", std::vector<int>{})) l.turn.push_back(q * 0.001f);
         }
       if (j.contains("courses"))
         for (auto& [k, v] : j["courses"].items())
@@ -267,6 +269,9 @@ struct Settings : fpv::Look {
       std::vector<int> tr;
       for (float v : l.trace) tr.push_back((int)std::lround(v * 10));
       j["lap_records"][k] = {{"ms", l.ms}, {"top_ms", l.top}, {"splits_ms", l.split}, {"speeds_ms", l.speed}, {"trace_dm", tr}};
+      tr.clear();
+      for (float v : l.turn) tr.push_back((int)std::lround(v * 1000));
+      if (!tr.empty()) j["lap_records"][k]["turn_pm"] = tr;
     }
     for (auto& [k, v] : builds) j["custom_quads"][k] = fpv::buildToJson(v);
     for (auto& [k, v] : courses)
@@ -660,8 +665,8 @@ struct App {
     std::string s = TextFormat("%.0f fps, slowest picture %.0f ms", lg.n / lg.t, lg.worst * 1000);
     if (net) {
       const auto& k = net->stats;
-      s += TextFormat(", ping %.0f ms, jitter %.0f, loss %.0f%% down %.0f%% up, own drone corrected %.0f mm mean, %llu jumps", k.rttMs,
-                      k.jitterMs, k.downLoss, k.upLoss, k.corrMm, (unsigned long long)k.jumps);
+      s += TextFormat(", ping %.0f ms, jitter %.0f, loss %.0f%% down %.0f%% up, sent back by the server %llu times, hit %llu times", k.rttMs,
+                      k.jitterMs, k.downLoss, k.upLoss, (unsigned long long)k.jumps, (unsigned long long)k.bumps);
       lg.jumps = k.jumps;
     }
     fpv::logLine(s);
@@ -783,14 +788,14 @@ struct App {
     if (home_ >= 0 && !homePicked && !trial.racing() && flies && fpv::len(pos - tracks[home_].start) > 45) home_ = goal_;
   }
   // One step of the flight for the timer. In free flight every start portal is open, and the one flown through decides.
-  void timeIt(fpv::V3 a, fpv::V3 b, double speed, int64_t at, bool records) {
+  void timeIt(fpv::V3 a, fpv::V3 b, double speed, int64_t at, bool records, const fpv::Quat& q) {
     if (!trial.racing() && !recording)
       for (int k = 0; k < (int)tracks.size(); k++)
         if (k != onTrack && fpv::passes(tracks[k].gates[0], a, b)) {
           useTrack(k);
           break;
         }
-    trial.step(a, b, speed, at, records);
+    trial.step(a, b, speed, at, records, q);
     record(a, b);
   }
   void toggleTrack() {  // off: no gates, no arrows, no timer, and nothing can start by accident
@@ -1272,7 +1277,7 @@ struct App {
     if (!st.board) return;
     auto v = net->scores();
     if (v.empty()) return;
-    const bool race = trial.racing();
+    const bool race = trial.racing() || atTrack();  // after a reset to its platform as well, until the pilot flies away
     if (race)
       drawRecords();
     else
@@ -3439,9 +3444,13 @@ struct App {
       setCourse();
       st.save();
     }
-    if (row(i++, y += d, "Timer compares with", st.versus ? "the lap before" : "my best lap", true)) {
+    if (row(i++, y += d, "Timer and ghost: against", st.versus ? "the lap before" : "my best lap", true)) {
       st.versus = !st.versus;
       trial.vsLast = st.versus;
+      st.save();
+    }
+    if (row(i++, y += d, "Ghost of that lap", st.ghost ? "flies along" : "off", true)) {
+      st.ghost = !st.ghost;
       st.save();
     }
     if (row(i++, y += d, recording ? "Stop recording" : "Record my own course",
@@ -3885,6 +3894,24 @@ struct App {
     for (auto& r : rem) put(r.pos, r.q, *r.p, 0);
     fpv::hdDrones(all);
   }
+  // The lap to beat flies along as a pale quad: it leaves the start portal in the moment in which the own time begins, so
+  // it shows who is ahead. Until then it waits in the portal.
+  void drawGhost(const fpv::QuadParams& p, fpv::V3 eye, double lapMs, double dt) {
+    if (!st.ghost || story.on() || recording || trial.gates.empty()) return;
+    if (!trial.racing() && !atTrack()) return;
+    fpv::DrawQuad d;
+    if (!fpv::ghostAt(trial.ref(), trial.racing() ? lapMs : 0, d.pos, d.q)) return;
+    const double away = fpv::len(d.pos - eye);
+    d.ghost = 0.75f * (float)fpv::clampv((away - 0.35) / 1.2, 0.0, 1.0);  // never in the way when it is right in front
+    if (d.ghost <= 0.01f) return;
+    ghostRot = std::fmod(ghostRot + dt * 900, 2 * fpv::kPi);
+    d.p = &p;
+    for (int i = 0; i < 4; i++) d.rotorAngle[i] = ghostRot + i, d.rotorW[i] = 1500;
+    fpv::drawGlows({{d.pos, p.radius * 2.6 + away * 0.004, {90, 235, 255}, d.ghost * 0.4f}});  // to be found from afar
+    fpv::drawQuadModel(d);
+  }
+  double ghostRot = 0;
+  bool atTrack() const { return home_ >= 0 && home_ == onTrack; }  // not racing, but still at the start of this track
   void drawOthers(const std::vector<fpv::RemoteQuad>& rem, double dt) {
     for (auto& r : rem) {
       auto& a = rrot[r.id];
@@ -4031,7 +4058,7 @@ struct App {
       tk = net->tick();
       if (rst) trial.restart();
       const auto& o2 = net->own().s;
-      if (fpv::V3 a; flownPath.step(tk, o2.pos, a)) timeIt(a, o2.pos, fpv::len(o2.vel), tk, !net->rules().god);
+      if (fpv::V3 a; flownPath.step(tk, o2.pos, a)) timeIt(a, o2.pos, fpv::len(o2.vel), tk, !net->rules().god, o2.q);
       armed = net->own().out.armed;
       rem = net->remotes();
       if (!paused) remember(pos, rem);
@@ -4048,7 +4075,7 @@ struct App {
           fpv::V3 a = craft.s.pos;
           rcLine[tick & 255] = rc;
           craft.step(flownQuad(), world, rcLine[(tick - st.radioMs) & 255], tick / fpv::kBlock, so, tick, sitl.get());
-          if (!craft.s.crashed) { timeIt(a, craft.s.pos, fpv::len(craft.s.vel), tick, st.simSpeed == 100 && !st.rules.god); }
+          if (!craft.s.crashed) { timeIt(a, craft.s.pos, fpv::len(craft.s.vel), tick, st.simSpeed == 100 && !st.rules.god, craft.s.q); }
         }
       } catch (std::exception& e) {
         say(e.what());
@@ -4231,6 +4258,7 @@ struct App {
       fpv::drawQuadModel(d);
     }
     drawOthers(rem, dt);
+    drawGhost(*p, cam.pos, double(tk - trial.lap.start), dt);
     {
       fpv::DrawQuad d;
       d.p = p;
@@ -4323,6 +4351,10 @@ struct App {
     }
     if (net && !net->lastError.empty() && !net->updating && (errT += dt) > 6) net->lastError.clear(), errT = 0;
     if (net && !net->lastError.empty()) fpv::drawText(u() * 4, H * 0.3f, u(), net->lastError, {255, 150, 120});
+    if (net && net->unstable()) {  // the own flight goes on, only the others stand still
+      const std::string t = net->silentMs() > 3000 ? TextFormat("CONNECTION UNSTABLE, %.0f S", net->silentMs() / 1000) : "CONNECTION UNSTABLE";
+      fpv::drawText((W - fpv::textWidth(t, u() * 0.9f)) / 2, H * 0.24f, u() * 0.9f, t, {255, 190, 120});
+    }
     if (toastT > 0 && !paused) fpv::drawText((W - fpv::textWidth(toast, u())) / 2, H * 0.30f, u(), toast, {255, 224, 120});
     if (flight < 3 && !demo && !paused && toastT <= 0) {
       std::string h = std::string((xbox() ? "Menu button or Esc: menu   " : "Esc: menu   ")) +
@@ -4710,8 +4742,8 @@ int main(int argc, char** argv) {
       printf("frames %zu, frame time median %.2f ms p99 %.2f ms, input to frame handed to display median %.2f ms p99 %.2f ms\n",
              ft.size(), ft[ft.size() / 2], ft[ft.size() * 99 / 100], lat[lat.size() / 2], lat[lat.size() * 99 / 100]);
       if (a.net)
-        printf("network: rtt %.1f ms, correction mean %.2f mm max %.1f mm, controller %s\n", a.net->stats.rttMs,
-               a.net->stats.corrMm, a.net->stats.corrMaxMm, a.net->fcName.c_str());
+        printf("network: rtt %.1f ms, sent back %llu times, controller %s\n", a.net->stats.rttMs,
+               (unsigned long long)a.net->stats.jumps, a.net->fcName.c_str());
       auto& s = a.net ? a.net->own().s : a.craft.s;
       printf("position %.1f %.1f %.1f crashed=%d\n", s.pos.x, s.pos.y, s.pos.z, s.crashed);
     }

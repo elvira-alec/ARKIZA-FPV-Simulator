@@ -33,6 +33,7 @@ struct DrawQuad {
   bool own = false;
   uint8_t armGone = 0, bladesLost[4] = {};  // damage: one bit per arm, blades per prop
   float armBend[4] = {};
+  float ghost = 0;  // above 0: a pale shape to look through, this dense
   void damage(const QuadState& s) {
     for (int i = 0; i < 4; i++) {
       if (s.arm[i] <= 0) armGone |= 1 << i;

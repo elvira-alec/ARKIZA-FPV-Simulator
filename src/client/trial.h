@@ -7,6 +7,7 @@ namespace fpv {
 struct TrialLap {
   float ms = 0, top = 0;            // lap time, top speed in m/s
   std::vector<float> trace;         // x, y, z every 0.1 s
+  std::vector<float> turn;          // attitude (w, x, y, z) at the same moments; laps of older versions have none
   std::vector<float> split, speed;  // per checkpoint: time since the start line, speed through it
 };
 // There is no arm switch, so somebody has to stop the motors: once the quad has flown and now lies or hangs somewhere
@@ -74,6 +75,39 @@ struct LeaveWatch {
     return left > kGrace;
   }
 };
+inline V3 P0(const TrialLap& l, int i) { return {l.trace[3 * i], l.trace[3 * i + 1], l.trace[3 * i + 2]}; }
+// Where the quad of that lap was after so many ms. False before its start and after its end.
+inline bool ghostAt(const TrialLap& l, double ms, V3& pos, Quat& q) {
+  const int n = int(l.trace.size() / 3);
+  if (n < 3 || ms < 0 || ms > l.ms) return false;
+  auto P = [&](int i) {
+    if (i < 0) return P0(l, 0) * 2 - P0(l, 1);
+    if (i >= n) return P0(l, n - 1) * 2 - P0(l, n - 2);
+    return P0(l, i);
+  };
+  const double x = std::min(ms / 100, n - 1.0);
+  const int i = std::min((int)x, n - 2);
+  const double f = x - i, g = f * f, h = g * f;
+  const V3 a = P(i - 1), b = P(i), c = P(i + 1), d = P(i + 2);
+  pos = b + (c - a) * (0.5 * f) + (a * 2 - b * 5 + c * 4 - d) * (0.5 * g) + (b * 3 - a - c * 3 + d) * (0.5 * h);
+  if (l.turn.size() == size_t(n) * 4) {
+    const float *u = &l.turn[4 * i], *v = u + 4;
+    const double k = u[0] * v[0] + u[1] * v[1] + u[2] * v[2] + u[3] * v[3] < 0 ? -f : f, e = 1 - f;
+    q = Quat{u[0] * e + v[0] * k, u[1] * e + v[1] * k, u[2] * e + v[2] * k, u[3] * e + v[3] * k}.normalized();
+    return true;
+  }
+  // Only the way is known: the nose along it, leaning the way that makes a quad fly like that.
+  const V3 v = (c - a) * 5, acc = (a - b * 2 + c) * 100;
+  const V3 up = norm(acc + V3{0, 0, kG} + v * 0.35);
+  V3 nose = std::hypot(v.x, v.y) > 0.3 ? V3{v.x, v.y, 0} : V3{1, 0, 0};
+  nose = norm(nose - up * dot(nose, up));
+  const double yaw = std::atan2(nose.y, nose.x);
+  const Quat level = Quat::axis({0, 0, 1}, yaw);
+  const V3 axis = cross({0, 0, 1}, up);
+  const double s = len(axis);
+  q = s > 1e-6 ? (Quat::axis(axis * (1 / s), std::atan2(s, up.z)) * level).normalized() : level;
+  return true;
+}
 struct Trial {
   bool racing() const { return lap.start >= 0; }
 
@@ -130,7 +164,8 @@ struct Trial {
     at_ = 0;
     hasLive = false;
   }
-  void step(V3 a, V3 b, double speed, int64_t tick, bool records = true) {
+  int64_t traced_ = 0;
+  void step(V3 a, V3 b, double speed, int64_t tick, bool records = true, const Quat& q = {}) {
     if (gates.empty()) return;
     fair = fair && records;
     cur.top = std::max(cur.top, (float)speed);
@@ -138,10 +173,15 @@ struct Trial {
     updateLap(gates, lap, a, b, tick);
     if (was.start >= 0 && lap.start == was.start) {
       float ms = float(tick - lap.start);
-      if (ms >= cur.trace.size() / 3 * 100 && cur.trace.size() < 18000)
-        cur.trace.insert(cur.trace.end(), {(float)b.x, (float)b.y, (float)b.z});
+      const double was_ = double(traced_ - lap.start);  // online a step can be a whole picture long
+      for (double at; (at = cur.trace.size() / 3 * 100.0) <= ms && cur.trace.size() < 18000;) {
+        const V3 p = b + (a - b) * (ms > was_ ? clampv((ms - at) / (ms - was_), 0.0, 1.0) : 0);
+        cur.trace.insert(cur.trace.end(), {(float)p.x, (float)p.y, (float)p.z});
+        cur.turn.insert(cur.turn.end(), {(float)q.w, (float)q.x, (float)q.y, (float)q.z});
+      }
       if (tick / 20 != lastCmp_) lastCmp_ = tick / 20, compare(b, ms);
     }
+    traced_ = tick;
     if (lap.next == was.next && lap.start == was.start) return;
     pass = {};
     const bool again = was.next && lap.start != was.start;  // began anew at the start portal

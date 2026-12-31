@@ -149,7 +149,7 @@ class NetSession {
   static constexpr double kMaxStep = 100;  // ms flown for one picture at most, as offline
   RcInput line_[256];                      // the sticks of the last ticks, for the radio latency
   ArmHelp armHelp_;
-  Courses course_;
+  LapBook course_;
   V3 markPos_;  // of the last sample, for the laps
   uint32_t markTick_ = 0;
   bool resetHeld_ = false;

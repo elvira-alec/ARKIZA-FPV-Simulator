@@ -773,6 +773,43 @@ int main(int argc, char** argv) {
     CHECK(!stop, "short wide turns are fine");
   }
   // --- time trial: the live difference follows the pilot, records keep the faster lap
+  {  // the ghost of a lap is where that lap was, also when a step of the online flight is a whole picture long
+    for (int stride : {1, 16}) {
+      Gate g;
+      g.c = {0, 0, 2}, g.w = g.h = 4;
+      Gate h = g;
+      h.c = {0, 30, 2}, h.yaw = kPi;
+      Trial t;
+      t.set({g, h}, {});
+      auto where = [](double ms) {
+        const double a = ms / 6000 * 2 * kPi;
+        return V3{15 * std::sin(a), 15 - 15 * std::cos(a), 2};
+      };
+      auto turned = [](double ms) { return Quat::axis({0, 0, 1}, ms / 6000 * 2 * kPi); };
+      for (int k = -96; k < 6100; k += stride) t.step(where(k - stride), where(k), 15, 5000 + k, true, turned(k));
+      CHECK(t.best.ms > 5980 && t.best.ms < 6020 && t.best.turn.size() / 4 == t.best.trace.size() / 3, "%.0f ms", t.best.ms);
+      TrialLap old = t.best;
+      old.turn.clear();
+      double off = 0, bent = 0, guess = 0;
+      for (int k = 50; k < 5950; k += 7) {
+        V3 p;
+        Quat q, r;
+        CHECK(ghostAt(t.best, k, p, q) && ghostAt(old, k, p, r), "at %d", k);
+        auto angle = [&](const Quat& a) {
+          const Quat e = a * turned(k).conj();
+          return 2 * std::acos(std::min(1.0, std::fabs(e.w))) * 180 / kPi;
+        };
+        off = std::max(off, len(p - where(k))), bent = std::max(bent, angle(q));
+        const V3 nose = r.rot({1, 0, 0});
+        const V3 way = norm(where(k + 1) - where(k));
+        guess = std::max(guess, 1 - (nose.x * way.x + nose.y * way.y));
+      }
+      CHECK(off < 0.3 && bent < 3 && guess < 0.2, "stride %d: %.3f m %.1f deg %.3f", stride, off, bent, guess);
+      V3 p;
+      Quat q;
+      CHECK(!ghostAt(t.best, -1, p, q) && !ghostAt(t.best, 7000, p, q) && !ghostAt(TrialLap{}, 0, p, q), "outside");
+    }
+  }
   {
     Trial t;
     std::vector<Gate> g(4);

@@ -21,6 +21,8 @@ jobs:
           build/pkg-linux/test_input
           tests/net_test.sh build/pkg-linux "$PWD/build/sitl-x86_64/betaflight_sitl"
           tests/lobby_test.sh build/pkg-linux
+          build/pkg-linux/test_judge data 1200
+          tests/flight_test.sh build/pkg-linux
   board:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -57,7 +59,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: windows-tests, path: t }
       - shell: bash
-        run: t/test_core.exe data | tail -3 && t/test_damage.exe data | tail -3 && t/test_tracks.exe data | tail -40 && t/test_net.exe | tail -3 && t/test_input.exe | tail -3
+        run: t/test_core.exe data | tail -3 && t/test_damage.exe data | tail -3 && t/test_tracks.exe data | tail -40 && t/test_net.exe | tail -3 && t/test_judge.exe data 600 | tail -14 && t/test_input.exe | tail -3
       - name: Install, update, uninstall
         shell: pwsh
         run: tests/installer_test.ps1

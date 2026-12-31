@@ -12,7 +12,7 @@ How the component values were checked: many shop and manufacturer pages could no
 | C++17 with CMake | Betaflight and the physics need predictable timing at 1 kHz. One code base for Linux, Windows and ARM. |
 | raylib 5.5 | Small, permissive licence, handles window, OpenGL, audio and controllers on Linux and Windows. A full engine would add size and input delay. |
 | Betaflight 4.5.2 as a separate process, in lockstep | The real firmware runs the PID loop, filters, mixer and rates. Lockstep: it advances exactly one step per physics step, so results do not depend on machine speed. |
-| Built-in controller | A copy of the behaviour of Betaflight's PID loop. Used for client prediction, and for flying on Windows and macOS, where SITL is not shipped. It differs from SITL by 0.4°/s rms. |
+| Built-in controller | A copy of the behaviour of Betaflight's PID loop. Used online, and for flying on Windows and macOS, where SITL is not shipped. It differs from SITL by 0.4°/s rms. |
 | Double precision, fixed 1 kHz step | No drift between client and server, no dependence on frame rate. |
 | Physics in its own library, no graphics inside | Server, client, bot, tests and flight test all use the same code. |
 | GPL-3.0 | Betaflight is GPL-3.0. |
@@ -132,9 +132,15 @@ Source: Betaflight 4.5.2 code. All five types were checked against the running f
 | TCP, port 7777 | Login, settings, list of pilots, setup, web page | TLS (mbedTLS) |
 | UDP, port 7777 | Stick inputs and state | ChaCha20-Poly1305, new keys for every session, sent over TLS |
 
-- Inputs: 250 samples per second. Each packet repeats recent samples, so a lost packet usually costs nothing.
-- State: 120 to 250 per second (default 200), with sequence number, acknowledgement and timestamps.
-- The server decides. The client runs the same physics ahead of time and corrects itself when the server's state differs.
+- Every pilot's own computer flies the own quad, with the same code and in the same steps as offline. Nothing from the network changes it, except a hit by another quad and a new map, lobby or quad.
+- Up: about 62 packets per second with the way flown, one sample every 16 ms. Every sample goes out three times; what the server still misses (it says up to where it has all) is sent again, up to 16 s back.
+- Down: 62 packets per second (`state_hz`) with the others, each on the clock of its own pilot, so they can be drawn evenly however unevenly the packets came.
+- The server checks instead of simulating (`src/server/judge.h`): the clock may not run fast, a flight begins on a platform, places and speeds must fit each other, the change of speed must fit the turning speeds of the motors and the attitude, nothing goes through walls, nothing broken becomes whole. Whoever fails is sent back to the last good place, and the log says why.
+- Lap times are taken by the server from those samples, to the millisecond. A lap with lost samples, a slowed clock or doubtful motors does not enter the lists. There is no message with which a game could claim a lap.
+- Not caught: a program that really simulates the quad and only steers better than a person, and battery charge.
+- A replay of the inputs was considered. It would have to give the same result on Windows and ARM to the last bit, or a lap of 30 s ends elsewhere. Checking each 16 ms with the same physics finds the same cheats without that.
+- Drones against drones: the server compares the two ways, works out the push and the damage and tells both once.
+- Without a link the pilot flies on. After a second the others pass through the quad, after 10 s the server ends the session, after 15 s the game gives up.
 - Client and server compare a checksum of the data files, so both simulate the same quads and maps.
 
 ## 6. Security

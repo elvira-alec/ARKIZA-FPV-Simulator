@@ -2,6 +2,17 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.28
+
+- Online your own drone flies exactly as offline, at any ping. Nothing pulls it back any more, and with no connection at all for seconds you simply fly on. "CONNECTION UNSTABLE" says when that is so. The motors no longer stop after a second without the server.
+- The server checks the flights instead of flying them again: speeding, jumping, flying through walls and false clocks are sent back, and such laps do not count.
+- Drones that hit each other: the server decides once, both get the same push.
+- Online needs less than half the network traffic, and the server a small part of the work it had.
+- Ghost: your best lap flies along as a pale drone and leaves the start gate in the moment your time begins, so you see whether you are ahead. It works with laps you have flown before. Pause, Track and laps: "Ghost of that lap".
+- Online the best laps of a track stay on the screen after a reset to its platform, until you fly away.
+- Lobbies: refresh is a round arrow at the top right (F5 still works). It turns while the server is asked.
+- Game and server have to be updated together. Otherwise the game says which of the two is too old.
+
 ## 1.0.27
 
 - Controller not detected: a click on "Fly with" could put it aside for good, and no click brought it back. Now the choice goes round, moving the sticks of a radio takes over by itself, and a controller that Windows has but the game cannot open is read another way.

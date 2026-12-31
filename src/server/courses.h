@@ -7,7 +7,7 @@ struct Course {
   uint32_t best = 0;  // since joining the lobby, a reset does not clear them
   uint16_t laps = 0;
 };
-class Courses {
+class LapBook {
  public:
   void enter(const World& w) {  // a new map or lobby
     all_.assign(clampv<size_t>(w.tracks.size(), 1, 255), {});

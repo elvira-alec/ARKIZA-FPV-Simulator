@@ -1210,7 +1210,7 @@ static void rotorDisc(const DrawQuad& d, int i, V3 c, Quat q, int level) {
     const double g = std::pow(std::fabs(std::cos(a - glint)), 6);
     const Color3 b{u8(tone.r + (255 - tone.r) * g * .4), u8(tone.g + (255 - tone.g) * g * .4),
                    u8(tone.b + (255 - tone.b) * g * .4)};
-    col(b, float(k * std::min(.42, cover * .62) * (r == 4 ? .5 : 1) * (.85 + .5 * g)));
+    col(b, (d.ghost > 0 ? d.ghost : 1) * float(k * std::min(.42, cover * .62) * (r == 4 ? .5 : 1) * (.85 + .5 * g)));
     vtx(c + q.rot({R * x * std::cos(a), R * x * std::sin(a), R * x * .03}));
   };
   for (int r = 0; r + 1 < (level == 2 ? 5 : 5); r++) {
@@ -1255,6 +1255,7 @@ void drawQuadModel(const DrawQuad& d) {
   auto fade = [](float f) { rlSetUniform(gQ.fade, &f, RL_SHADER_UNIFORM_FLOAT, 1); };
   float sun[3] = {(float)gSun.x, (float)gSun.y, (float)gSun.z},
         fog[4] = {th.fog.r / 255.f, th.fog.g / 255.f, th.fog.b / 255.f, (float)th.fogDist}, sc = float(p.radius * 7);
+  if (d.ghost > 0) fog[0] = 0.35f, fog[1] = 0.95f, fog[2] = 1, fog[3] = std::max(0.05f, (float)len(d.pos - gEye) / 1.25f);
   rlSetUniform(gQ.sun, sun, RL_SHADER_UNIFORM_VEC3, 1);
   rlSetUniform(gQ.fog, fog, RL_SHADER_UNIFORM_VEC4, 1);
   rlSetUniform(gQ.scale, &sc, RL_SHADER_UNIFORM_FLOAT, 1);
@@ -1269,27 +1270,32 @@ void drawQuadModel(const DrawQuad& d) {
   }
   // Solid parts first. Then the see-through ones: depth only, and after that just the surface nearest to the eye, so that
   // the walls behind it do not shine through one by one.
+  auto part = [&](auto& m, bool see) {
+    m.draw(see);
+    if (d.ghost > 0) m.draw(false);
+  };
   for (int pass = 0; pass < 3; pass++) {
     const bool see = pass > 0;
-    fade(1);
+    if (d.ghost > 0 && !pass) continue;
+    fade(d.ghost > 0 ? d.ghost : 1);
     if (pass == 1) rlColorMask(false, false, false, false);
     if (pass == 2) rlColorMask(true, true, true, true);
     for (int i = 0; i < 4; i++) {
       if (d.armGone >> i & 1) continue;
       modelAt(O, aq[i]);
-      M.arm[i].draw(see);
+      part(M.arm[i], see);
       const Quat r = aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i]);
-      modelAt(O + aq[i].rot({D[i], 0, M.bellZ}), r), M.bell.draw(see);
-      modelAt(O + aq[i].rot({D[i], 0, M.propZ}), r), M.hub.draw(see);
+      modelAt(O + aq[i].rot({D[i], 0, M.bellZ}), r), part(M.bell, see);
+      modelAt(O + aq[i].rot({D[i], 0, M.propZ}), r), part(M.hub, see);
     }
     modelAt(O, d.q);
-    M.body.draw(see);
+    part(M.body, see);
   }
   rlDisableDepthMask();
   for (int i = 0; i < 4; i++) {
     const float still = 1 - (float)blurred(d.rotorW[i]);
     if (d.armGone >> i & 1 || still < .02f) continue;
-    fade(still);
+    fade(d.ghost > 0 ? still * d.ghost : still);
     const V3 c = O + aq[i].rot({D[i], 0, M.propZ});
     for (int b = d.bladesLost[i]; b < p.blades; b++) {
       modelAt(c, aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i] + 2 * kPi * b / p.blades));

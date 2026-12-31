@@ -39,16 +39,26 @@ int main() {
   CHECK(b.open(pk[98].data(), pk[98].size(), out, type));  // forged packets did not advance the window
   for (size_t k = 0; k < pk[97].size(); k++) CHECK(!b.open(pk[97].data(), k, out, type));
 
-  InputPacket ip, iq;
+  FlightPacket ip, iq;
   ip.clientUs = 77;
-  ip.newestBlock = 1234;
+  FlightSample f;
+  f.seq = 5, f.tick = 1234, f.stage = 2, f.epoch = 3, f.fixAck = 4, f.bumpAck = 6;
+  f.pos = {1.5, -2.25, 30}, f.vel = {-12.34, 5, 40}, f.w = {-20, 3, 59}, f.q = Quat::axis({0, 0, 1}, 1), f.rpm[2] = 5123;
+  f.flags = 34, f.blades = 9, f.pilot = 200;
+  ip.samples.assign(24, f);
+  CHECK(decode(encode(ip), iq) && iq.samples.size() == 24 && iq.clientUs == 77);
+  const FlightSample& h = iq.samples[23];
+  CHECK(h.seq == 5 && h.tick == 1234 && h.stage == 2 && h.epoch == 3 && h.fixAck == 4 && h.bumpAck == 6 && h.rpm[2] == 5123);
+  CHECK(len(h.pos - f.pos) < 1e-6 && len(h.vel - f.vel) < 0.01 && len(h.w - f.w) < 0.01 && std::fabs(h.q.w - f.q.w) < 1e-4);
+  CHECK(h.flags == 34 && h.blades == 9 && h.pilot == 200);
+  CHECK(encode(ip).size() + kUdpOverhead <= 1472);
+  ip.samples[3].pos.x = NAN;
+  CHECK(!decode(encode(ip), iq));  // numbers that are none stay outside
   RcInput rc;
   rc.roll = -0.5f;
   rc.throttle = 0.25f;
   rc.arm = 1;
   rc.mode = 2;
-  for (int i = 0; i < 12; i++) ip.samples.push_back(packRc(rc, i == 1));
-  CHECK(decode(encode(ip), iq) && iq.samples.size() == 12 && iq.newestBlock == 1234);
   {  // best laps of today, this week and all time
     const std::string file = "records_test.json";
     std::remove(file.c_str());
@@ -95,23 +105,24 @@ int main() {
     CHECK(is("https://fly.example.com/", "fly.example.com", 7777) && is("fe80::1", "fe80::1", 7777) &&
           is("a:99999", "a:99999", 7777));
   }
-  CHECK(resetTrack(iq.samples[0]) == -1 && resetTrack(packRc(rc, true, 0)) == 0 && resetTrack(packRc(rc, true, 4)) == 4);
-  RcInput r2 = unpackRc(iq.samples[0]);
+  CHECK(resetTrack(packRc(rc, false)) == -1 && resetTrack(packRc(rc, true, 0)) == 0 && resetTrack(packRc(rc, true, 4)) == 4);
+  RcInput r2 = unpackRc(packRc(rc, false));
   CHECK(std::fabs(r2.roll + 0.5f) < 1e-4 && std::fabs(r2.throttle - 0.25f) < 1e-4 && r2.arm && r2.mode == 2);
 
   StatePacket s, t;
   s.tick = 99;
-  s.own.s.pos = {1.25, -3.5, 7};
-  s.own.attErr[1] = -2.5f;
-  s.own.armed = true;
-  s.own.track = 3, s.own.lap.next = 7, s.own.best = 45678, s.own.laps = 12;
-  for (int i = 0; i < 31; i++) s.others.push_back({});
-  s.others[30].id = 200, s.others[30].best = 34567, s.others[30].laps = 9;
+  s.have = 777, s.stage = 9, s.fixSeq = 8, s.fix = true, s.fixPos = {1.25, -3.5, 7}, s.fixVel = {1, 2, 3};
+  s.track = 3, s.best = 45678, s.laps = 12;
+  Bump b1;
+  b1.seq = 250, b1.epoch = 2, b1.dv = {1, -2, 3}, b1.hull = 1, b1.prop[1] = 0.2f;
+  s.bumps = {b1, b1};
+  for (int i = 0; i < 9; i++) s.others.push_back({});
+  s.others[8].id = 200, s.others[8].tick = 4711, s.others[8].best = 34567, s.others[8].laps = 9;
   Bytes e = encode(s);
-  CHECK(decode(e, t) && t.others.size() == 31 && t.others[30].id == 200 && t.own.s.pos.y == -3.5 && t.own.armed);
-  CHECK(std::fabs(t.own.attErr[1] + 2.5f) < 0.01);
-  CHECK(t.own.track == 3 && t.own.lap.next == 7 && t.own.best == 45678 && t.own.laps == 12);
-  CHECK(t.others[30].best == 34567 && t.others[30].laps == 9);
+  CHECK(decode(e, t) && t.others.size() == 9 && t.others[8].id == 200 && t.others[8].tick == 4711 && t.have == 777);
+  CHECK(t.fix && t.fixPos.y == -3.5 && t.fixVel.z == 3 && t.fixSeq == 8 && t.stage == 9);
+  CHECK(t.bumps.size() == 2 && t.bumps[1].seq == 250 && t.bumps[1].dv.y == -2 && t.bumps[1].hull == 1);
+  CHECK(t.track == 3 && t.best == 45678 && t.laps == 12 && t.others[8].best == 34567 && t.others[8].laps == 9);
   {  // laps are counted on every track at once, and the track flown last is the present one
     World w;
     auto gate = [](double x, double y) {
@@ -121,11 +132,11 @@ int main() {
     };
     // Tracks 0 and 1 share the opening at (20, 0).
     w.tracks = {{"a", "A", {gate(0, 0), gate(10, 0), gate(20, 0)}}, {"b", "B", {gate(0, 50), gate(20, 0)}}};
-    Courses c;
+    LapBook c;
     CHECK(c.track() == 0 && !c.now().laps && !c.on(5).best);
     c.enter(w);
     int64_t tick = 0;
-    auto fly = [&](double x, double y) { c.move(w.tracks, {x - .5, y, 2}, {x + .5, y, 2}, tick += 1000); };
+    auto fly = [&](double x, double y) { c.move(w.tracks, {x - .5, y, 2}, {x + .5, y, 2}, tick, tick + 1), tick += 1000; };
     fly(10, 0);
     CHECK(c.track() == 0 && c.now().lap.start < 0);
     fly(0, 50);
@@ -134,7 +145,8 @@ int main() {
     CHECK(c.track() == 0 && c.now().lap.next == 1 && c.on(1).lap.next == 1);
     fly(10, 0), fly(20, 0);
     CHECK(c.track() == 0 && c.now().lap.next == 0 && c.on(1).lap.next == 0);  // shared: stays
-    CHECK(c.move(w.tracks, {-.5, 0, 2}, {.5, 0, 2}, tick += 1000) == 0);
+    CHECK(c.move(w.tracks, {-.5, 0, 2}, {.5, 0, 2}, tick, tick + 1) == 0);
+    tick += 1000;
     CHECK(c.now().laps == 1 && c.now().best == 3000 && !c.on(1).laps);
     fly(0, 50);
     CHECK(c.track() == 1 && c.now().laps == 1 && c.now().best == 5000);
@@ -148,7 +160,16 @@ int main() {
     c.enter(w);
     CHECK(c.track() == 0 && !c.now().laps && !c.now().best && !c.on(1).laps);
   }
-  printf("state packet: %zu bytes alone, %zu with 31 others (Ethernet limit 1472)\n", encode(StatePacket{}).size() + kUdpOverhead,
+  {  // a portal between two places far apart is still timed to the millisecond
+    Gate g;
+    g.c = {0, 0, 2};
+    LapState l;
+    updateLap({g}, l, {-3, 0, 2}, {1, 0, 2}, 1016, 16);
+    CHECK(l.start == 1012);
+    updateLap({g}, l, {-1, 0, 2}, {3, 0, 2}, 5016, 16);
+    CHECK(l.laps == 1 && l.last == 5004 - 1012);
+  }
+  printf("state packet: %zu bytes alone, %zu with 9 others (Ethernet limit 1472)\n", encode(StatePacket{}).size() + kUdpOverhead,
          e.size() + kUdpOverhead);
   CHECK(e.size() + kUdpOverhead <= 1472);
   std::mt19937 g(1);

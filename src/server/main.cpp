@@ -73,7 +73,7 @@ struct Lobby {
 struct Player {
   int id = 0;
   std::shared_ptr<Lobby> lobby;
-  Courses courses;
+  LapBook courses;
   uint64_t lobbyUs = 0;
   std::string name, ip, tokenName;
   bool admin = false, host = false;
