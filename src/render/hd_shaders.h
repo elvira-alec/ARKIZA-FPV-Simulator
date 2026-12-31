@@ -56,6 +56,7 @@ vec3 ambient(vec3 wp,vec3 n){ // light that did not come straight from the sun
  vec4 r=texture(uG0,t),g=texture(uG1,t),b=texture(uG2,t);
  vec3 E=max(vec3(dot(r.xyz,n)*.3257+r.w*.2821,dot(g.xyz,n)*.3257+g.w*.2821,dot(b.xyz,n)*.3257+b.w*.2821),0.);
  return mix(flat_,E,in_*o2.y);}
+float soak_=1.; // how much light comes through a blade or leaf
 vec4 light(vec3 wp,vec3 N,vec3 G,vec3 V,vec3 alb,float rough,float f0,float thin,float cav){
  float nl=dot(N,sun.xyz),vis=dot(G,sun.xyz)>-.1||thin>0.?sunVis(wp,G*(dot(G,sun.xyz)<0.?-1.:1.)):0.;
  vec3 sunL=sunCol.rgb*vis;float dif=max(nl,0.);
@@ -63,7 +64,7 @@ vec4 light(vec3 wp,vec3 N,vec3 G,vec3 V,vec3 alb,float rough,float f0,float thin
  vec3 c=alb*sunL*dif;
  if(thin>0.&&o2.x>.5){ // light that soaks through leaves and comes out on this side
   float t=pow(sat(dot(V,-normalize(sun.xyz+N*.35))),3.)*1.1+sat(-nl)*.45;
-  c+=pow(alb,vec3(.75))*vec3(1.02,1.05,.55)*sunL*t*thin;}
+  c+=pow(alb,vec3(.75))*vec3(1.02,1.05,.55)*sunL*t*thin*soak_;}
  vec3 H=normalize(V+sun.xyz);float nh=max(dot(N,H),0.),nv=clamp(dot(N,V),.02,1.),a=max(rough*rough,.02),d=nh*nh*(a*a-1.)+1.;
  float fr=f0+(1.-f0)*pow(sat(1.-dot(H,V)),5.);
  c+=sunL*max(nl,0.)*min(a*a/(PI*d*d)*fr/(4.*mix(nv,1.,a)*mix(max(nl,.02),1.,a)+.02),12.);
@@ -264,7 +265,8 @@ void main(){
 #else
  float L=floor(vm.x+.5); // blended across the triangle it is only almost a whole number
  if(vm.y>.5){ // leaf card
-  bool small=abs(L-13.)<.5&&o4.z*o4.w>.5;vec2 lu=small?fract(uv.xy*2.):uv.xy,ld=small?vec2(2.):vec2(1.);vec4 A=textureGrad(uA,vec3(lu,L),dFdx(uv.xy)*ld,dFdy(uv.xy)*ld);vec2 fx=fwidth(uv.xy)*ld*float(textureSize(uA,0).x);A.a*=1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*(L==14.?.75:.35);if(A.a<.45)discard;alb*=A.rgb*2.;n=N;thin=1.;rg=.62;f0=.04;cav=.55+.45*vm.z;if(!gl_FrontFacing&&L<14.5)n=normalize(N+V*.3);
+  bool small=abs(L-13.)<.5&&o4.z*o4.w>.5;vec2 lu=small?fract(uv.xy*2.):uv.xy,ld=small?vec2(2.):vec2(1.);vec4 A=textureGrad(uA,vec3(lu,L),dFdx(uv.xy)*ld,dFdy(uv.xy)*ld);vec2 fx=fwidth(uv.xy)*ld*float(textureSize(uA,0).x);A.a*=1.+max(log2(max(max(fx.x,fx.y),1.)),0.)*(L==14.?.75:.35);if(A.a<.45)discard;alb*=A.rgb*2.;n=N;thin=1.;rg=.62;f0=.04;cav=.55+.45*vm.z;if(abs(L-15.)<.5){soak_=.22*uv.y*sat(1.3-d/45.);float low=mix(.62,1.,sat(uv.y*1.3))*mix(1.,.80,sat(d/40.));cav*=low;alb*=low;rg=1.;f0=0.;} // against the sun a meadow is hardly brighter than the ground
+  if(!gl_FrontFacing&&L<14.5)n=normalize(N+V*.3);
   if(o4.z*o4.w>.5&&L<14.5){alb*=1.55*mix(vec3(1.12,.98,.80),vec3(.92,1.,.88),texture(uNoise,wp.xy*.07+wp.z*.05).g);rg=.8;} // leaves let the sky through
   if(L>14.5&&L<15.5){alb=pow(vc.rgb,vec3(2.2))*A.rgb*1.8;vec4 s=texture(uSplat,(wp.xy/terr.x)*.5+.5);cav=.35+.65*vc.a;n=normalize(mix(vec3(0,0,1),N,.35));}
  }else if(vm.z>.5&&L>18.5){ // window pane: slightly wavy glass in front of a dark room

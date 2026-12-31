@@ -139,7 +139,7 @@ void main(){wp=aP;vn=aN.xyz;uv=aUv;le=aE;leaf=aN.w;gl_ClipDistance[0]=aP.z-sun.w
 inline const char* kThingF = R"(
 in vec3 wp;in vec3 vn;in vec2 uv;in vec4 le;in float leaf;out vec4 o;uniform sampler2D uThing;
 void main(){vec4 A=texture(uThing,uv);if(A.a<.42)discard;vec3 V=normalize(eyeM()-wp),N=normalize(vn),T=normalize(cross(N,vec3(.31,.2,.93))),B=cross(N,T);
- vec3 E=lit3(le.rgb);float ro=.72;if(o4.w>.5){float card=step(.995,N.z);ro=mix(ro,1.,card);E=mix(E,vec3(lum(E))*vec3(1.,1.02,.93),.6*max(card,leaf));A.rgb*=mix(vec3(1.),vec3(.66,.64,.62),leaf);} // leaves are no mirrors, and green in the shade as well
+ vec3 E=lit3(le.rgb);float ro=.72;float card=step(.995,N.z);ro=mix(ro,1.,card);E=mix(E,vec3(lum(E))*vec3(1.,1.02,.93),.6*max(card,leaf));A.rgb*=mix(vec3(1.),vec3(.66,.64,.62),leaf); // leaves are no mirrors, and green in the shade as well
  o=shine(wp,N,vec3(0,0,1),V,T,B,A.rgb,N,mix(ro,1.,leaf),mix(.035,0.,leaf),1.,E,vec2(0),le.a,sat(lum(E)*1.9-.1)*(1.-leaf));}
 )";
 inline const char* kRealGroundV = R"(
@@ -208,8 +208,8 @@ void main(){vec4 A=texture(uA,vec3(uv.xy,20.));vec2 fx=fwidth(uv.xy)*float(textu
 #ifdef TRACED
  b*=cloudShade(wp);
 #endif
- vec3 alb=vc*mix(.55,1.9,A.r);alb=mix(alb,vec3(lum(alb))*vec3(1.6,1.32,.80),A.g*mix(.85,.40,abs(rLush)));float deep=mix(mix(.28,1.12,smoothstep(0.,.75,up)),1.,sat(d/60.));
- vec3 n=normalize(vec3(vn.xy*(dot(vn,V)<0.?-.55:.55),1.));float nl=sat(dot(n,sun.xyz)*.8+.12),th=pow(sat(-dot(V,sun.xyz)),3.)*up;
+ vec3 alb=vc*mix(.55,1.9,A.r)*mix(.88,.58,sat(d/40.));alb=mix(alb,vec3(lum(alb))*vec3(1.6,1.32,.80),A.g*mix(.85,.40,abs(rLush)));float deep=mix(mix(.28,1.12,smoothstep(0.,.75,up)),1.,sat(d/60.));
+ vec3 n=normalize(vec3(vn.xy*(dot(vn,V)<0.?-.55:.55),1.));float nl=sat(dot(n,sun.xyz)*.8+.12),th=pow(sat(-dot(V,sun.xyz)),3.)*up*mix(.50,.10,sat(d/45.)); // far away a clump is one with the ground
  vec3 amb=ve.rgb*alb*deep,S=sunCol.rgb*b*mix(deep,1.,.3);vec3 c=amb+alb*S*nl+sqrt(alb)*alb*vec3(1.5,1.6,.7)*S*th*1.4;
 #ifdef TRACED // deep shade between the blades, light that shines through them and a gleam on their tips
  deep=mix(mix(.10,1.30,smoothstep(.02,.70,up)),1.,.75*sat(d/70.));S=sunCol.rgb*b*mix(deep,1.,.12);amb=ve.rgb*alb*mix(deep,deep*deep,.35);

@@ -976,7 +976,7 @@ void opaque(bool mirror) {
     }
     static const double far_[7] = {0, 26, 38, 52, 72, 105, 105};
     const double R = far_[S.o.grass] * S.o.range;
-    Prog& blades = realMap(*S.world) && S.o.fine ? realGrass() : S.traced ? T.grass : S.grass;
+    Prog& blades = realMap(*S.world) ? realGrass() : S.traced ? T.grass : S.grass;
     blades.use();
     if (S.traced) traceWash(blades);
     glBindVertexArray(S.grassB.vao);
