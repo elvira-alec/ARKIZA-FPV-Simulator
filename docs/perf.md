@@ -117,3 +117,19 @@ Flight numbers for all three quads are in [tuning.md](tuning.md).
 Measured on the build machine, not on the Pi: 10 players take 0.9 % of the time budget with the built-in controller and
 19 % with one Betaflight process each. The server therefore gives the first `sitl_players` (4) pilots Betaflight and the
 others the built-in controller. Ten pilots in one lobby receive about 640 kbit/s each.
+
+## Online, 1.0.28 against 1.0.26
+
+Hard acro for 16 s, measured with `fpv_bot --acro` (tests/flight_test.sh). "Pull" is every correction of the own drone.
+
+| Way to the server | 1.0.26: off the offline flight | pulls | 1.0.28: off the offline flight | pulls |
+|---|---|---|---|---|
+| 0, 200 and 300 ms, 100 ms jitter, 2 % loss, bursts | 3.9 m (another flight controller) | 0 | 0 | 0 |
+| stalls of 700 ms | 94 m | 133, up to 8 m | 0 | 0 |
+| 5 s without a connection | not measured | not measured | 0 | 0 |
+
+| Cost | 1.0.26 | 1.0.28 |
+|---|---|---|
+| client, per picture, at 0 / 200 / 300 ms | 0.048 / 0.294 / 0.424 ms | 0.022 ms at each |
+| up / down with four pilots | 346 / 550 kbit/s | 114 / 107 kbit/s |
+| server, processor time for 18 s with four pilots | 2810 ms | 390 ms |
