@@ -412,6 +412,13 @@ struct App {
   double updT = 0, updShown = 0;
   std::vector<double> photo;
   double demoT = 0;
+  // Test: game after game by itself, FPV_SOAK="map:level:lobby or alone:seconds,..." again and again, flown like mad.
+  struct Soak {
+    std::vector<std::string> v;
+    size_t at = 0;
+    double t = 0;
+    int games = 0;
+  } soak;
   bool demoChase = false;
 
   fpv::QuadConfig cfg() {
@@ -651,6 +658,7 @@ struct App {
     uint64_t jumps = 0;
     double stuck = 5;
     bool gpu = false, told = false;
+    int card = 0;  // pictures of this flight
   } lg;
   void logWork() {
     if (kWeb) return;
@@ -664,6 +672,9 @@ struct App {
     if (p != lg.pad) lg.pad = p, fpv::logLine("controller: " + p + ", fly with " + flyWith() + "; all: " + fpv::padList());
     if (padListed && !pad.present && padAside.empty() && GetTime() > lg.stuck)
       lg.stuck = GetTime() + 30, fpv::logLine("Windows lists a controller that cannot be opened; open: " + fpv::padList());
+    if (scr == Screen::Menu) lg.card = 0;
+    if (scr == Screen::Fly && ++lg.card == 20)  // the drone still stands there
+      fpv::logLine("graphics card holds " + fpv::hdMemory() + ", program " + std::to_string(fpv::memoryMB()) + " MB");
     const double dt = GetFrameTime();
     lg.t += dt, lg.worst = std::max(lg.worst, dt), lg.n++;
     const bool link = net && net->stats.jumps != lg.jumps;
@@ -675,7 +686,7 @@ struct App {
                       k.jitterMs, k.downLoss, k.upLoss, (unsigned long long)k.jumps, (unsigned long long)k.bumps);
       lg.jumps = k.jumps;
     }
-    fpv::logLine(s);
+    fpv::logLine(s + ", memory " + std::to_string(fpv::memoryMB()) + " MB" + (fpv::hdFree() ? ", free on the card " + std::to_string(fpv::hdFree()) + " MB" : ""));
     lg.t = lg.worst = 0, lg.n = 0;
   }
   void autoGfx(double dt) {  // too slow for this computer: one level down
@@ -1696,15 +1707,43 @@ struct App {
     coming.reset();
     return true;
   }
+  // Maps got ready and not wanted hold a lot of memory on the graphics card: away with them, in flight as well.
+  void sweep() {
+    gone.erase(std::remove_if(gone.begin(), gone.end(), [](auto& c) {
+      if (c->done) fpv::dropScene(*c->prep);
+      return c->done.load();
+    }), gone.end());
+  }
+  void soakStep(double dt) {
+    if (soak.v.empty()) return;
+    soak.t -= dt;
+    if (soak.t > 0) return;
+    if (scr == Screen::Fly) return leave(), void(soak.t = std::getenv("FPV_SOAK_MENU") ? std::atof(std::getenv("FPV_SOAK_MENU")) : 2);
+    if (scr != Screen::Menu) return leave(), void(soak.t = 1);
+    char m[40], how[10];
+    int level = 0;
+    double secs = 10;
+    if (std::sscanf(soak.v[soak.at++ % soak.v.size()].c_str(), "%39[^:]:%d:%9[^:]:%lf", m, &level, how, &secs) != 4) throw std::runtime_error("FPV_SOAK");
+    turned = 1, st.map = m, soak.t = secs;
+    if (st.gfx != level) st.level(level), st.gfxAuto = false, applyVideo();
+    printf("soak %d: %s level %d %s, %d MB\n", ++soak.games, m, level, how, fpv::memoryMB()), fflush(stdout);
+    if (std::string(how) == "alone") return startLocal();
+    auto n = std::make_unique<fpv::NetSession>(db, data);
+    fpv::splitAddress(st.host, st.port);
+    std::string seen;
+    try {
+      n->connect(st.host, st.port, st.token, "", seen);
+    } catch (fpv::UnknownServer&) {
+      n = std::make_unique<fpv::NetSession>(db, data), n->connect(st.host, st.port, st.token, seen, seen);
+    }
+    enterLobby(std::move(n), {{"create", {{"name", ""}, {"map", st.map}, {"collisions", true}}}});
+  }
   void landWork(double dt) {  // called for every picture outside of the flight
     if (kWeb) {
       if (landMap.empty()) loadMap();
       return;
     }
-    gone.erase(std::remove_if(gone.begin(), gone.end(), [](auto& c) {
-      if (c->done) fpv::dropScene(*c->prep);
-      return c->done.load();
-    }), gone.end());
+    sweep();
     wantT = wantMap == st.map ? wantT + dt : 0, wantMap = st.map;
     if (!landMap.empty() && (builtWith != looks() || !fpv::sceneHas(world))) landMap.clear();
     if (coming && (coming->map != st.map || coming->with != looks() || landMap == st.map)) leave(coming);
@@ -4081,6 +4120,13 @@ struct App {
     askReset = false;
     wallT += dt;
     toastT -= dt;
+    if (!soak.v.empty() && !paused) {
+      const double t = GetTime();
+      demoT = std::fmod(demoT + std::min(dt, 0.08), 9);  // nine seconds, then the next start
+      rc = {}, rc.arm = demoT > 1, pilot.fcArmed = rc.arm;
+      if (demoT > 1.3) rc.throttle = 0.45f + 0.4f * std::sin(t * 2.1), rc.pitch = 0.25f + 0.5f * std::sin(t * 1.3), rc.roll = 0.6f * std::sin(t * 3.7), rc.yaw = std::sin(t * 0.9);
+      if (demoT < 0.1) respawn();
+    }
     if (demo && !paused) {
       demoT += std::min(dt, 0.08);  // slow computers must not arm and throttle up in one frame
       rc = {};
@@ -4580,6 +4626,11 @@ int main(int argc, char** argv) {
     for (auto& [k, q] : a.db.quads) a.presets[k] = fpv::buildQuad(a.db, q);
     a.loadGoals();
     a.applyVideo(!local && !online && !a.demo);
+    if (const char* e = std::getenv("FPV_SOAK")) {
+      std::stringstream i(e);
+      for (std::string x; std::getline(i, x, ',');) a.soak.v.push_back(x);
+      a.soak.t = 5;
+    }
     a.applySound();
     if (!a.demo) fpv::audioStart();  // carries on silently without a sound device
     if (local || online) {
@@ -4631,6 +4682,9 @@ int main(int argc, char** argv) {
         fpv::crashDoing("screen " + std::to_string(seen) + ", graphics " + std::to_string(lvl) + ", map " + a.mapId() +
                         (a.net ? ", online" : "") + ", " + a.st.quad);
       }
+      fpv::crashBeat();
+      if (!a.gone.empty()) a.sweep();
+      a.soakStep(dt);
       a.logWork();
       if (!kWeb && frames % 60 == 0 && GetMonitorCount() != a.screens) a.applyWindow();  // goggles were plugged in or out
       if (a.scr != Screen::Fly && frames > 5)
@@ -4823,5 +4877,6 @@ int main(int argc, char** argv) {
   a.sitl.reset();
   fpv::audioStop();
   CloseWindow();
+  fpv::logEnd();
   return 0;
 }

@@ -10,5 +10,8 @@ void crashNote(const std::string& why);    // writes it without a crash, for err
 bool crashedBefore();                      // the last run ended with such a note
 void logLine(const std::string& what);     // with the time since the start; a few a minute, not every picture
 void logHide(const std::string& secret);   // never appears in the log from now on
+void crashBeat();                          // for every picture: a watcher notes where the game hangs when these stop
+void logEnd();                             // the game was closed as it should be
+int memoryMB();                            // of this program
 std::string makeReport();                  // all of it in one file, returns its path, or "" when that failed
 }  // namespace fpv

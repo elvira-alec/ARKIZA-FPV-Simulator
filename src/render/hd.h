@@ -54,6 +54,8 @@ const char* hdStart();  // null when ready, otherwise why this computer cannot r
 bool hdStarting(double ms);  // the same in pieces of so long; false: finished, or not possible
 void hdSet(const HdOptions&, bool on);
 // Behind the menu the levels that need seconds of painting or sorting before the first picture are shown a step lighter.
+int hdFree();             // MB free on the graphics card, 0 where the driver does not tell
+std::string hdMemory();  // what the game holds on the graphics card and what is free there, in MB; walks over everything, only while loading
 std::string hdGpu();  // name of the graphics card and its driver version
 void hdSoft(bool on);
 bool hdHeavy();                // the chosen level is one of them

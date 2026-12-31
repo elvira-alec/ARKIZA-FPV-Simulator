@@ -2,6 +2,11 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.30
+
+- "Report a problem" now also tells when the game hung, when a check inside a library stopped it, when it was cut off from outside, how much memory it and the graphics card had, and what Windows itself noted about it.
+- A map that was made ready in the menu and not chosen no longer stays on the graphics card during the flight.
+
 ## 1.0.29
 
 - Clips as videos: E while a clip runs, or "Save as video" on the clip page, makes an MP4 with sound on your computer. You choose size, pictures per second, quality, graphics, look of the map, camera and speed, and it says first how long your computer will need. The drone stays the one that was flown.

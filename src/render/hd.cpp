@@ -1524,6 +1524,57 @@ void hdSoft(bool on) {
   S.soft = on;
   hdSet(S.asked, S.on);
 }
+int hdFree() {
+  static bool can = true;
+  if (!can || !S.on) return 0;
+  while (glGetError()) {}
+  GLint left[4] = {0, 0, 0, 0};
+  glGetIntegerv(0x9049, left);  // GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX
+  if (glGetError()) left[0] = 0, glGetIntegerv(0x87FC, left);  // GL_TEXTURE_FREE_MEMORY_ATI
+  if (glGetError()) left[0] = 0;
+  can = left[0] > 0;
+  return left[0] / 1024;
+}
+std::string hdMemory() {
+  while (glGetError()) {}
+  const GLenum kind[] = {GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D};
+  double tex = 0, buf = 0;
+  int texs = 0, bufs = 0;
+  glActiveTexture(GL_TEXTURE0);
+  for (GLuint id = 1, none = 0; none < 2000 && id < 100000; id++, none++) {
+    if (glIsTexture(id)) {
+      none = 0, texs++;
+      for (GLenum k : kind) {
+        glBindTexture(k, id);
+        if (glGetError()) continue;  // a texture of another kind
+        for (int m = 0; m < 14; m++) {
+          GLint w = 0, h = 0, d = 0, bits = 0;
+          glGetTexLevelParameteriv(k, m, GL_TEXTURE_WIDTH, &w), glGetTexLevelParameteriv(k, m, GL_TEXTURE_HEIGHT, &h);
+          glGetTexLevelParameteriv(k, m, GL_TEXTURE_DEPTH, &d);
+          if (!w) break;
+          for (GLenum c : {GL_TEXTURE_RED_SIZE, GL_TEXTURE_GREEN_SIZE, GL_TEXTURE_BLUE_SIZE, GL_TEXTURE_ALPHA_SIZE, GL_TEXTURE_DEPTH_SIZE}) {
+            GLint b = 0;
+            glGetTexLevelParameteriv(k, m, c, &b), bits += b;
+          }
+          tex += double(w) * h * std::max(1, d) * bits / 8;
+        }
+        glBindTexture(k, 0);
+        break;
+      }
+      while (glGetError()) {}
+    }
+    if (glIsBuffer(id)) {
+      none = 0, bufs++;
+      GLint n = 0;
+      glBindBuffer(GL_COPY_READ_BUFFER, id), glGetBufferParameteriv(GL_COPY_READ_BUFFER, GL_BUFFER_SIZE, &n);
+      buf += n;
+    }
+  }
+  glBindBuffer(GL_COPY_READ_BUFFER, 0);
+  std::string s = std::to_string(texs) + " textures " + std::to_string(int(tex / 1048576)) + " MB, " + std::to_string(bufs) + " buffers " + std::to_string(int(buf / 1048576)) + " MB";
+  if (const int f = hdFree()) s += ", free " + std::to_string(f) + " MB";
+  return s;
+}
 std::string hdGpu() {
   const char *r = (const char*)glGetString(GL_RENDERER), *v = (const char*)glGetString(GL_VERSION);
   return std::string(r ? r : "?") + ", OpenGL " + (v ? v : "?");
