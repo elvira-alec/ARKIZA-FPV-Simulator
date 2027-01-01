@@ -1,4 +1,5 @@
 #include <array>
+#include <thread>
 #include <map>
 #include <chrono>
 #include "photograph.h"
@@ -6,6 +7,7 @@
 #include "rlgl.h"
 #include "font8x8_basic.h"
 #include "quad_model.h"
+#include "real.h"
 #include "textures.h"
 namespace fpv {
 static thread_local V3 gSun = norm(V3{0.45, 0.3, 0.85});
@@ -239,10 +241,10 @@ struct Layer {
   }
 };
 struct ClassicMap {
-  Layer ground, props, detail, shadow, water;
+  Layer ground, props, fine, detail, shadow, water;  // fine: small parts of houses
   Mesh back, sky;
   void free() {
-    for (Layer* l : {&ground, &props, &detail, &shadow, &water})
+    for (Layer* l : {&ground, &props, &fine, &detail, &shadow, &water})
       for (auto& x : l->m) x.free();
     back.free(), sky.free();
   }
@@ -445,6 +447,66 @@ static void castShadow(const World& w, const Shadows& all, int own, Mesh& m) {
     emit(m, w, r, lit(c, n, true), 0.012);
   });
 }
+// How bright the ground is at every corner of the terrain: less between houses and under roofs. Worked out once and
+// put into the colours, so it costs nothing in flight.
+struct Openness {
+  const Terrain& t;
+  std::vector<float> v;
+  explicit Openness(const World& w) : t(w.terrain), v(size_t(t.n) * t.n, 1.04f) {
+    auto rows = [&](int first, int step) {
+      for (int j = first; j < t.n; j += step)
+        for (int i = 0; i < t.n; i++) {
+          const double X = i * t.cell - t.half, Y = j * t.cell - t.half;
+          if (std::max(std::fabs(X), std::fabs(Y)) > w.size + 10) continue;
+          const V3 p{X, Y, t.at(i, j) + 1};
+          V3 n;
+          double d, got = 0, all = 0;
+          Color3 c;
+          float& o = v[size_t(j) * t.n + i];
+          if (w.contact(p, .05, n, d)) {
+            o = -1;
+            continue;
+          }
+          constexpr int kRays = 16;
+          for (int r = 0; r < kRays; r++) {
+            const double z = 1 - (r + .5) / kRays, a = r * 2.39996 + (i * 7 + j * 13) * .61, q = std::sqrt(1 - z * z), much = .35 + z;
+            all += much;
+            got += much * (w.raycast(p, {q * std::cos(a), q * std::sin(a), z}, 18, d, n, c) ? .6 * clampv(d / 18, 0., 1.) : 1);
+          }
+          o = float(.66 + .38 * got / all);
+        }
+    };
+#ifdef __EMSCRIPTEN__
+    rows(0, 1);
+#else
+    const bool quiet = calm();
+    std::vector<std::thread> th;
+    for (int k = 0; k < 3; k++) th.emplace_back([&, k] { if (quiet) calmDown(); rows(k, 3); });
+    for (auto& x : th) x.join();
+#endif
+    for (int pass = 0; pass < 4; pass++) {  // inside of things: like next to them
+      const auto o = v;
+      for (int j = 1; j + 1 < t.n; j++)
+        for (int i = 1; i + 1 < t.n; i++) {
+          if (o[size_t(j) * t.n + i] >= 0) continue;
+          float s = 0;
+          int c = 0;
+          for (int q : {-1, 1, -t.n, t.n})
+            if (const float a = o[size_t(j) * t.n + i + q]; a >= 0) s += a, c++;
+          if (c) v[size_t(j) * t.n + i] = s / c;
+        }
+    }
+    for (float& x : v) x = x < 0 ? .8f : x;
+  }
+  double at(double x, double y) const {
+    if (t.n < 2) return 1;
+    const double a = clampv((x + t.half) / t.cell, 0.0, t.n - 1.001), b = clampv((y + t.half) / t.cell, 0.0, t.n - 1.001);
+    const int i = int(a), j = int(b);
+    const float* q = &v[size_t(j) * t.n + i];
+    const double f = a - i, g = b - j;
+    return (q[0] * (1 - f) + q[1] * f) * (1 - g) + (q[t.n] * (1 - f) + q[t.n + 1] * f) * g;
+  }
+};
 static void buildSky(ClassicMap& gM, const Theme& t) {
   const double R = 1550;
   Mesh& m = gM.sky;
@@ -525,6 +587,7 @@ static void classicMeshes(ClassicMap& gM, const World& w, bool real) {
   double E = t.half;
   int cells = clampv((int)(2 * E / 45), 6, 20);
   for (Layer* l : {&gM.ground, &gM.props, &gM.detail, &gM.shadow, &gM.water}) l->reset(E, cells);
+  gM.fine.reset(E, cells * 2);
   if (real) return buildWater(gM, w);
   for (int j = 0; j + 1 < t.n; j++)
     for (int i = 0; i + 1 < t.n; i++) {
@@ -551,20 +614,27 @@ static void classicMeshes(ClassicMap& gM, const World& w, bool real) {
         emit(m, w, r, lit(c, n), 0.008);
       });
     }
+  const Openness open_(w);
+  constexpr double kFoot = 0.45, kDirty = 1.8;  // metres above the ground
   Shadows shadows;
   for (auto& s : w.solids) {
     const V3 e = s.hi - s.lo;
     shadows.add(s.hard && std::max({e.x, e.y, e.z}) > 0.35 ? shadowOutline(w, s) : std::vector<V3>{});
   }
+  const std::vector<char> hidden = w.buried();
   const std::vector<int> round = w.roundOf();
   for (auto& s : w.solids) {
     const int rd = round[size_t(&s - w.solids.data())];
     V3 mid = (s.lo + s.hi) * 0.5;
-    Mesh& M = (s.hard ? gM.props : gM.detail).at(mid.x, mid.y);
+    const size_t si = size_t(&s - w.solids.data());
+    const bool tiny = w.isFine(si);
+    Mesh& M = (tiny ? gM.fine : s.hard ? gM.props : gM.detail).at(mid.x, mid.y);
     const bool open = !closed(w, s);
     for (int f = 0; f < s.nf; f++) {
       auto& F = w.faces[s.f0 + f];
-      Color3 c = lit(F.c, F.n);
+      if (s.hard && !open && hidden[s.f0 + f]) continue;
+      const Color3 own = s.hard ? toned(w, si, F) : F.c;
+      Color3 c = lit(own, F.n);
       Mat mt = s.hard ? materialOf(F) : kPlain;
       V3 along;  // planks and floor patterns follow the longest edge, walls stay level
       if (mt == kPlanks || std::fabs(F.n.z) > 0.985)
@@ -585,11 +655,42 @@ static void classicMeshes(ClassicMap& gM, const World& w, bool real) {
           // tri() removes whole tiles afterwards, so the shift stays exact
         }
       }
-      double dark[256];  // slightly darker close to the ground
-      for (int k = 0; k < F.nv && k < 256; k++) {
-        V3 v = w.verts[F.v0 + k];
-        dark[k] = s.hard ? 0.80 + 0.20 * clampv((v.z - w.ground(v.x, v.y)) / 1.6, 0.0, 1.0) : 1;
+      const bool stands = s.hard && mt != kLeaf && mt != kRock;
+      auto shade = [&](V3 v) {  // darker and dirtier close to the ground, and where little of the sky is seen
+        const double h = v.z - w.ground(v.x, v.y);
+        if (!stands) return s.hard ? 0.80 + 0.20 * clampv(h / 1.6, 0.0, 1.0) : 1.0;
+        const double foot = h < kFoot ? 0.62 + 0.18 * std::max(h, 0.0) / kFoot : 0.80 + 0.20 * std::min((h - kFoot) / (kDirty - kFoot), 1.0);
+        const V3 at = v + F.n * 1.2;
+        return foot * (1 + (open_.at(at.x, at.y) - 1) * clampv(1.1 - h / 12, 0.0, 1.0));
+      };
+      if (stands && rd < 0 && !open && std::fabs(F.n.z) < 0.5) {  // a wall in strips, so that only its foot is dark
+        std::vector<V3> rest(w.verts.begin() + F.v0, w.verts.begin() + F.v0 + F.nv);
+        V3 m;
+        double lo = 1e9, hi = -1e9;
+        for (auto& v : rest) m += v * (1.0 / F.nv), lo = std::min(lo, v.z), hi = std::max(hi, v.z);
+        const double g = w.ground(m.x, m.y);
+        if (lo < g + 0.3 && hi > g + 1) {
+          for (double z : {g + kFoot, g + kDirty, 1e9}) {
+            std::vector<V3> part, above;
+            for (size_t k = 0; k < rest.size(); k++) {
+              const V3 A = rest[k], B = rest[(k + 1) % rest.size()];
+              (A.z <= z ? part : above).push_back(A);
+              if ((A.z <= z) != (B.z <= z)) part.push_back(A + (B - A) * ((z - A.z) / (B.z - A.z))), above.push_back(part.back());
+            }
+            for (size_t k = 1; k + 1 < part.size(); k++) {
+              V3 A = part[0], B = part[k], C = part[k + 1];
+              if (dot(cross(B - A, C - A), F.n) < 0) std::swap(B, C);
+              const double q[3] = {shade(A), shade(B), shade(C)};
+              M.tri(A, B, C, c, 255, q);
+            }
+            rest = std::move(above);
+            if (rest.size() < 3) break;
+          }
+          continue;
+        }
       }
+      double dark[256];
+      for (int k = 0; k < F.nv && k < 256; k++) dark[k] = shade(w.verts[F.v0 + k]);
       if (rd >= 0 && mt != kLeaf && mt != kRock) {  // light runs smoothly around what is round
         const Round& q = w.rounds[size_t(rd)];
         const V3 z = norm(q.b - q.a);
@@ -597,7 +698,7 @@ static void classicMeshes(ClassicMap& gM, const World& w, bool real) {
         if (std::fabs(dot(F.n, z)) < 0.98)
           for (int k = 0; k < F.nv && k < 256; k++) {
             const V3 o = w.verts[F.v0 + k] - q.a, out = norm(o - z * dot(o, z));
-            const Color3 e = lit(F.c, norm(out + z * ((q.r0 - q.r1) / len(q.b - q.a))));
+            const Color3 e = lit(own, norm(out + z * ((q.r0 - q.r1) / len(q.b - q.a))));
             dark[k] *= (e.r + e.g + e.b + 1.0) / lum;
           }
       }
@@ -609,8 +710,15 @@ static void classicMeshes(ClassicMap& gM, const World& w, bool real) {
         if (open) std::swap(q[1], q[2]), M.tri(A, C, B, c, 255, q);
       }
     }
-    castShadow(w, shadows, int(&s - w.solids.data()), gM.shadow.at(mid.x, mid.y));
+    if (!tiny) castShadow(w, shadows, int(si), gM.shadow.at(mid.x, mid.y));
   }
+  for (Layer* l : {&gM.ground, &gM.shadow})
+    for (auto& m : l->m)
+      for (auto& part : m.part)
+        for (auto& v : part) {
+          const double k = open_.at(v.p[0], v.p[1]);
+          for (int i = 0; i < 3; i++) v.c[i] = u8(v.c[i] * k);
+        }
   buildWater(gM, w);
   gM.back.surface(kPlain, {});
   // Backdrop: two rows of distant peaks and a few clouds.
@@ -680,7 +788,7 @@ static void classicMake(const World& w, bool real, const Upload& up) {
     };
   }
   classicMeshes(*n, w, real);
-  for (Layer ClassicMap::* l : {&ClassicMap::ground, &ClassicMap::props, &ClassicMap::detail, &ClassicMap::shadow, &ClassicMap::water}) {
+  for (Layer ClassicMap::* l : {&ClassicMap::ground, &ClassicMap::props, &ClassicMap::fine, &ClassicMap::detail, &ClassicMap::shadow, &ClassicMap::water}) {
     (*n.*l).bounds();
     for (size_t i = 0; i < (*n.*l).m.size(); i++)
       if (!(*n.*l).m[i].empty()) up([n, l, i] { (*n.*l).m[i].upload(); });
@@ -908,6 +1016,7 @@ void drawWorld(const Gate* gate) {
   setMaterial(fd, 0.92, 0);
   rlEnableBackfaceCulling();
   drawLayer(gW.props, gOpt.range < 1 ? 700 * gOpt.range : 1e9);
+  drawLayer(gW.fine, 28);
   if (gOpt.detail) drawLayer(gW.detail, 55 * gOpt.range);
   rlDisableBackfaceCulling();
   setMaterial(fd, 0.92, 2.5e-6);

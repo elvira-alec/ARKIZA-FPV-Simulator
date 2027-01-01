@@ -2,6 +2,19 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.32
+
+- Old Town: houses with thick roofs, window frames, corner stones and a stone foot. You can hit them, so the server needs this version too.
+- Painted maps: the foot of walls is darker, dirt gathers where they stand, and no two boards have quite the same colour. On Low it is darker between houses and under roofs.
+- A pilot could stay unseen by another when both joined a lobby at almost the same moment.
+- Settings and records can no longer get lost when the game stops while saving them.
+- Game and server now notice when any of their maps differ, not only five of them.
+- Worn edges catch the light on the right side.
+- Faster: what nobody can see is no longer drawn, and shadows are worked out less often, never near and far in the same picture.
+- Joining a lobby on the map you already have on the screen no longer loads it again. Photographic maps need less memory while loading.
+- Route planning leaves the processor to the flying.
+- Much smaller server package.
+
 ## 1.0.31
 
 - Damage pulls to the damaged corner, whatever broke there. Until now only propellers did, and the ducts of a whoop protect those, so after a typical hit nothing leaned. Now a bent arm or duct tips the drone forwards and to that side, more with more damage.

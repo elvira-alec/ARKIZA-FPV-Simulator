@@ -109,10 +109,11 @@ void main(){
   alb=mix(alb,vec3(.060,.072,.026)*(.5+1.1*ht),mo*.6);alb=mix(alb,vec3(lum(alb))*vec3(1.05,1.,.92),.35)*.80;}
  if(li!=6){float mx=max(alb.r,max(alb.g,alb.b)),mn=min(alb.r,min(alb.g,alb.b)),s0=(mx-mn)/max(mx,1e-4);if(s0>.38)alb=mx-(mx-alb)*((.38+(s0-.38)*.55)/s0);} // nothing outdoors is as colourful as paint in the tin
  float e=min(min(ed.x,ed.y),min(ed.z,ed.w));
+ vec3 px_=dFdx(wp),py_=dFdy(wp);float ex_=dFdx(e),ey_=dFdy(e);vec3 r1_=cross(py_,N),r2_=cross(N,px_),toEdge=-(r1_*ex_+r2_*ey_)*sign(dot(px_,r1_));toEdge-=N*dot(toEdge,N);toEdge/=max(length(toEdge),1e-7); // in the face, towards the nearest edge
  if(e<.20&&li!=6&&li!=7){ // chipped edges, lighter where fresh and never quite sharp
   float bite=.006+(.006+.055*fine.r*fine.r)*rWear+(li==5?0.:.16*smoothstep(.50,.80,mid.r*.55+fine.g*.45))*rWear*rWear,w=smoothstep(bite,bite*.72,e)*smoothstep(70.,25.,d);
   alb=mix(alb,li==5?vec3(.10,.045,.025):mix(alb,vec3(lum(alb))*vec3(1.06,1.,.92),.45)*1.35+.025,w*.8);g+=(vec2(fine.b,fine.r)-.5)*w*1.1;alb*=1.-.45*rWear*rWear*smoothstep(bite*1.35,bite,e)*(1.-w);
-  float r=smoothstep(.05,0.,e)*sat(1.4-d*.03);vec3 out_=normalize(V-N*dot(V,N)+1e-4);g+=vec2(dot(out_,T),dot(out_,B))*r*.9;
+  float r=1.-sat(e/.055);g+=vec2(dot(toEdge,T),dot(toEdge,B))*r*r*(1.7-.7*r)*sat(1.4-d*.03);
   alb*=1.+(.30*smoothstep(.030,.006,e)-.16*smoothstep(.030,.045,e)*smoothstep(.16,.05,e))*sat(1.4-d*.03);} // it has a thickness: it catches light, dust stays behind it
 #ifdef FOOT
  if(wall){float up=wp.z-ground(wp.xy);alb*=mix(vec3(.50,.48,.44),vec3(1.),smoothstep(-.05,.55+.7*big.r,up+.25*(fine.r-.5)));} // damp and dirt where it stands on the ground

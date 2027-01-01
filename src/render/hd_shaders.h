@@ -253,6 +253,7 @@ void main(){
   float bl[5]=float[5](gr,di,ro,sn,path);float ly[5]=float[5](0.,1.,2.,terr.x>0.&&sunCol.w>.5?18.:17.,waterCol.w);float mx=0.;float hh[5];
   for(int i=0;i<5;i++){if(i<4)bl[i]*=1.-path;hh[i]=0.;if(bl[i]<.02)continue;float L=ly[i];vec2 u=wp.xy/TL[int(L)];hh[i]=bl[i]*2.2+texture(uB,vec3(u,L)).b*.6+nz*.5;mx=max(mx,hh[i]);}
   for(int i=0;i<5;i++){if(bl[i]<.02)continue;float w=max(hh[i]-mx+.28,0.);if(w<=0.)continue;float L=ly[i];vec3 a=i==4?real(pow(vec3(fogCol.w,skyLow.w,skyTop.w),vec3(2.2))):alb;
+   if(i==1)a=mix(a,vec3(lum(a))*vec3(.90,.83,.74),.8*smoothstep(-.02,.15,(a.g-a.r)/max(a.g,1e-3))); // earth, not green
    if(i==2&&N.z<.93&&vc.a>=0.)a=mix(a,vec3(lum(a))*vec3(1.04,1.,.95),.5);
    vec2 u=wp.xy/TL[int(L)];vec3 Tt=Tx,Nn=N;if(i==2&&N.z<.75){bool xx=abs(N.x)>abs(N.y);u=(xx?wp.yz:wp.xz)/TL[2];Tt=normalize((xx?vec3(0,1,0):vec3(1,0,0))-N*(xx?N.y:N.x));}
    vec3 m;float r2,c2,h2;surf(L,u,N,Tt,V,d,1.1,a,m,r2,c2,h2);
@@ -280,11 +281,12 @@ void main(){
   surf(L,uv.xy,N,T,V,d,1.,alb,n,rg,cav,ht);
   if(L<3.5&&L>2.5)thin=.6;
   float big=texture(uNoise,(abs(N.z)>.7?wp.xy:vec2(wp.x+wp.y,wp.z))*.045).g;alb*=.82+.36*big;
+  vec3 px_=dFdx(wp),py_=dFdy(wp);float ex_=dFdx(uv.z),ey_=dFdy(uv.z);vec3 r1_=cross(py_,N),r2_=cross(N,px_),toEdge=-(r1_*ex_+r2_*ey_)*sign(dot(px_,r1_));toEdge-=N*dot(toEdge,N);toEdge/=max(length(toEdge),1e-7); // in the face, towards the nearest edge
   if(o1.w>.5&&uv.z<900.&&L!=3.&&L!=2.&&L!=12.){ // worn, chipped edges that catch the light, with dust behind them
-   float w0=sat(1.4-d*.03);alb*=1.+(.26*smoothstep(.030,.006,uv.z)-.14*smoothstep(.030,.045,uv.z)*smoothstep(.16,.05,uv.z))*w0;n=normalize(n+normalize(V-N*dot(V,N)+1e-4)*smoothstep(.050,0.,uv.z)*w0*.55);
+   float w0=sat(1.4-d*.03);alb*=1.+(.26*smoothstep(.030,.006,uv.z)-.14*smoothstep(.030,.045,uv.z)*smoothstep(.16,.05,uv.z))*w0;float r=1.-sat(uv.z/.06);n=normalize(n+toEdge*r*r*(1.7-.7*r)*w0);
    float k=texture(uNoise,(abs(N.z)>.7?wp.xy:vec2(wp.x-wp.y,wp.z))*.9).b,w=smoothstep(.010+.075*k*k,.0,uv.z)*smoothstep(60.,20.,d);
-   if(L==9.){alb=mix(alb,k>.55?vec3(.17,.075,.035):vec3(.42,.43,.45),w*.85);rg=mix(rg,.35,w);}else{alb=mix(alb,alb*1.35+.035,w*.8);n=normalize(mix(n,normalize(n+V*.4),w*.5));}}
-  float up=wp.z-ground(wp.xy);alb*=mix(.62,1.,smoothstep(-.1,1.3+big,up))*mix(.60,1.,smoothstep(-.05,.5,up)); // dirt splashed up from the ground
+   if(L==9.){alb=mix(alb,k>.55?vec3(.17,.075,.035):vec3(.42,.43,.45),w*.85);rg=mix(rg,.35,w);}else{alb=mix(alb,alb*1.35+.035,w*.8);n=normalize(mix(n,normalize(n+toEdge*.5),w*.5));}}
+  float up=wp.z-ground(wp.xy);alb*=mix(vec3(.50,.475,.43),vec3(1.),smoothstep(-.15,1.5+1.6*big+.5*n.x,up))*mix(.72,1.,smoothstep(-.05,.35,up))*mix(.88,1.09,smoothstep(.3,.75,texture(uNoise,(abs(N.z)>.7?wp.xy:vec2(wp.x+wp.y,wp.z))*.021).r)); // dirt splashed up from the ground
   if(o4.x>.5&&abs(N.z)<.6&&L!=3.&&L!=2.&&L!=12.){ // rain leaves streaks and stains on every wall
    float st=texture(uNoise,vec2((wp.x+wp.y)*.23,wp.z*.021)).b,sp=texture(uNoise,vec2(wp.x-wp.y,wp.z)*.17).a;alb*=mix(vec3(.60,.57,.52),vec3(1.10),smoothstep(.22,.66,st*.6+sp*.4));rg=mix(rg,rg*.8+.2*sp,.6);}
   if(L==9.)f0=mix(.05,.35,sat(1.4-rg*1.6));

@@ -3,7 +3,7 @@
 #include "net.h"
 #include "physics.h"
 namespace fpv {
-constexpr int kProto = 8, kBlock = 4;  // the sticks count every 4 ticks (250 Hz)
+constexpr int kProto = 9, kBlock = 4;  // the sticks count every 4 ticks (250 Hz)
 constexpr int kLobbySize = 10;         // most pilots on one map, one colour for each
 enum : uint8_t { kInput = 1, kState = 2 };
 // Paint numbers (kPaint) of the pilots of a lobby, told apart even when far away.

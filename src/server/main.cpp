@@ -71,6 +71,8 @@ struct Lobby {
   bool collide = true;
 };
 struct Player {
+  std::mutex tellMu;
+  uint64_t told = 0;  // the newest list of players it was sent, under tellMu
   int id = 0;
   std::shared_ptr<Lobby> lobby;
   LapBook courses;
@@ -906,17 +908,24 @@ struct Server {
     for (auto& t : l.world->tracks) best.push_back(records.lists(Records::key(l.map, t), today));
     return {{"type", "roster"}, {"map", l.map}, {"lobby", lobbyJson(l)}, {"players", a}, {"records", best}};
   }
+  uint64_t rosterRev = 0;  // under mu
   void broadcastRoster(std::shared_ptr<Lobby> b) {
     if (!b) return;
     std::string m;
-    std::vector<std::shared_ptr<TlsStream>> v;
+    uint64_t rev;
+    std::vector<PlayerPtr> v;
     {
       std::lock_guard<std::mutex> l(mu);
-      m = roster(*b).dump();
+      m = roster(*b).dump(), rev = ++rosterRev;
       for (auto& [s, p] : players)
-        if (!p->host && p->lobby == b) v.push_back(p->ctl);
+        if (!p->host && p->lobby == b) v.push_back(p);
     }
-    for (auto& c : v) c->sendMsg(m);
+    for (auto& p : v) {  // two pilots can come at once: the older list must not arrive last, or one of them stays unseen
+      std::lock_guard<std::mutex> l(p->tellMu);
+      if (p->told > rev) continue;
+      p->told = rev;
+      p->ctl->sendMsg(m);
+    }
   }
   PlayerPtr join(const std::string& ip, const std::string& tn, bool admin, const json& q, std::shared_ptr<TlsStream> t,
                  bool host) {

@@ -338,10 +338,14 @@ bool writePrivateFile(const std::string& path, const std::string& s) {
   {
     std::ofstream f(t, std::ios::binary | std::ios::trunc);
     f << s;
+    f.close();
     if (!f) return false;
   }
-  std::remove(path.c_str());
-  return std::rename(t.c_str(), path.c_str()) == 0;
+  for (int i = 0; i < 10; i++) {  // at every moment either the old or the new file is there
+    if (MoveFileExA(t.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+    Sleep(20);  // a virus scanner is reading it
+  }
+  return false;
 #endif
 }
 static void nonce(uint8_t* n, uint64_t seq) {

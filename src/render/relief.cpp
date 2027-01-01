@@ -571,17 +571,21 @@ Relief buildRelief(const World& w, const RealLayout& L, int detail, bool trim) {
   for (auto& p : part)
     for (auto& [k, b] : p) {
       Bag& o = all[k];
-      o.fine.insert(o.fine.end(), b.fine.begin(), b.fine.end()), o.plain.insert(o.plain.end(), b.plain.begin(), b.plain.end());
+      if (o.fine.empty() && o.plain.empty()) { o = std::move(b); continue; }
+      o.fine.insert(o.fine.end(), b.fine.begin(), b.fine.end()), o.plain.insert(o.plain.end(), b.plain.begin(), b.plain.end()); b = {};
     }
+  part.clear();
   if (trim) {
     more.join();
     for (size_t i = 0; i + 2 < T.v.size(); i += 3) {
       Bag& o = all[{int(std::floor(T.v[i].p[0] / kCell)), int(std::floor(T.v[i].p[1] / kCell))}];
       o.fine.insert(o.fine.end(), T.v.begin() + long(i), T.v.begin() + long(i) + 3);
     }
+    T.v = {};
   }
   Relief r;
   r.glass = std::move(T.glass);
+  { size_t n_ = 0; for (auto& [k, b] : all) n_ += b.fine.size() + b.plain.size(); r.v.reserve(n_); }
   for (auto& [k, b] : all) {
     ReliefCell c;
     for (auto* v : {&b.fine, &b.plain})
@@ -589,7 +593,7 @@ Relief buildRelief(const World& w, const RealLayout& L, int detail, bool trim) {
         for (int i = 0; i < 3; i++) c.lo[i] = std::min(c.lo[i], (double)x.p[i]), c.hi[i] = std::max(c.hi[i], (double)x.p[i]);
     c.first = (int)r.v.size(), c.n = (int)b.fine.size(), r.v.insert(r.v.end(), b.fine.begin(), b.fine.end());
     c.plain = (int)r.v.size(), c.plainN = (int)b.plain.size(), r.v.insert(r.v.end(), b.plain.begin(), b.plain.end());
-    r.cells.push_back(c);
+    r.cells.push_back(c); b = {};
   }
   return r;
 }

@@ -48,7 +48,7 @@ static RcInput acro(double t) {
 }
 int main(int argc, char** argv) {
   std::string host = "127.0.0.1", tf, quad = "freestyle5", data = "data", pin = "*", build = "{}", lobby, name = "bot";
-  int port = 7777, secs = 10, track = -1, start = -1, lap = 0, meet = 0, takeoffs = 0;
+  int port = 7777, secs = 10, track = -1, start = -1, lap = 0, meet = 0, takeoffs = 0, wait = 0;
   double frame = 1, stall = 0, stallAt = 5, step = 0, count = 0.12;
   Impair im;
   double acroS = 0, cut = 0;
@@ -66,6 +66,8 @@ int main(int argc, char** argv) {
       quad = v;
     else if (a == "--data")
       data = v;
+    else if (a == "--others")  // stays until it has seen that many, half a minute longer at most, and then three seconds
+      wait = std::stoi(v);
     else if (a == "--seconds")
       secs = std::stoi(v);
     else if (a == "--delay")
@@ -321,7 +323,9 @@ int main(int argc, char** argv) {
     int seen = 0;
     double hoverZ = 0, tryAt = 1, up = 0;  // up: when the motors were seen armed
     int tries = 1;
+    const int least = secs;
     while (nowUs() - t0 < secs * 1000000ull) {
+      if (wait && seen < wait) secs = std::min(least + 30, std::max(least, int((nowUs() - t0) / 1000000) + 3));
       double t = (nowUs() - t0) * 1e-6;
       RcInput r;
       r.arm = t > tryAt;

@@ -32,7 +32,7 @@ void NetSession::connect(const std::string&, int, const std::string&, const std:
   throw std::runtime_error(kNot);
 }
 ProbeResult NetSession::probe() { return {}; }
-void NetSession::join(const std::string&, const json&) {}
+void NetSession::join(const std::string&, const json&, const World*) {}
 void NetSession::sendControl(const json&) {}
 void NetSession::update(const RcInput&, bool, int) {}
 V3 NetSession::viewPos() const { return {}; }

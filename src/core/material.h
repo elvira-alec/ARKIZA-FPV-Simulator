@@ -38,4 +38,13 @@ inline Mat materialOf(const Face& f) {
   if (h >= 10 && h < 65 && s < 0.45) return v > 0.8 ? kConcrete : kMasonry;
   return kMetal;
 }
+// The colour of a face: no two boards or small stones are quite the same. Large walls keep theirs, as they often
+// consist of several solids.
+inline Color3 toned(const World& w, size_t solid, const Face& f) {
+  if (materialOf(f) != kPlanks && !w.isFine(solid)) return f.c;
+  auto c = [&](int v, double k) { return uint8_t(clampv(v * k, 0., 255.)); };
+  const uint32_t s = uint32_t(solid);
+  const double v = .90 + .20 * hash01(s, 1, 57), warm = .05 * (hash01(s, 2, 57) - .5);
+  return {c(f.c.r, v * (1 + warm)), c(f.c.g, v), c(f.c.b, v * (1 - warm))};
+}
 }  // namespace fpv

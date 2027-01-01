@@ -5,6 +5,7 @@
 #include <queue>
 #include <unordered_map>
 namespace fpv {
+void calmDown();  // the thread that calls it steps back behind the others
 static bool hits(const World& w, V3 p, double r) {
   V3 n;
   double d;
@@ -278,7 +279,7 @@ void RoutePlanner::start(const World& w, std::vector<std::vector<Gate>> g, doubl
 #ifdef __EMSCRIPTEN__
   all();  // no threads there
 #else
-  t_ = std::thread(all);
+  t_ = std::thread([all] { calmDown(), all(); });  // flying comes first
 #endif
 }
 void RoutePlanner::use(int track) {

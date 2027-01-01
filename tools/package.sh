@@ -115,7 +115,8 @@ pi() {
     qemu-aarch64-static -L /usr/aarch64-linux-gnu "$b/pkg-arm64/test_core" data | tail -1; fi
   local n=fpvsim-server-aarch64 o; o=$b/stage/$n; fresh "$n"
   cp "$b/pkg-arm64"/{fpv_server,fpv_relay,fpv_bot,fpv_flighttest} "$b/sitl-aarch64/betaflight_sitl" "$o/"
-  common "$o"; cp deploy/pi/* deploy/relay/{install_relay.sh,fpvsim-relay.service} deploy/server.example.json tools/pi_bench.sh "$o/"; chmod +x "$o"/*.sh "$o/arkiza-update" "$o/arkiza-online"
+  common "$o"; find "$o/data" -mindepth 1 -maxdepth 1 -type d ! -name maps -exec rm -r {} + # pictures are only for the game
+  cp deploy/pi/* deploy/relay/{install_relay.sh,fpvsim-relay.service} deploy/server.example.json tools/pi_bench.sh "$o/"; chmod +x "$o"/*.sh "$o/arkiza-update" "$o/arkiza-online"
   # Sources for the render worker, which must be built against the board's own FFmpeg and GPU libraries.
   mkdir "$o/source"; tar -c CMakeLists.txt VERSION src third_party tests cmake | tar -x -C "$o/source"
   rm -f "$o/self_install.sh"

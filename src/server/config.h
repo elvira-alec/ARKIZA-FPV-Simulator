@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include "../../third_party/json.hpp"
@@ -162,9 +164,13 @@ class TokenStore {
 };
 inline std::string dataHash(const std::string& dir) {
   std::string all;
-  for (const char* n : {"/components.json", "/quads.json", "/maps/race.json", "/maps/park.json", "/maps/open.json",
-                        "/maps/site.json", "/maps/town.json"}) {
+  std::vector<std::string> names{"/components.json", "/quads.json"};
+  for (auto& e : std::filesystem::directory_iterator(dir + "/maps"))
+    if (e.path().extension() == ".json") names.push_back("/maps/" + e.path().filename().string());
+  std::sort(names.begin() + 2, names.end());  // the order on the disk differs
+  for (auto& n : names) {
     std::ifstream f(dir + n, std::ios::binary);
+    all += n;
     std::string s{std::istreambuf_iterator<char>(f), {}};
     for (char c : s)
       if (c != '\r') all += c;

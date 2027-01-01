@@ -1,6 +1,7 @@
 // The world: a height-map terrain plus scenery made of convex low-poly solids. Rendering and
 // collision use the same shapes, so a quad hits exactly what the pilot sees.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <array>
@@ -132,6 +133,9 @@ struct World {
   std::vector<V3> verts;
   std::vector<Face> faces;
   std::vector<Solid> solids;
+  std::vector<uint32_t> fine;  // small parts in rising order, only drawn near by
+  bool isFine(size_t solid) const { return std::binary_search(fine.begin(), fine.end(), uint32_t(solid)); }
+  std::vector<char> buried() const;  // for every face: lies against something else or in the ground, nobody can see it
   std::vector<Round> rounds;
   std::vector<int> roundOf() const;  // for every solid, -1 = has flat sides
   std::vector<Track> tracks;

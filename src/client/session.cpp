@@ -120,7 +120,7 @@ std::vector<Score> NetSession::scores() const {
   });
   return v;
 }
-void NetSession::join(const std::string& name, const json& setup) {
+void NetSession::join(const std::string& name, const json& setup, const World* there) {
   while (ask_ && !ask_->done) sleepUs(1000);  // only one may listen; at most five seconds
   if (ask_ && ask_->answer.empty()) throw std::runtime_error("The server did not answer.");
   ask_ = nullptr;
@@ -150,7 +150,7 @@ void NetSession::join(const std::string& name, const json& setup) {
   mapId = j["map"];
   if (j.contains("lobby")) lobby = lobbyFrom(j["lobby"]);
   colour_ = j.value("colour", 0);
-  world = World::load(dataDir_ + "/maps/" + mapId + ".json");
+  world = there && there->id == mapId ? *there : World::load(dataDir_ + "/maps/" + mapId + ".json");
   QuadConfig c = db_.quads.at(setup.value("quad", "freestyle5"));
   buildFromJson(setup, c);
   params_ = buildQuad(db_, c);

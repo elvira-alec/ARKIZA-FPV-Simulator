@@ -12,6 +12,7 @@ InstallDir "$LOCALAPPDATA\Programs\ARKIZA Flight Sim"
 InstallDirRegKey HKCU "Software\ARKIZAFlightSim" "Dir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
+SetCompressorDictSize 64  ; several maps share the same photographs
 !define MUI_ICON "deploy/windows/fpvsim.ico"
 !define MUI_UNICON "deploy/windows/fpvsim.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\ARKIZA Flight Sim.exe"

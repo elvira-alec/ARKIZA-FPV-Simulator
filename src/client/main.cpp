@@ -979,7 +979,7 @@ struct App {
     json q = setup();
     q.update(which);
     if (!kWeb) fpv::logLine("joining a lobby: " + which.dump());
-    n->join(st.name, q);
+    n->join(st.name, q, worldCut ? nullptr : &world);
     net = std::move(n);
     flownPath = {};
     sitl.reset();

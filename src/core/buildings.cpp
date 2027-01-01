@@ -502,6 +502,10 @@ void struts(Build& b) {  // beams across an excavation, along y
   }
 }
 // ---- old town ----
+static C shade(C c, double f) {
+  auto m = [&](int v) { return uint8_t(clampv(v * f, 0., 255.)); };
+  return {m(c.r), m(c.g), m(c.b)};
+}
 void townhouse(Build& b) {  // variant 0 solid, 1 passage through the ground floor, 2 gutted shell
   double L = b.d.len ? b.d.len : 8, W = b.d.w ? b.d.w : 7, H = b.d.h ? b.d.h : 6.5, z = b.low(L, W);
   static const C pl[] = {{226, 206, 172}, {214, 170, 128}, {196, 186, 172}, {218, 192, 150}, {186, 150, 124}, {204, 196, 158}};
@@ -541,17 +545,62 @@ void townhouse(Build& b) {  // variant 0 solid, 1 passage through the ground flo
   double pitch = b.rnd(.5, .75), lx = L + o, ly = W + o, h = ly * pitch, sl = std::atan2(h, ly / 2),
          rl = std::hypot(h, ly / 2) + .5;
   b.gable({0, 0, H}, lx, ly, h, c);
-  for (int s = -1; s <= 1; s += 2)
-    b.box({0, s * (ly / 4 + .14), H + h / 2 - .02}, {lx + .7, rl, .16}, r, Quat::axis({1, 0, 0}, -s * sl));
+  std::vector<uint32_t>& fine = b.w.fine;
+  auto small = [&] { fine.push_back(uint32_t(b.w.solids.size() - 1)); };
+  for (int s = -1; s <= 1; s += 2) {  // a thick roof far over the wall, boards at its ends, rafters below
+    const double t = .30, over = .35, R = rl + over;
+    const Quat q = Quat::axis({1, 0, 0}, -s * sl);
+    const V3 up = q.rot({0, 0, 1}), down = q.rot({0, double(s), 0});
+    const V3 mid = V3{0, s * (ly / 4 + .14), H + h / 2 - .02} + down * (over / 2) + up * (t / 2 - .08);
+    b.box(mid, {lx + 1.3, R, t}, r, q);
+    for (int e = -1; e <= 1; e += 2) b.box(mid + V3{e * (lx / 2 + .68), 0, 0} - up * .05, {.09, R + .06, t + .22}, kDarkWood, q);
+    b.box(mid + down * (R / 2 + .03) - up * .05, {lx + 1.27, .08, t + .06}, kDarkWood, q);
+    for (double x = -lx / 2 + .3; x < lx / 2; x += .9) b.box(mid + down * (R / 2 - .42) - up * (t / 2 + .07) + V3{x, 0, 0}, {.12, .75, .16}, kDarkWood, q), small();
+  }
+  b.box({0, 0, H + h + .22}, {lx + 1.36, .34, .22}, shade(r, .8));
   b.box({lx * b.rnd(-.35, .35), ly * .2, H + h * .85}, {.7, .7, 1.7}, kBrick);
   int nw = std::max(1, int(L / 2.6));
+  auto framed = [&](V3 c, V3 x, V3 n, double w, double tall) {  // a frame that stands out of the wall, a heavy sill, bars
+    const Quat q = Quat::axis({0, 0, 1}, std::atan2(x.y, x.x));
+    const V3 up{0, 0, 1}, at = c + n * .06;
+    for (int e = -1; e <= 1; e += 2) b.box(at + x * (e * (w / 2 + .05)), {.14, .26, tall + .1}, kDarkWood, q), small();
+    b.box(at + up * (tall / 2 + .09), {w + .42, .30, .18}, kDarkWood, q), small();
+    b.box(c + n * .12 - up * (tall / 2 + .08), {w + .44, .42, .14}, {176, 166, 148}, q), small();
+    b.box(c + n * .04, {.05, .12, tall}, {232, 226, 210}, q), small();
+    b.box(c + n * .04 + up * (tall * .16), {w, .12, .05}, {232, 226, 210}, q), small();
+  };
   for (int s = -1; s <= 1; s += 2)
     for (int i = 0; i < nw; i++) {
       double x = L * ((i + .5) / nw - .5);
-      if (H > g + 1.8) b.box({x, s * (ly / 2 + .02), g + 1.6}, {.9, .1, 1.2}, kGlass);
-      if (v == 0 && b.rnd() < .7) b.box({x, s * (W / 2 + .02), 1.6}, {.8, .1, 1.1}, i == nw / 2 ? kDarkWood : kGlass);
+      const V3 along{1, 0, 0}, out{0, double(s), 0};
+      if (H > g + 1.8) {
+        const V3 c{x, s * (ly / 2 + .02), g + 1.6};
+        b.box(c, {.9, .1, 1.2}, kGlass), framed(c, along, out, .9, 1.2);
+      }
+      if (v == 0 && b.rnd() < .7) {
+        const V3 c{x, s * (W / 2 + .02), 1.6};
+        b.box(c, {.8, .1, 1.1}, i == nw / 2 ? kDarkWood : kGlass);
+        if (i != nw / 2) framed(c, along, out, .8, 1.1);
+      }
     }
-  for (int s = -1; s <= 1; s += 2) b.box({s * (lx / 2 + .02), 0, g + 1.7}, {.1, 1, 1.3}, kGlass);
+  for (int s = -1; s <= 1; s += 2) {
+    const V3 c{s * (lx / 2 + .02), 0, g + 1.7};
+    b.box(c, {.1, 1, 1.3}, kGlass), framed(c, {0, 1, 0}, {double(s), 0, 0}, 1, 1.3);
+  }
+  for (double x = -lx / 2 + .25; x < lx / 2; x += .8)  // the ends of the floor beams
+    for (int s = -1; s <= 1; s += 2) b.box({x, s * (ly / 2 + .02), g - .08}, {.16, .5, .18}, kDarkWood), small();
+  if (v) return;
+  const C foot{150, 146, 138};  // a heavy foot, and corner stones a little darker than the wall, each one smooth
+  const auto was = b.mat;
+  for (int s = -1; s <= 1; s += 2) b.box({0, s * (W / 2 + .05), .28 + z / 2}, {L + .36, .26, .56 - z}, foot), b.box({s * (L / 2 + .05), 0, .28 + z / 2}, {.26, W + .36, .56 - z}, foot);
+  b.mat = 8;
+  for (int cx = -1; cx <= 1; cx += 2)
+    for (int cy = -1; cy <= 1; cy += 2)
+      for (int i = 0; i < 6; i++) {
+        const double a = i & 1 ? .62 : .36, e = i & 1 ? .36 : .62;
+        b.box({cx * (L / 2 + .06 - a / 2), cy * (W / 2 + .06 - e / 2), .60 + (i + .5) * .40}, {a, e, .385}, shade({156, 148, 134}, .86 + .07 * ((i * 5 + cx + 3 * cy + 8) % 5))), small();
+      }
+  b.mat = was;
 }
 void streetArch(Build& b) {  // room bridging a street; opening w x h
   double w = b.d.w, h = b.d.h, D = b.d.len ? b.d.len : 3;

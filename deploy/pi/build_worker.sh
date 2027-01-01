@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Optional and experimental: builds the HOST_RENDER worker on the board, against its own FFmpeg and GPU libraries.
+# The server package has no photographs, so maps made of them are drawn in the painted look.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 sudo apt-get update

@@ -71,7 +71,7 @@ class NetSession {
   ProbeResult probe();
   json info;
   // Quick join, or with {"lobby": id} or {"create": {"name", "map"}} in the setup.
-  void join(const std::string& name, const json& setup);
+  void join(const std::string& name, const json& setup, const World* there = nullptr);  // there: a map already loaded
   void askLobbies();  // the answer ends up in lobbies; waits for it before joining, comes later in flight
   // The same without waiting for anything. Call pollLobbies() for every picture.
   void refreshLobbies();

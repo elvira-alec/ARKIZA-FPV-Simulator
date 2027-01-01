@@ -1,3 +1,4 @@
+#include <thread>
 #include "world.h"
 #include "photograph.h"
 #include <atomic>
@@ -5,6 +6,8 @@
 #include <stdexcept>
 #include "../../third_party/json.hpp"
 namespace fpv {
+bool calm();  // the same for threads started here: real.cpp
+void calmDown();
 using nlohmann::json;
 bool closed(const World& w, const Solid& s) {
   V3 hole;  // the sides of a closed body cancel out
@@ -91,6 +94,75 @@ void World::addSolid(const std::vector<std::vector<V3>>& polys, const std::vecto
   }
   s.nf = uint16_t(faces.size() - s.f0);
   if (s.nf >= 4) solids.push_back(s);
+}
+std::vector<char> World::buried() const {
+  std::vector<char> o(faces.size(), 0);
+  auto one = [&](const Face& F, std::vector<uint32_t>& near) {
+    constexpr double kOff = .012, kStep = .12;  // just in front of the face; metres between two places looked at
+    V3 c, lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
+    for (int k = 0; k < F.nv; k++) {
+      const V3 v = verts[F.v0 + k] + F.n * kOff;
+      c += v * (1. / F.nv);
+      for (int a = 0; a < 3; a++) lo[a] = std::min(lo[a], v[a]), hi[a] = std::max(hi[a], v[a]);
+    }
+    near.clear();
+    auto cell = [&](double v) { return clampv((int)std::floor((v + gridHalf_) / gridCell_), 0, gridN_ - 1); };
+    for (int y = cell(lo.y); gridN_ && y <= cell(hi.y); y++)
+      for (int x = cell(lo.x); x <= cell(hi.x); x++)
+        for (uint32_t k = cellStart_[size_t(y) * gridN_ + x]; k < cellStart_[size_t(y) * gridN_ + x + 1]; k++) {
+          const Solid& s = solids[cellItems_[k]];
+          if (s.hard && s.lo.x < hi.x && s.hi.x > lo.x && s.lo.y < hi.y && s.hi.y > lo.y && s.lo.z < hi.z && s.hi.z > lo.z) near.push_back(cellItems_[k]);
+        }
+    auto inside = [&](const Solid& s, V3 p) {
+      for (int f = 0; f < s.nf; f++)
+        if (dot(faces[s.f0 + f].n, p) > faces[s.f0 + f].d) return false;
+      return true;
+    };
+    size_t last = 0;
+    auto hidden = [&](V3 p) {
+      if (last < near.size() && inside(solids[near[last]], p)) return true;
+      for (size_t k = 0; k < near.size(); k++)
+        if (inside(solids[near[k]], p)) {
+          last = k;
+          return true;
+        }
+      return p.z < ground(p.x, p.y) - .02;
+    };
+    if (!hidden(c)) return false;
+    bool whole = last < near.size();  // one solid around all corners is around everything in between
+    for (int k = 0; k < F.nv; k++) {
+      const V3 v = c + (verts[F.v0 + k] + F.n * kOff - c) * .995;
+      whole = whole && inside(solids[near[last]], v);
+      if (!whole && !hidden(v)) return false;
+    }
+    if (whole) return true;
+    for (int k = 0; k < F.nv; k++) {
+      const V3 a = verts[F.v0 + k] + F.n * kOff, b = verts[F.v0 + (k + 1) % F.nv] + F.n * kOff;
+      const int m = clampv(int(std::max(len(a - c), len(b - c)) / kStep), 2, 60);
+      for (int j = m; j > 0; j--) {
+        const double t = .995 * j / m;
+        const int q = std::max(1, int(len(b - a) * t / kStep));
+        for (int i = 0; i <= q; i++)
+          if (!hidden(c + (a + (b - a) * (double(i) / q) - c) * t)) return false;
+      }
+    }
+    return true;
+  };
+  auto some = [&](size_t first, size_t step) {
+    std::vector<uint32_t> near;
+    for (size_t i = first; i < solids.size(); i += step)
+      if (solids[i].hard)
+        for (int f = 0; f < solids[i].nf; f++) o[solids[i].f0 + f] = one(faces[solids[i].f0 + f], near);
+  };
+#ifdef __EMSCRIPTEN__
+  some(0, 1);
+#else
+  const bool quiet = calm();
+  std::vector<std::thread> th;
+  for (size_t k = 0; k < 4; k++) th.emplace_back([&, k] { if (quiet) calmDown(); some(k, 4); });
+  for (auto& t : th) t.join();
+#endif
+  return o;
 }
 std::vector<int> World::roundOf() const {
   std::vector<int> o(solids.size(), -1), at(faces.size(), -1);

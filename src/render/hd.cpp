@@ -122,7 +122,7 @@ struct Plant {
 };
 struct MapGL {  // what lies on the graphics card for one map
   Tex height, splat, flow;
-  std::vector<Buf> chunks, peaks, ground, waterB;
+  std::vector<Buf> chunks, peaks, ground, waterB, fineB;  // fineB: small parts
   std::vector<Plant> trees;
   bool snow = false;
   void free();
@@ -233,7 +233,7 @@ void drop(Tex& t) {
 }
 void MapGL::free() {
   for (Tex* t : {&height, &splat, &flow}) drop(*t);
-  for (auto* l : {&chunks, &peaks, &ground, &waterB}) {
+  for (auto* l : {&chunks, &peaks, &ground, &waterB, &fineB}) {
     for (auto& b : *l) b.free();
     l->clear();
   }
@@ -400,6 +400,33 @@ void buildGround(const World& w, const Made& to, const Upload& up) {
       break;
     }
   }
+  std::vector<float> dirt(size_t(N) * N, 0);  // gathers where walls stand
+  for (auto& s : w.solids) {
+    const V3 m = (s.lo + s.hi) * .5;
+    if (!s.hard || s.lo.z > w.ground(m.x, m.y) + .4 || s.hi.z - s.lo.z < .35 || std::max(s.hi.x - s.lo.x, s.hi.y - s.lo.y) < .3) continue;
+    for (int f = 0; f < s.nf; f++) {
+      auto& F = w.faces[s.f0 + f];
+      if (std::fabs(F.n.z) < .9) continue;
+      const double grow = std::min(1.1, .4 + .25 * (s.hi.z - s.lo.z));
+      auto T = [&](double q) { return clampv(int((q + t.half) / (2 * t.half) * N), 0, N - 1); };
+      for (int y = T(s.lo.y - grow); y <= T(s.hi.y + grow); y++)
+        for (int x = T(s.lo.x - grow); x <= T(s.hi.x + grow); x++) {
+          const V3 q{(x + .5) / N * 2 * t.half - t.half, (y + .5) / N * 2 * t.half - t.half, 0};
+          double away = -1e9;  // from the outline
+          for (int k = 0; k < F.nv; k++) {
+            const V3 a = w.verts[F.v0 + k], e = w.verts[F.v0 + (k + 1) % F.nv] - a;
+            const double l = std::hypot(e.x, e.y), in = e.x * (m.y - a.y) - e.y * (m.x - a.x), c = e.x * (q.y - a.y) - e.y * (q.x - a.x);
+            if (l > 1e-6) away = std::max(away, (in > 0 ? -c : c) / l);
+          }
+          const double n = valueNoise(q.x * 1.3, q.y * 1.3, 3) * .6 + valueNoise(q.x * 4, q.y * 4, 4) * .4;
+          float& o = dirt[size_t(y) * N + x];
+          o = std::max(o, (float)clampv(1.2 - away / grow * (.7 + 1.2 * n), 0., 1.));
+        }
+      break;
+    }
+  }
+  for (size_t i = 0; i < dirt.size(); i++)
+    for (int c = 0; c < 3; c++) px[i * 4 + c] = uint8_t(px[i * 4 + c] * (1 - .8 * dirt[i]));
   for (int pass = 0; pass < 2; pass++) {
     tmp = px;
     for (int y = 1; y < N - 1; y++)
@@ -493,6 +520,9 @@ void buildThings(const World& w, const HdOptions& opt, const Made& to, const Upl
   const double E = w.terrain.half;
   const int C = clampv(int(2 * E / 45), 4, 20);
   std::vector<std::vector<Vtx>> v(size_t(C) * C);
+  const int CF = C * 3;
+  std::vector<std::vector<Vtx>> vf(size_t(CF) * CF);
+  const std::vector<char> hidden = w.buried();
   const std::vector<int> round = w.roundOf();
   for (size_t si = 0; si < w.solids.size(); si++) {
     if (!(si & 255) && up.stopped()) return;
@@ -544,7 +574,9 @@ void buildThings(const World& w, const HdOptions& opt, const Made& to, const Upl
     const bool open = !closed(w, s);
     V3 mid = (s.lo + s.hi) * .5;
     auto cell = [&](double q) { return clampv(int((q + E) / (2 * E) * C), 0, C - 1); };
-    auto& o = v[size_t(cell(mid.y)) * C + cell(mid.x)];
+    auto cf = [&](double q) { return clampv(int((q + E) / (2 * E) * CF), 0, CF - 1); };
+    const bool tiny = w.isFine(si);
+    auto& o = tiny ? vf[size_t(cf(mid.y)) * CF + cf(mid.x)] : v[size_t(cell(mid.y)) * C + cell(mid.x)];
     std::vector<std::pair<V3, V3>> soft;  // rounded shading for rocks and leaves
     bool round = false;
     for (int f = 0; f < s.nf; f++) {
@@ -564,7 +596,8 @@ void buildThings(const World& w, const HdOptions& opt, const Made& to, const Upl
       }
     for (int f = 0; f < s.nf; f++) {
       auto& F = w.faces[s.f0 + f];
-      const Color3 q0 = F.c;  // the colour of window glass
+      if (s.hard && !open && hidden[s.f0 + f]) continue;
+      const Color3 tone = s.hard ? toned(w, si, F) : F.c, q0 = F.c;  // the colour of window glass
       const bool pane =
           s.hard && q0.r > 70 && q0.r < 106 && q0.g > 104 && q0.g < 148 && q0.b > q0.g + 8 && q0.b < 170 && q0.b > q0.r + 40;
       int mt = s.hard && !pane ? materialOf(F) : kPlain;
@@ -593,7 +626,7 @@ void buildThings(const World& w, const HdOptions& opt, const Made& to, const Upl
         return F.n;
       };
       auto V = [&](V3 p, double e) {
-        o.push_back(vertex(p, N(p), U, float(dot(p, U) / tile - u0), float(dot(p, W) / tile - w0 + ov), (float)e, F.c,
+        o.push_back(vertex(p, N(p), U, float(dot(p, U) / tile - u0), float(dot(p, W) / tile - w0 + ov), (float)e, tone,
                            mt == kPlain ? 19 : mt));
         if (pane) o.back().m[2] = 255;
       };
@@ -639,6 +672,8 @@ void buildThings(const World& w, const HdOptions& opt, const Made& to, const Upl
     put(up, to, &MapGL::peaks, std::move(m));
   }
   for (auto& x : v) put(up, to, &MapGL::chunks, std::move(x));
+  for (auto& x : vf)
+    if (!x.empty()) put(up, to, &MapGL::fineB, std::move(x));
 }
 Color3 pathColor(const World& w, int& layer) {
   Color3 c = w.paths.empty() ? Color3{} : w.paths[0].col;
@@ -855,15 +890,16 @@ double away(V3 lo, V3 hi) {
   const V3 d{std::max({lo.x - S.eye.x, S.eye.x - hi.x, 0.0}), std::max({lo.y - S.eye.y, S.eye.y - hi.y, 0.0}), 0};
   return dot(d, d);
 }
+constexpr double kFineReach = 45;  // metres to the small parts of houses
 // The nearest come first, so that what they hide is never painted.
-void drawBufs(const std::vector<Buf>& v, const Mat4& cull, bool persp, bool mirror) {
+void drawBufs(const std::vector<Buf>& v, const Mat4& cull, bool persp, bool mirror, double reach = 1e9) {
   static std::vector<std::pair<double, const Buf*>> show;
   show.clear();
   for (auto& b : v) {
     if (!b.n) continue;
     V3 lo = b.lo, hi = b.hi;
     if (mirror) lo.z = 2 * S.fr.sun[3] - b.hi.z, hi.z = 2 * S.fr.sun[3] - b.lo.z;
-    if (inside(cull, lo, hi, persp)) show.push_back({away(lo, hi), &b});
+    if (const double d = away(lo, hi); d < reach * reach && inside(cull, lo, hi, persp)) show.push_back({d, &b});
   }
   std::sort(show.begin(), show.end());
   for (auto& [d, b] : show) {
@@ -919,12 +955,18 @@ void shadows(V3 fwd) {
   shadowMap();
   const V3 L = S.world->theme.sun, X = norm(cross({0, 0, 1}, L)), Y = cross(L, X);
   const double R[2] = {28, std::min(180.0, S.world->terrain.half)};
+  bool drawn = false;
   for (int c = 0; c < 2; c++) {
     V3 want = S.eye + V3{fwd.x, fwd.y, 0} * (R[c] * .5);
     double st = R[c] * (c ? .12 : .16), a = std::round(dot(want, X) / st) * st, b = std::round(dot(want, Y) / st) * st,
            z = std::round(dot(want, L) / 40) * 40;
     V3 C = X * a + Y * b + L * z;
-    if (S.smOk[c] && len(C - S.smC[c]) < 1e-3) continue;
+    if (S.smOk[c]) {  // stays until the view is clearly beyond it, and the far one waits for the next picture
+      const V3 off = want - S.smC[c];
+      const double most = std::max({std::fabs(dot(off, X)) / st, std::fabs(dot(off, Y)) / st, std::fabs(dot(off, L)) / 40});
+      if (most < .9 || (drawn && most < 1.8)) continue;
+    }
+    drawn = true;
     S.smOk[c] = true, S.smC[c] = C;
     Mat4 m;
     for (int i = 0; i < 3; i++)
@@ -979,13 +1021,14 @@ void opaque(bool mirror) {
       !frozen()) {  // first only how far away everything is, which costs next to nothing, then every pixel is painted once
     glColorMask(false, false, false, false);
     S.sOnly.use(), S.sOnly.f("depthPass", 0);
-    drawBufs(S.chunks, S.full, true, false);
+    drawBufs(S.chunks, S.full, true, false), drawBufs(S.fineB, S.full, true, false, kFineReach);
     if (realMap(*S.world)) realDepth(S.full, true, reliefReach());
     glColorMask(true, true, true, true);
   }
   Prog &stat = S.traced ? T.stat : S.stat, &plant = S.traced ? T.plant : S.plant, &terr = S.traced ? T.terr : S.terr;
   stat.use(), stat.f("depthPass", 0);
   drawBufs(S.chunks, S.full, true, mirror);
+  if (!mirror) drawBufs(S.fineB, S.full, true, false, kFineReach);
   glDisable(GL_CULL_FACE);
   drawBufs(S.peaks, S.full, true, mirror);
   plant.use(), plant.f("depthPass", 0);
