@@ -280,10 +280,11 @@ void main(){
   surf(L,uv.xy,N,T,V,d,1.,alb,n,rg,cav,ht);
   if(L<3.5&&L>2.5)thin=.6;
   float big=texture(uNoise,(abs(N.z)>.7?wp.xy:vec2(wp.x+wp.y,wp.z))*.045).g;alb*=.82+.36*big;
-  if(o1.w>.5&&uv.z<900.&&L!=3.&&L!=2.&&L!=12.){ // worn, chipped edges
+  if(o1.w>.5&&uv.z<900.&&L!=3.&&L!=2.&&L!=12.){ // worn, chipped edges that catch the light, with dust behind them
+   float w0=sat(1.4-d*.03);alb*=1.+(.26*smoothstep(.030,.006,uv.z)-.14*smoothstep(.030,.045,uv.z)*smoothstep(.16,.05,uv.z))*w0;n=normalize(n+normalize(V-N*dot(V,N)+1e-4)*smoothstep(.050,0.,uv.z)*w0*.55);
    float k=texture(uNoise,(abs(N.z)>.7?wp.xy:vec2(wp.x-wp.y,wp.z))*.9).b,w=smoothstep(.010+.075*k*k,.0,uv.z)*smoothstep(60.,20.,d);
    if(L==9.){alb=mix(alb,k>.55?vec3(.17,.075,.035):vec3(.42,.43,.45),w*.85);rg=mix(rg,.35,w);}else{alb=mix(alb,alb*1.35+.035,w*.8);n=normalize(mix(n,normalize(n+V*.4),w*.5));}}
-  float up=wp.z-ground(wp.xy);alb*=mix(.62,1.,smoothstep(-.1,1.3+big,up)); // dirt splashed up from the ground
+  float up=wp.z-ground(wp.xy);alb*=mix(.62,1.,smoothstep(-.1,1.3+big,up))*mix(.60,1.,smoothstep(-.05,.5,up)); // dirt splashed up from the ground
   if(o4.x>.5&&abs(N.z)<.6&&L!=3.&&L!=2.&&L!=12.){ // rain leaves streaks and stains on every wall
    float st=texture(uNoise,vec2((wp.x+wp.y)*.23,wp.z*.021)).b,sp=texture(uNoise,vec2(wp.x-wp.y,wp.z)*.17).a;alb*=mix(vec3(.60,.57,.52),vec3(1.10),smoothstep(.22,.66,st*.6+sp*.4));rg=mix(rg,rg*.8+.2*sp,.6);}
   if(L==9.)f0=mix(.05,.35,sat(1.4-rg*1.6));
@@ -356,9 +357,9 @@ vec3 at(vec2 u){vec4 q=ivp*vec4(vec3(u,texture(uDep,u).r)*2.-1.,1.);return q.xyz
 void main(){float z=texture(uDep,t).r;if(z>=.99999){o=vec4(1);return;}vec3 p=at(t);vec2 e=res.zw*1.5;
  vec3 r=at(t+vec2(e.x,0))-p,l=p-at(t-vec2(e.x,0)),u=at(t+vec2(0,e.y))-p,d=p-at(t-vec2(0,e.y));
  vec3 n=normalize(cross(dot(r,r)<dot(l,l)?r:l,dot(u,u)<dot(d,d)?u:d));if(dot(n,p)>0.)n=-n;
- float dist=length(p),R=clamp(dist*.06,.25,1.6),a=igt(gl_FragCoord.xy)*6.2832,ca=cos(a),sa=sin(a),s=0.;vec2 pr=vec2(res.y*res.z,1.)*R/dist*.62;pr=min(pr,vec2(.12));
+ float dist=length(p),R=clamp(dist*.10,.40,2.6),a=igt(gl_FragCoord.xy)*6.2832,ca=cos(a),sa=sin(a),s=0.;vec2 pr=vec2(res.y*res.z,1.)*R/dist*.62;pr=min(pr,vec2(.12));
  for(float i=0.;i<taps;i++){int k=int(i)&15;vec2 q=mat2(ca,sa,-sa,ca)*PD[k]*(i<16.?1.:.45);vec3 v=at(t+q*pr)-p;float vv=dot(v,v);s+=max(dot(v,n)-.012*dist*.12-.01,0.)/(vv+.02)*sqrt(vv)*step(vv,R*R*4.)*sat(2.-sqrt(vv)/R);}
- o=vec4(pow(sat(1.-s/taps*1.9),1.25));}
+ o=vec4(pow(sat(1.-s/taps*1.9),1.9));}
 )";
 inline const char* kRaysF = R"(
 in vec2 t;out vec4 o;uniform sampler2D uDep;uniform float steps;

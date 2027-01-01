@@ -75,15 +75,19 @@ void SitlFc::send(const FcIn& in, uint32_t dtUs) {
   r.magic = BFL_MAGIC;
   r.dt_us = dtUs;
   r.rc_seq = in.rcSeq + 1000;
+  // Levelling by itself Betaflight works out its attitude from the gyro, and with the pull of broken parts in there it
+  // would believe to be level while it falls over. There the pull becomes the lean it ends in, as with the built-in one.
+  const V3 pull = in.rc.mode ? in.pull : V3{};
   for (int i = 0; i < 3; i++) {
-    r.gyro[i] = (float)in.gyro[i];
+    r.gyro[i] = (float)(in.gyro[i] + pull[i]);
     r.gyro_dot[i] = (float)in.gyroDot[i];
     r.acc[i] = (float)in.acc[i];
   }
   auto us = [](float v) { return (uint16_t)std::lround(1500 + 500 * clampv(v, -1.f, 1.f)); };
+  auto lean = [](double w) { return float(w * 180 / kPi * 0.2 / 60); };  // degrees after 1 / angle gain, of a 60 degree stick
   for (auto& c : r.rc) c = 1500;
-  r.rc[0] = us(in.rc.roll);
-  r.rc[1] = us(in.rc.pitch);
+  r.rc[0] = us(in.rc.roll + lean(pull.x));
+  r.rc[1] = us(in.rc.pitch + lean(pull.y));
   r.rc[2] = us(in.rc.throttle * 2 - 1);
   r.rc[3] = us(in.rc.yaw);
   r.rc[4] = in.rc.arm ? 2000 : 1000;

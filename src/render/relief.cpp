@@ -479,6 +479,65 @@ struct Weather {
     }
   }
 };
+// A flat side of something round, bent out to the curve. It keeps its place on the light picture; the photograph goes round once.
+void bend(const World& w, const RealSkin& s, const Round& q, Bag& bag) {
+  const V3 d = q.b - q.a;
+  const double L = len(d), R = std::max(q.r0, q.r1), slope = (q.r0 - q.r1) / L;
+  const V3 z = d * (1 / L), x = norm(std::fabs(z.z) < .9 ? cross({0, 0, 1}, z) : cross({1, 0, 0}, z)), y = cross(z, x);
+  const Face& F = s.F;
+  const int total = roundSides(R, .005, 48), k = std::max(1, (total + q.sides - 1) / q.sides);
+  auto ang = [&](V3 p) { const V3 o = p - q.a; return std::atan2(dot(o, y), dot(o, x)); };
+  auto dir = [&](double a) { return x * std::cos(a) + y * std::sin(a); };
+  auto move = [](RealVtx& v, V3 p, V3 n, V3 t) {
+    for (int i = 0; i < 3; i++) v.p[i] = (float)p[i], v.n[i] = int8_t(std::lround(n[i] * 127)), v.t[i] = int8_t(std::lround(t[i] * 127));
+  };
+  auto tri3 = [&](RealVtx a, RealVtx b, RealVtx c) {
+    V3 P[3];
+    const RealVtx* q3[3] = {&a, &b, &c};
+    for (int i = 0; i < 3; i++) P[i] = {q3[i]->p[0], q3[i]->p[1], q3[i]->p[2]};
+    if (dot(cross(P[1] - P[0], P[2] - P[0]), F.n) < 0) std::swap(b, c);
+    for (auto* o : {&bag.fine, &bag.plain}) o->push_back(a), o->push_back(b), o->push_back(c);
+  };
+  if (std::fabs(dot(F.n, z)) > .999) {  // a lid
+    V3 m;
+    for (int i = 0; i < F.nv; i++) m += w.verts[F.v0 + i] * (1. / F.nv);
+    for (int i = 0; i < F.nv; i++) {
+      const V3 A = w.verts[F.v0 + i], B = w.verts[F.v0 + (i + 1) % F.nv];
+      const double a = ang(A), b = a + std::remainder(ang(B) - a, 2 * kPi), r = len(A - m);
+      auto V = [&](int j) {
+        const V3 flat = A + (B - A) * (double(j) / k), p = m + dir(a + (b - a) * j / k) * r;
+        RealVtx v = s.at(flat);
+        const RealVtx u = s.at(p);
+        std::copy(u.uv, u.uv + 2, v.uv), std::copy(u.p, u.p + 3, v.p);
+        return v;
+      };
+      for (int j = 0; j < k; j++) tri3(s.at(m), V(j), V(j + 1));
+    }
+    return;
+  }
+  if (F.nv != 4) return;
+  V3 lo[2], hi[2];
+  int nl = 0, nh = 0;
+  for (int i = 0; i < 4; i++) {
+    const V3 p = w.verts[F.v0 + i];
+    if (dot(p - q.a, z) < L / 2) { if (nl < 2) lo[nl++] = p; } else if (nh < 2) hi[nh++] = p;
+  }
+  if (nl != 2 || nh != 2) return;
+  auto gap = [&](V3 a, V3 b) { return std::fabs(std::remainder(ang(a) - ang(b), 2 * kPi)); };
+  if (gap(lo[0], hi[0]) > gap(lo[0], hi[1])) std::swap(hi[0], hi[1]);
+  const double a = ang(lo[0]), b = a + std::remainder(ang(lo[1]) - a, 2 * kPi), tile = w.tile[F.mat - rConcrete],
+               round = std::max(1., std::round(2 * kPi * R / tile)) * tile, up = dot(q.a, z);
+  auto V = [&](int j, int e) {
+    const double t = double(j) / k, g = a + (b - a) * t;
+    const V3 flat = e ? hi[0] + (hi[1] - hi[0]) * t : lo[0] + (lo[1] - lo[0]) * t, o = dir(g);
+    RealVtx v = s.at(flat);
+    move(v, (e ? q.b : q.a) + o * (e ? q.r1 : q.r0), norm(o + z * slope), y * std::cos(g) - x * std::sin(g));
+    v.uv[0] = float(g / (2 * kPi) * round), v.uv[1] = float(up + (e ? L : 0));
+    for (int i = 0; i < 4; i++) if (s.off[i] < 98 && std::fabs(dot(s.out[i], z)) < .5) v.edge[i] = 99;
+    return v;
+  };
+  for (int j = 0; j < k; j++) tri3(V(j, 0), V(j + 1, 0), V(j + 1, 1)), tri3(V(j, 0), V(j + 1, 1), V(j, 1));
+}
 }  // namespace
 Relief buildRelief(const World& w, const RealLayout& L, int detail, bool trim) {
   Trim T;
@@ -486,6 +545,10 @@ Relief buildRelief(const World& w, const RealLayout& L, int detail, bool trim) {
   const bool quiet = calm();
   if (trim) more = std::thread([&] { if (quiet) calmDown(); T = buildTrim(w, L); });
   const Weather M(w, L, detail);
+  std::vector<int> round(w.faces.size(), -1);
+  const std::vector<int> of = w.roundOf();
+  for (size_t i = 0; i < of.size(); i++)
+    if (of[i] >= 0) std::fill_n(round.begin() + w.solids[i].f0, w.solids[i].nf, of[i]);
   constexpr double kCell = 20;
   const int n = clampv((int)std::thread::hardware_concurrency() - quiet, 1, 8);
   std::vector<std::map<std::pair<int, int>, Bag>> part((size_t)n);
@@ -496,6 +559,10 @@ Relief buildRelief(const World& w, const RealLayout& L, int detail, bool trim) {
       for (size_t i = size_t(t); i < L.charts.size(); i += size_t(n)) {
         const RealSkin s(w, L, L.charts[i]);
         Bag& b = part[size_t(t)][{int(std::floor(s.mid.x / kCell)), int(std::floor(s.mid.y / kCell))}];
+        if (const int q = round[L.charts[i].face]; q >= 0) {
+          bend(w, s, w.rounds[q], b);
+          continue;
+        }
         M.face(s, b), M.surface(s, b), M.crown(s, b);
       }
     });

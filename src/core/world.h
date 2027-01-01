@@ -27,20 +27,7 @@ struct Face {
   uint8_t mat = 255;  // surface pattern, see render/textures.h; 255 = chosen from the colour
 };
 // Surfaces with photographs and baked light (Face::mat from here on), see render/real.h.
-enum Real : uint8_t {
-  rConcrete = 32,
-  rFloor,
-  rPlaster,
-  rOffice,
-  rBrick,
-  rRust,
-  rSheet,
-  rWood,
-  rTiles,
-  rRoof,
-  rRubble,
-  rEnd
-};
+enum Real : uint8_t { rConcrete = 32, rFloor, rPlaster, rOffice, rBrick, rRust, rSheet, rWood, rTiles, rRoof, rRubble, rEnd };
 constexpr bool photographed(uint8_t mat) { return mat >= rConcrete && mat < rEnd; }  // 255 is none of them
 struct Solid {
   V3 lo, hi;
@@ -92,7 +79,7 @@ struct ThingAt {
   V3 pos;  // middle of its foot
   Quat q;
   double scale;
-  V3 size;  // unscaled, before it was turned
+  V3 size;          // unscaled, before it was turned
   uint32_t s0 = 0;  // its first solid
 };
 struct Decal {
@@ -105,6 +92,14 @@ struct Weeds {
   double r;
   int n;
 };
+// A solid that stands for something round: its flat sides touch this circle with their edges.
+struct Round {
+  V3 a, b;  // middle of both ends
+  double r0, r1;
+  uint32_t f0;  // first face of the solid
+  uint16_t sides;
+};
+int roundSides(double r, double off, int most);  // as many as keep a drawn edge within off metres of the circle
 struct World {
   std::string id, name;
   struct Area {
@@ -114,29 +109,31 @@ struct World {
   std::vector<ThingAt> things;
   std::vector<Decal> decals;
   std::vector<Weeds> weeds;  // besides those that grow on the ground by themselves
-  std::string light;  // folder with the pictures of a photographic map, empty on all others
-  double wear = 1;    // of a photographic map: 1 = left to rot for decades, 0 = new
-  bool earth = false; // bare soil instead of asphalt gives the ground its grain on weak computers
-  double lightDense = 6.5;  // spots of baked light per metre
+  std::string light;         // folder with the pictures of a photographic map, empty on all others
+  double wear = 1;           // of a photographic map: 1 = left to rot for decades, 0 = new
+  bool earth = false;        // bare soil instead of asphalt gives the ground its grain on weak computers
+  double lightDense = 6.5;   // spots of baked light per metre
   double groundLight = 100;  // the light picture of the ground reaches this far to each side
   double snowZ = 1e9;        // snow lies above this height
   double lush = 0;           // 0 dry grass, 1 green meadows
   bool hewn = false;         // walls of stone are laid from blocks
   bool rocky = false;        // bare rock on steep ground, gravel at the water
-  double soil = 0;          // bare earth this far around the middle
-  bool photoTrees = false;  // its trees are photographs too, and woods stand around it
-  bool dado = true;   // its office walls are painted green up to the elbow
+  double soil = 0;           // bare earth this far around the middle
+  bool photoTrees = false;   // its trees are photographs too, and woods stand around it
+  bool dado = true;          // its office walls are painted green up to the elbow
   float tile[13] = {3, 3, 3, 3, 2, 1.5f, 2, 1.5f, 1.6f, 3, 1.5f, 4, 2.6f};  // metres per repeat of each of its pictures
   struct Own {
     Color3 c;
     uint8_t mat;
   };
   std::vector<Own> own;  // what the faces were painted with before they got photographs, see photograph.cpp
-  uint32_t uid = 0;  // changes with every load, so renderers know when to rebuild
+  uint32_t uid = 0;      // changes with every load, so renderers know when to rebuild
   Terrain terrain;
   std::vector<V3> verts;
   std::vector<Face> faces;
   std::vector<Solid> solids;
+  std::vector<Round> rounds;
+  std::vector<int> roundOf() const;  // for every solid, -1 = has flat sides
   std::vector<Track> tracks;
   std::vector<Path> paths;
   std::vector<Plant> plants;
@@ -147,8 +144,9 @@ struct World {
   static World load(const std::string& path);
   double ground(double x, double y) const { return terrain.height(x, y); }
   bool inWater(V3 p) const { return p.z < waterZ; }
-  // Deepest contact of a sphere with the world. Returns false when clear.
-  bool contact(V3 p, double r, V3& n, double& depth) const;
+  // Deepest contact of a sphere with the world. Returns false when clear. round: what is round counts as round, as the
+  // quad feels it, otherwise by its flat sides, where the light and the chips were worked out.
+  bool contact(V3 p, double r, V3& n, double& depth, bool round = false) const;
   // First thing a ray meets within far metres. dir must have length one.
   bool raycast(V3 from, V3 dir, double far_, double& dist, V3& n, Color3& c) const;
   void addSolid(const std::vector<std::vector<V3>>& polygons, const std::vector<Color3>& colors, bool hard = true,
@@ -159,6 +157,8 @@ struct World {
   double gridHalf_ = 0, gridCell_ = 4;
   int gridN_ = 0;
   std::vector<uint32_t> cellStart_, cellItems_;
+  std::vector<int> roundOf_;
+  double bulge_ = 0;  // the most that a circle stands out over its flat sides
 };
 // Sequential gate progress: gates must be taken in order and in the marked direction. The start portal begins a new
 // lap at any time.

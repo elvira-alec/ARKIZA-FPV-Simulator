@@ -33,6 +33,7 @@ float betaflightRate(const Rates&, int axis, float stick);                     /
 void trueTilt(Quat, float ang[2]);
 struct FcIn {
   V3 gyro, gyroDot, acc;
+  V3 pull;  // already in gyro: how fast broken parts tip the quad, rad/s, roll right and nose down positive
   Quat att;
   RcInput rc;
   uint32_t rcSeq = 0;

@@ -556,7 +556,9 @@ static void classicMeshes(ClassicMap& gM, const World& w, bool real) {
     const V3 e = s.hi - s.lo;
     shadows.add(s.hard && std::max({e.x, e.y, e.z}) > 0.35 ? shadowOutline(w, s) : std::vector<V3>{});
   }
+  const std::vector<int> round = w.roundOf();
   for (auto& s : w.solids) {
+    const int rd = round[size_t(&s - w.solids.data())];
     V3 mid = (s.lo + s.hi) * 0.5;
     Mesh& M = (s.hard ? gM.props : gM.detail).at(mid.x, mid.y);
     const bool open = !closed(w, s);
@@ -587,6 +589,17 @@ static void classicMeshes(ClassicMap& gM, const World& w, bool real) {
       for (int k = 0; k < F.nv && k < 256; k++) {
         V3 v = w.verts[F.v0 + k];
         dark[k] = s.hard ? 0.80 + 0.20 * clampv((v.z - w.ground(v.x, v.y)) / 1.6, 0.0, 1.0) : 1;
+      }
+      if (rd >= 0 && mt != kLeaf && mt != kRock) {  // light runs smoothly around what is round
+        const Round& q = w.rounds[size_t(rd)];
+        const V3 z = norm(q.b - q.a);
+        const double lum = c.r + c.g + c.b + 1.0;
+        if (std::fabs(dot(F.n, z)) < 0.98)
+          for (int k = 0; k < F.nv && k < 256; k++) {
+            const V3 o = w.verts[F.v0 + k] - q.a, out = norm(o - z * dot(o, z));
+            const Color3 e = lit(F.c, norm(out + z * ((q.r0 - q.r1) / len(q.b - q.a))));
+            dark[k] *= (e.r + e.g + e.b + 1.0) / lum;
+          }
       }
       for (int k = 1; k + 1 < F.nv && k < 255; k++) {
         double q[3] = {dark[0], dark[k], dark[k + 1]};
@@ -1335,7 +1348,7 @@ void drawQuadModel(const DrawQuad& d) {
   for (int i = 0; i < 4; i++) {
     const V3 m = p.motorPos[i];
     D[i] = std::hypot(m.x - o.x, m.y - o.y);
-    aq[i] = d.q * Quat::axis({0, 0, 1}, std::atan2(m.y - o.y, m.x - o.x)) * Quat::axis({0, 1, 0}, -d.armBend[i] * 0.18);
+    aq[i] = d.q * Quat::axis({0, 0, 1}, std::atan2(m.y - o.y, m.x - o.x)) * Quat::axis({0, 1, 0}, d.armBend[i] * 0.18);
   }
   // Solid parts first. Then the see-through ones: depth only, and after that just the surface nearest to the eye, so that
   // the walls behind it do not shine through one by one.

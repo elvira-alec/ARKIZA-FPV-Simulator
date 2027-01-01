@@ -67,7 +67,11 @@ struct Build {
       a.push_back(base + r.rot({r0 * std::cos(t), r0 * std::sin(t), 0}));
       b.push_back(base + r.rot({std::max(r1, 0.01) * std::cos(t), std::max(r1, 0.01) * std::sin(t), h}));
     }
+    const uint32_t f0 = (uint32_t)w.faces.size();
+    const size_t had = w.solids.size();
     loft(a, b, side, top, hard, 0.07);
+    if (hard && n >= 5 && w.solids.size() > had && std::max(r0, r1) * s > .015)
+      w.rounds.push_back({at(base), at(base + r.rot({0, 0, h})), r0 * s, std::max(r1, 0.01) * s, f0, (uint16_t)n});
   }
   void beam(V3 a, V3 b, double r, C col, int n = 6, double r1 = -1) {
     V3 d_ = b - a, z = norm(d_), ax = cross({0, 0, 1}, z);

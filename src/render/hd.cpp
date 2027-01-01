@@ -128,9 +128,9 @@ struct MapGL {  // what lies on the graphics card for one map
   void free();
 };
 struct State : MapGL {
-  bool soft = false;     // o is a lighter choice, because the map is only flown over behind the menu
-  HdOptions o, asked;    // asked: what the pilot chose
-  bool stand = false;    // o stands in for it, because nothing is painted on this map
+  bool soft = false;   // o is a lighter choice, because the map is only flown over behind the menu
+  HdOptions o, asked;  // asked: what the pilot chose
+  bool stand = false;  // o stands in for it, because nothing is painted on this map
   bool on = false, ready = false, active = false;
   bool traced = false;  // this picture is painted for the passes of hd_trace.h
   std::string why;
@@ -169,9 +169,7 @@ struct State : MapGL {
   const World* world = nullptr;  // only from begin() to end(): online the map goes with the connection
   int photo = -1;                // what the last one was: 1 a photographic map, 0 not, -1 nothing drawn yet
 } S;
-double now() {
-  return sceneClock();
-}
+double now() { return sceneClock(); }
 GLuint compile(GLenum kind, const std::string& s) {
   GLuint id = glCreateShader(kind);
   const char* p = s.c_str();
@@ -305,7 +303,7 @@ Vtx vertex(V3 p, V3 n, V3 t, float u, float v, float edge, Color3 c, int mat, ui
   return x;
 }
 using Made = std::shared_ptr<MapGL>;
-void put(const Upload& up, const Made& to, std::vector<Buf> MapGL::* l, std::vector<Vtx> v) {
+void put(const Upload& up, const Made& to, std::vector<Buf> MapGL::*l, std::vector<Vtx> v) {
   up([to, l, v = std::move(v)] { ((*to).*l).push_back(upload(v)); });
 }
 void buildGround(const World& w, const Made& to, const Upload& up) {
@@ -366,7 +364,10 @@ void buildGround(const World& w, const Made& to, const Upload& up) {
       int k = groundKind(c, nr[I(i, j)]);
       snow += k == 3, sand += k == 4;
       uint8_t* o = &px[(size_t(y) * N + x) * 4];
-      o[1] = !cover.empty() ? cover[(size_t(y) * N + x) * 4 + 2] : k == 0 ? 255 : 0, o[2] = k == 2 ? 255 : 0, o[3] = k >= 3 ? 255 : 0;
+      o[1] = !cover.empty() ? cover[(size_t(y) * N + x) * 4 + 2]
+             : k == 0       ? 255
+                            : 0,
+      o[2] = k == 2 ? 255 : 0, o[3] = k >= 3 ? 255 : 0;
     }
   to->snow = snow > sand;
   auto fill = [&](const std::vector<V3>& p, int ch, uint8_t val, double grow) {  // convex polygon
@@ -481,7 +482,9 @@ void buildThings(const World& w, const HdOptions& opt, const Made& to, const Upl
       double far_;
       V3 n;
       Color3 c;
-      t.i.s[3] += w.raycast(p.pos + V3{0, 0, h * k} + w.theme.sun * (std::max(r, h * .5) * 1.4), w.theme.sun, 160, far_, n, c) ? 0.f : 1 / 3.f;
+      t.i.s[3] += w.raycast(p.pos + V3{0, 0, h * k} + w.theme.sun * (std::max(r, h * .5) * 1.4), w.theme.sun, 160, far_, n, c)
+                      ? 0.f
+                      : 1 / 3.f;
     }
     double R = r * 1.5;
     t.lo = p.pos - V3{R, R, .5}, t.hi = p.pos + V3{R, R, h * 1.1};
@@ -490,10 +493,54 @@ void buildThings(const World& w, const HdOptions& opt, const Made& to, const Upl
   const double E = w.terrain.half;
   const int C = clampv(int(2 * E / 45), 4, 20);
   std::vector<std::vector<Vtx>> v(size_t(C) * C);
+  const std::vector<int> round = w.roundOf();
   for (size_t si = 0; si < w.solids.size(); si++) {
     if (!(si & 255) && up.stopped()) return;
     if (skip[si] || photographed(w.faces[w.solids[si].f0].mat)) continue;
     auto& s = w.solids[si];
+    if (round[si] >= 0) {
+      const Round& q = w.rounds[round[si]];
+      const V3 m2 = (s.lo + s.hi) * .5, d = q.b - q.a;
+      auto ce = [&](double v) { return clampv(int((v + E) / (2 * E) * C), 0, C - 1); };
+      auto& o = v[size_t(ce(m2.y)) * C + ce(m2.x)];
+      const double L = len(d), R = std::max(q.r0, q.r1), k = (q.r0 - q.r1) / L;
+      const V3 z = d * (1 / L), x = norm(std::fabs(z.z) < .9 ? cross({0, 0, 1}, z) : cross({1, 0, 0}, z)), y = cross(z, x);
+      const int n = roundSides(R, S.o.fine ? .005 : .012, S.o.fine ? 48 : 24),
+                rows = R > .1 ? 3 : 1;  // no worn edge on a thin pole
+      const Face& F0 = w.faces[s.f0];
+      const int mt = materialOf(F0), id = mt == kPlain ? 19 : mt;
+      const bool wood = mt == kPlanks;
+      const double tile = mt == kPlain ? 3 : kTile[mt], turns = std::max(1., std::round(2 * kPi * R / tile)),
+                   lip = std::min(.12, L * .3);
+      const double at[4] = {0, rows > 1 ? lip : L, L - lip, L};
+      auto P = [&](int i, int j) {
+        const double a = 2 * kPi * i / n, r = q.r0 + (q.r1 - q.r0) * at[j] / L;
+        const V3 o2 = x * std::cos(a) + y * std::sin(a), t = y * std::cos(a) - x * std::sin(a);
+        const double U = turns * i / n, V = at[j] / tile;
+        return vertex(q.a + z * at[j] + o2 * r, norm(o2 + z * k), wood ? z : t, float(wood ? V : U), float(wood ? U : V),
+                      rows > 1 ? float(std::min(at[j], L - at[j])) : 9.f, F0.c, id);
+      };
+      for (int i = 0; i < n; i++)
+        for (int j = 0; j < rows; j++) {
+          const Vtx a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), e = P(i, j + 1);
+          for (auto& t : {a, b, c, a, c, e}) o.push_back(t);
+        }
+      for (int e = 0; e < 2; e++) {
+        const double r = e ? q.r1 : q.r0;
+        const V3 c = e ? q.b : q.a, nn = e ? z : -z;
+        const int cm = materialOf(w.faces[s.f0 + s.nf - 1]), ci = cm == kPlain ? 19 : cm;
+        const double ct = cm == kPlain ? 3 : kTile[cm];
+        auto K = [&](int i) {
+          const double a = 2 * kPi * i / n;
+          return vertex(c + (x * std::cos(a) + y * std::sin(a)) * r, nn, x, float(std::cos(a) * r / ct),
+                        float(std::sin(a) * r / ct), 0, w.faces[s.f0 + s.nf - 1].c, ci);
+        };
+        for (int i = 0; i < n && r > .02; i++)
+          o.push_back(vertex(c, nn, x, 0, 0, float(r), w.faces[s.f0 + s.nf - 1].c, ci)), o.push_back(K(e ? i : i + 1)),
+              o.push_back(K(e ? i + 1 : i));
+      }
+      continue;
+    }
     const bool open = !closed(w, s);
     V3 mid = (s.lo + s.hi) * .5;
     auto cell = [&](double q) { return clampv(int((q + E) / (2 * E) * C), 0, C - 1); };
@@ -791,7 +838,8 @@ void drawPlants(Prog& pr, const Mat4& cull, bool persp, bool mirror, int lodBias
     auto it = S.plants.find(key);
     if (it == S.plants.end())
       it = S.plants.emplace(key, upload(hd::plant(char(key / 100), key / 10 % 10, key % 10, std::min(S.o.trees, 2)))).first;
-    pr.f("crown", float(it->second.lo.z * .4 + it->second.hi.z * .6), float(std::max({it->second.hi.x, it->second.hi.y, (it->second.hi.z - it->second.lo.z) * .45, .05})));
+    pr.f("crown", float(it->second.lo.z * .4 + it->second.hi.z * .6),
+         float(std::max({it->second.hi.x, it->second.hi.y, (it->second.hi.z - it->second.lo.z) * .45, .05})));
     glBindVertexArray(it->second.vao);
     glBindBuffer(GL_ARRAY_BUFFER, S.instBuf);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(v.size() * sizeof(Inst)), v.data(), GL_STREAM_DRAW);
@@ -927,7 +975,8 @@ void opaque(bool mirror) {
   glClearColor(0, 0, 0, 0);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glEnable(GL_CULL_FACE), glCullFace(mirror ? GL_FRONT : GL_BACK);
-  if (!mirror && !frozen()) {  // first only how far away everything is, which costs next to nothing, then every pixel is painted once
+  if (!mirror &&
+      !frozen()) {  // first only how far away everything is, which costs next to nothing, then every pixel is painted once
     glColorMask(false, false, false, false);
     S.sOnly.use(), S.sOnly.f("depthPass", 0);
     drawBufs(S.chunks, S.full, true, false);
@@ -1124,7 +1173,8 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   Mat4 still = fr.vp;
   S.aside[0] = S.aside[1] = 0;
   if (steady()) {
-    static const float at[8][2] = {{.5f, .333f}, {.25f, .667f}, {.75f, .111f}, {.125f, .444f}, {.625f, .778f}, {.375f, .222f}, {.875f, .556f}, {.0625f, .889f}};
+    static const float at[8][2] = {{.5f, .333f},   {.25f, .667f},  {.75f, .111f},  {.125f, .444f},
+                                   {.625f, .778f}, {.375f, .222f}, {.875f, .556f}, {.0625f, .889f}};
     static int n8 = 0;
     n8 = (n8 + 1) % 8;
     S.aside[0] = (at[n8][0] * 2 - 1) / w, S.aside[1] = (at[n8][1] * 2 - 1) / h;
@@ -1160,7 +1210,8 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
       S.MapGL::free();
       buildGround(world, n, now_), S.giQ = -1, S.giWorld.reset();
     } else
-      std::swap(n->height, S.height), std::swap(n->splat, S.splat), std::swap(n->flow, S.flow), std::swap(n->ground, S.ground), std::swap(n->waterB, S.waterB), n->snow = S.snow;
+      std::swap(n->height, S.height), std::swap(n->splat, S.splat), std::swap(n->flow, S.flow), std::swap(n->ground, S.ground),
+          std::swap(n->waterB, S.waterB), n->snow = S.snow;
     loadStep(.2);
     buildThings(world, S.o, n, now_);
     S.MapGL::free();
@@ -1207,8 +1258,11 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
   L_.done = true;
   S.dt = dt;
   S.traced = traceBegin(world, w, h);
-  if (S.traced) set(fr.o5, S.o.rayShadows ? 2 : 0, S.o.mist * .01, S.o.rayMirrors ? S.o.rain * .01 : 0, S.o.rayMirrors), fr.o3[3] = S.o.cloudShadows;
-  else set(fr.o5, 0, 0, 0, 0);
+  if (S.traced)
+    set(fr.o5, S.o.rayShadows ? 2 : 0, S.o.mist * .01, S.o.rayMirrors ? S.o.rain * .01 : 0, S.o.rayMirrors),
+        fr.o3[3] = S.o.cloudShadows;
+  else
+    set(fr.o5, 0, 0, 0, 0);
   S.active = true;
   return true;
 }
@@ -1255,7 +1309,7 @@ static void draw() {
     sendFrame();
     glBindFramebuffer(GL_FRAMEBUFFER, S.fRefl);
     glViewport(0, 0, S.refl.w, S.refl.h);
-    S.traced && S.o.rayMirrors ? tracePlants() : opaque(true);
+    S.traced&& S.o.rayMirrors ? tracePlants() : opaque(true);
     glCullFace(GL_BACK);
     std::memcpy(S.fr.o3, keep, 16), std::memcpy(S.fr.o1, k1, 16), std::memcpy(S.fr.res, r, 16);
   }
@@ -1297,9 +1351,9 @@ static void draw() {
     Prog& rays = S.traced ? T.rays : S.rays;
     rays.use(), rays.tex("uDep", 0, S.dep.id),
         rays.f("steps", S.o.rays == 1   ? 12.f
-                          : S.o.rays == 2 ? 24.f
-                          : S.o.rays == 3 ? 48.f
-                                          : 80.f);
+                        : S.o.rays == 2 ? 24.f
+                        : S.o.rays == 3 ? 48.f
+                                        : 80.f);
     full();
     blur(S.raysT);
   }
@@ -1334,12 +1388,14 @@ static void draw() {
   if (realMap(*S.world)) resolve.tex("uEye", 13, R.open.id);
   resolve.f("haze", frozen() ? 1.f : 0.f);
   resolve.f("veil", S.o.bloom * .02f), resolve.f("contact", S.o.shadows > 3);
-  resolve.f("k", !S.o.ao ? 0.f : S.traced && S.o.rayLight ? .5f : 1.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f, S.o.exposure * .0056f * gameEye(*S.world, S.dt));
+  resolve.f("k", S.o.ao ? 1.f : 0.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f,
+            S.o.exposure * .0056f * gameEye(*S.world, S.dt));
   full();
   if (steady()) {
     const int o = S.turn ^= 1;
     target(S.fAny, S.hist[o].id, w, h);
-    S.steady.use(), S.steady.tex("uTex", 0, S.ldr.id), S.steady.tex("uDep", 1, S.dep.id), S.steady.tex("uHist", 2, S.hist[1 - o].id);
+    S.steady.use(), S.steady.tex("uTex", 0, S.ldr.id), S.steady.tex("uDep", 1, S.dep.id),
+        S.steady.tex("uHist", 2, S.hist[1 - o].id);
     S.steady.f("k", S.aside[0], S.aside[1], .09f, S.frames > 0);
     full();
     glBindFramebuffer(GL_READ_FRAMEBUFFER, S.fAny), glBindFramebuffer(GL_DRAW_FRAMEBUFFER, S.fLdr);
@@ -1454,7 +1510,8 @@ void drawAmbient(const World& w, const Camera& c, V3 quad, double radius, double
     out.push_back({p,
                    .011 + .012 * hash01(i, 6, 4),
                    {255, 250, 226},
-                   (realMap(*S.world) ? .16 : 1.) * (.30 + .6 * sun) * clampv((l - .5) / 1.5, 0.0, 1.0) * clampv((B / 2 - l) / 3, 0.0, 1.0)});
+                   (realMap(*S.world) ? .16 : 1.) * (.30 + .6 * sun) * clampv((l - .5) / 1.5, 0.0, 1.0) *
+                       clampv((B / 2 - l) / 3, 0.0, 1.0)});
   }
   // Leaves let go of the trees around.
   owedLeaf += dt * 5 * lvl;
@@ -1513,7 +1570,8 @@ void drawAmbient(const World& w, const Camera& c, V3 quad, double radius, double
 static HdOptions softer(HdOptions o) {
   if (o.frozen) {
     const HdOptions was = o;
-    o = hdPreset(1), o.range = was.range, o.texSize = was.texSize, o.bloom = was.bloom, o.exposure = was.exposure, o.sharpen = was.sharpen, o.photo = was.photo;
+    o = hdPreset(1), o.range = was.range, o.texSize = was.texSize, o.bloom = was.bloom, o.exposure = was.exposure,
+    o.sharpen = was.sharpen, o.photo = was.photo;
   }
   o.rayShadows = o.rayLight = o.cloudShadows = false, o.rayMirrors = 0;
   return o;
@@ -1529,7 +1587,7 @@ int hdFree() {
   if (!can || !S.on) return 0;
   while (glGetError()) {}
   GLint left[4] = {0, 0, 0, 0};
-  glGetIntegerv(0x9049, left);  // GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX
+  glGetIntegerv(0x9049, left);                                 // GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX
   if (glGetError()) left[0] = 0, glGetIntegerv(0x87FC, left);  // GL_TEXTURE_FREE_MEMORY_ATI
   if (glGetError()) left[0] = 0;
   can = left[0] > 0;
@@ -1552,7 +1610,8 @@ std::string hdMemory() {
           glGetTexLevelParameteriv(k, m, GL_TEXTURE_WIDTH, &w), glGetTexLevelParameteriv(k, m, GL_TEXTURE_HEIGHT, &h);
           glGetTexLevelParameteriv(k, m, GL_TEXTURE_DEPTH, &d);
           if (!w) break;
-          for (GLenum c : {GL_TEXTURE_RED_SIZE, GL_TEXTURE_GREEN_SIZE, GL_TEXTURE_BLUE_SIZE, GL_TEXTURE_ALPHA_SIZE, GL_TEXTURE_DEPTH_SIZE}) {
+          for (GLenum c :
+               {GL_TEXTURE_RED_SIZE, GL_TEXTURE_GREEN_SIZE, GL_TEXTURE_BLUE_SIZE, GL_TEXTURE_ALPHA_SIZE, GL_TEXTURE_DEPTH_SIZE}) {
             GLint b = 0;
             glGetTexLevelParameteriv(k, m, c, &b), bits += b;
           }
@@ -1571,7 +1630,8 @@ std::string hdMemory() {
     }
   }
   glBindBuffer(GL_COPY_READ_BUFFER, 0);
-  std::string s = std::to_string(texs) + " textures " + std::to_string(int(tex / 1048576)) + " MB, " + std::to_string(bufs) + " buffers " + std::to_string(int(buf / 1048576)) + " MB";
+  std::string s = std::to_string(texs) + " textures " + std::to_string(int(tex / 1048576)) + " MB, " + std::to_string(bufs) +
+                  " buffers " + std::to_string(int(buf / 1048576)) + " MB";
   if (const int f = hdFree()) s += ", free " + std::to_string(f) + " MB";
   return s;
 }
@@ -1580,7 +1640,9 @@ std::string hdGpu() {
   return std::string(r ? r : "?") + ", OpenGL " + (v ? v : "?");
 }
 bool hdHeavy() { return S.asked.frozen || S.asked.traced(); }
-bool hdPainted(const World& w) { return !hdHeavy() || (!S.soft && S.uid == (renderOptions().game ? w.uid | 0x80000000u : w.uid)); }
+bool hdPainted(const World& w) {
+  return !hdHeavy() || (!S.soft && S.uid == (renderOptions().game ? w.uid | 0x80000000u : w.uid));
+}
 // See ScenePrep. The options are those of a map behind the menu.
 static std::shared_ptr<ScenePrep> prepare() {
   if (!S.on) return nullptr;
@@ -1628,7 +1690,8 @@ void hdSet(const HdOptions& o, bool on) {
   // Nothing is painted there: this graphics card cannot keep the picture, or the map or look has none.
   if (S.stand) S.o = hdPreset(2), S.o.range = o.range;
   if (S.o.frozen)
-    if (const char* e = std::getenv("FPV_FROZEN")) sscanf(e, "%d,%d", &S.o.frozen, &S.o.frozenPasses);  // for tests: millions of pixels, passes
+    if (const char* e = std::getenv("FPV_FROZEN"))
+      sscanf(e, "%d,%d", &S.o.frozen, &S.o.frozenPasses);  // for tests: millions of pixels, passes
   S.on = on;
   gHooks = {on ? prepare : nullptr, has, begin, draw, end};
 }
@@ -1637,7 +1700,9 @@ bool hdPainting() { return S.on && toFreeze(); }
 void hdLoading(unsigned picture, int w, int h) { L_ = {picture, w, h, false, GetTime()}; }
 bool hdLoaded() { return L_.done; }
 void hdLoadStep(double x) { loadStep(x); }
-const char* hdInfo() { return S.on && S.gi && !S.gi->done ? "calculating bounce light" : S.on && T.job ? "sorting triangles for the rays" : ""; }
+const char* hdInfo() {
+  return S.on && S.gi && !S.gi->done ? "calculating bounce light" : S.on && T.job ? "sorting triangles for the rays" : "";
+}
 const char* hdTraceProblem() { return T.problem.empty() ? nullptr : T.problem.c_str(); }
 bool hdTraced() { return hdOn() && S.traced && S.o.rayShadows; }
 void hdDrones(const std::vector<HdDrone>& d) { T.before = std::move(T.drones), T.drones = d; }

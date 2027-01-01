@@ -58,7 +58,7 @@ class Judge {
     if (!bumped && v1 > v0 + push * h * 1.1 + 0.3) {
       V3 n;
       double dep;
-      if (v1 > v0 + push * h * 1.1 + 5 || !w.contact(s.pos, p.radius + 0.15 + v1 * h, n, dep)) return "gained speed from nothing";
+      if (v1 > v0 + push * h * 1.1 + 5 || !w.contact(s.pos, p.radius + 0.15 + v1 * h, n, dep, true)) return "gained speed from nothing";
     }
     if (v1 > top_ * 1.2 + 2 * ru.wind + 3 && v1 > v0 && !bumped) return "too fast for this drone";
     if (!(s.flags & 1) && (last_.flags & 1)) return "a wreck flew on";

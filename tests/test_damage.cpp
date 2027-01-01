@@ -358,7 +358,7 @@ int main(int argc, char** argv) {
               std::isfinite(gentle.a.s.w.x),
           "exactly in the same place");
   }
-  // Damage pulls to its own side: more of it pulls more, and a bent arm hardly shows.
+  // Damage pulls to its own side: more of it pulls more, an arm or duct as well as a propeller.
   for (const char* id : {"freestyle5", "light3", "air75", "meteor75"}) {
     const QuadParams p = buildQuad(db, db.quads.at(id));
     World air;
@@ -384,7 +384,7 @@ int main(int argc, char** argv) {
       const double chip = drift(k, .9, 1), blade = drift(k, .66, 1), half = drift(k, .5, 1), a1 = drift(k, 1, .8), a2 = drift(k, 1, .3);
       if (!k) printf("%s: chipped %.1f, a blade gone %.1f, half gone %.1f, arm bent %.2f, arm cracked %.1f deg/s\n", id, chip, blade, half, a1, a2);
       CHECK(chip > .3 && blade > chip * 2 && half > blade * 1.2 && half < 40, "%s corner %d: %.2f %.2f %.2f", id, k, chip, blade, half);
-      CHECK(std::fabs(a1) < .6 && a2 > .3 && a2 < 5, "%s corner %d arm: %.2f %.2f", id, k, a1, a2);
+      CHECK(a1 > 2 && a2 > a1 * 2 && a2 < 40, "%s corner %d arm: %.2f %.2f", id, k, a1, a2);
     }
   }
   printf("%d checks, %d failures\n", checks, fails);

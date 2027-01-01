@@ -1,7 +1,7 @@
 #include "physics.h"
 namespace fpv {
 constexpr double kJet = 0.16, kTrail = 0.5, kRough = 0.25;  // Wake: how fast it widens, and its turbulence
-constexpr double kWashShake = 0.055, kAirShake = 0.009;  // rough air in the wake and everywhere, share of the thrust
+constexpr double kWashShake = 0.055, kAirShake = 0.009;     // rough air in the wake and everywhere, share of the thrust
 static double table(const double (*t)[2], int n, double x) {
   if (x <= t[0][0]) return t[0][1];
   for (int i = 1; i < n; i++)
@@ -92,14 +92,15 @@ FcIn sensorRead(QuadState& s, const V3& prevW, const SimOptions& o, uint32_t see
   }
   // A shaking gyro reads a little wrong, so the flight controller slowly tips the quad towards the damaged corner. Weak
   // thrust alone would hardly show: the controller makes up for it until a motor has nothing left to give. ESTIMATE:
-  // one blade of three gone turns a hovering quad by 8 degrees per second, a cracked arm by 2 at the most.
+  // one blade of three gone turns a hovering quad by 8 degrees per second, an arm or duct by 2.4 for every tenth it lost.
   if (!s.onGround && !s.fate)
     for (int i = 0; i < 4; i++) {  // rear right, front right, rear left, front left
-      const double pr = 1 - s.prop[i], ar = 1 - s.arm[i], n = s.motorW[i] / 1500;
+      const double pr = 1 - s.prop[i], ar = s.arm[i] > 0 ? 1 - s.arm[i] : 0, n = s.motorW[i] / 1500;
       if (pr <= 0 && ar <= 0) continue;
-      const double off = (40 * pr * std::sqrt(pr) + 3 * ar * ar * ar) * std::min(n * n, 2.0) * kPi / 180 * std::sqrt(0.5);
-      in.gyro.x += i > 1 ? off : -off, in.gyro.y += i & 1 ? -off : off;
+      const double off = std::min(40 * pr * std::sqrt(pr) + 24 * ar, 40.0) * std::min(n * n, 2.0) * kPi / 180 * std::sqrt(0.5);
+      in.pull.x += i > 1 ? -off : off, in.pull.y += i & 1 ? off : -off;
     }
+  in.gyro = in.gyro - in.pull;
   double gd = len(in.gyroDot);
   if (gd > 2000) in.gyroDot = in.gyroDot * (2000 / gd);
   in.att = s.q;
@@ -145,12 +146,14 @@ void Wake::feel(const QuadState& s, const QuadParams& p, const V3& wind, uint32_
     if (a.speed > 0 && a.tick / kGap == newest - n && age >= kYoung && age < kOld && dot(to, to) < reach * reach) {
       // Textbook spreading of turbulent air that keeps its momentum. In line, a jet: speed falls as its width grows.
       // Laid out sideways, like the trail of a wing: nothing follows from behind, so it falls with the square.
-      const double t = age * 1e-3, x = a.speed * t / a.radius, jet = std::sqrt(1 + 2 * kJet * x), trail = std::cbrt(1 + 3 * kTrail * x),
-                   g = jet + (trail - jet) * a.across, far = (jet - 1) / kJet * (1 - a.across) + (trail - 1) / kTrail * a.across;
+      const double t = age * 1e-3, x = a.speed * t / a.radius, jet = std::sqrt(1 + 2 * kJet * x),
+                   trail = std::cbrt(1 + 3 * kTrail * x), g = jet + (trail - jet) * a.across,
+                   far = (jet - 1) / kJet * (1 - a.across) + (trail - 1) / kTrail * a.across;
       now.way = {a.dx, a.dy, a.dz};
       now.at = V3{a.x, a.y, a.z} + now.way * (far * a.radius) + wind * t;
       now.r = a.radius * g;
-      now.u = a.speed / (g * (1 + (g - 1) * a.across)) * std::min((age - kYoung) / 200.0, 1.0) * std::min((kOld - age) / 500.0, 1.0);
+      now.u =
+          a.speed / (g * (1 + (g - 1) * a.across)) * std::min((age - kYoung) / 200.0, 1.0) * std::min((kOld - age) / 500.0, 1.0);
       now.on = true;
     }
     if (now.on && last.on) {  // the air between two puffs belongs to the trail as well
@@ -163,7 +166,8 @@ void Wake::feel(const QuadState& s, const QuadParams& p, const V3& wind, uint32_
           const V3 off = e - d * f;
           const double q = dot(off, off) / (r * r);
           if (q > 4) continue;
-          const double u = (now.u + (last.u - now.u) * f) * std::min(2.0, r / a.radius) * std::exp(-2 * q);  // fastest in the middle, same momentum
+          const double u = (now.u + (last.u - now.u) * f) * std::min(2.0, r / a.radius) *
+                           std::exp(-2 * q);  // fastest in the middle, same momentum
           if (u > most[k]) most[k] = u, way[k] = now.way + (last.way - now.way) * f;
         }
     }
@@ -173,8 +177,10 @@ void Wake::feel(const QuadState& s, const QuadParams& p, const V3& wind, uint32_
   for (int k = 0; k < 4; k++)
     if (most[k] > 0) {  // a quarter of the speed is turbulence, as in every free jet
       const uint32_t c = 60 + 3 * k;
-      air[k] = (way[k] + V3{smoothNoise(seed, tick, c, gust), smoothNoise(seed, tick, c + 1, gust), smoothNoise(seed, tick, c + 2, gust)} *
-                             kRough) * most[k];
+      air[k] = (way[k] +
+                V3{smoothNoise(seed, tick, c, gust), smoothNoise(seed, tick, c + 1, gust), smoothNoise(seed, tick, c + 2, gust)} *
+                    kRough) *
+               most[k];
     }
 }
 void physicsStep(QuadState& s, const QuadParams& p, const World& world, const float motor[4], const SimOptions& o, uint32_t seed,
@@ -321,7 +327,8 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
   // Contacts: body sphere plus one sphere per rotor. Fast quads look at places in between as well, so that no pole or
   // branch fits between two steps.
   const V3 pts[5] = {{0, 0, 0}, p.motorPos[0], p.motorPos[1], p.motorPos[2], p.motorPos[3]};
-  const double tipR = p.frame.ducted ? D / 2 * 0.75 : D / 2 * 0.62, bodyR = p.frame.ducted ? 0.009 : 0.03;  // stands on its ducts or arms, not on its belly
+  const double tipR = p.frame.ducted ? D / 2 * 0.75 : D / 2 * 0.62,
+               bodyR = p.frame.ducted ? 0.009 : 0.03;  // stands on its ducts or arms, not on its belly
   struct Touch {
     V3 n, at, nb, slide;  // normal; contact point from the centre, normal and friction so far in body axes
     double vn, give, push, jn;
@@ -334,10 +341,10 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
   V3 n;
   s.onGround = false;
   const V3 half = s.vel * ((dt - part) / 2);
-  const bool near = world.contact(s.pos + half, p.radius + 0.05 + len(half), n, dep);  // anything on the way at all?
+  const bool near = world.contact(s.pos + half, p.radius + 0.05 + len(half), n, dep, true);  // anything on the way at all?
   for (int look = 0; near && look < looks && !hits; look++) {
     if (look) s.pos += s.vel * part, left -= part;
-    if (looks > 1 && !world.contact(s.pos, p.radius + 0.05, n, dep)) continue;
+    if (looks > 1 && !world.contact(s.pos, p.radius + 0.05, n, dep, true)) continue;
     for (int i = 0; i < 5; i++) {
       if (i && s.arm[i - 1] <= 0) continue;
       V3 arm = s.q.rot(pts[i]), c = s.pos + arm;
@@ -353,7 +360,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
         }
         Touch& h = touch[hits];
         double cd;
-        if (!world.contact(c, rad, h.n, cd)) continue;
+        if (!world.contact(c, rad, h.n, cd, true)) continue;
         s.onGround |= h.n.z > 0.7;
         h.part = i, h.soft = c.z - rad - world.ground(c.x, c.y) < 0.05, h.push = cd * 0.4, h.jn = 0, h.slide = {};
         h.at = s.q.inv(arm - h.n * rad);
@@ -427,7 +434,8 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
       s.still = fast < 0.02 && turn < 0.25 ? std::min(s.still + 1, 1000) : std::max(s.still - 3, 0);
       if (fast > 0.1 || turn > 0.6)
         s.still = 0;  // pushed
-      else if (deep < 0.002 && (feet >= 3 || s.still > 400)) s.pos = s.pos - out, s.vel = {}, s.w = {};
+      else if (deep < 0.002 && (feet >= 3 || s.still > 400))
+        s.pos = s.pos - out, s.vel = {}, s.w = {};
     }
     if (ru.damage > 0 && !ru.god && !s.fate)
       for (int k = 0; k < hits; k++) {

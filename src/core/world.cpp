@@ -92,7 +92,42 @@ void World::addSolid(const std::vector<std::vector<V3>>& polys, const std::vecto
   s.nf = uint16_t(faces.size() - s.f0);
   if (s.nf >= 4) solids.push_back(s);
 }
+std::vector<int> World::roundOf() const {
+  std::vector<int> o(solids.size(), -1), at(faces.size(), -1);
+  for (size_t i = 0; i < rounds.size(); i++) at[rounds[i].f0] = (int)i;
+  for (size_t i = 0; i < solids.size(); i++)
+    if (solids[i].hard && solids[i].nf >= 5) o[i] = at[solids[i].f0];
+  return o;
+}
+int roundSides(double r, double off, int most) {
+  return clampv((int)std::ceil(kPi / std::acos(1 - std::min(off / r, 0.9))), 8, most);
+}
+// Distance of p from a cone with flat ends, below 0 inside, and the way out.
+static double roundGap(const Round& c, V3 p, V3& n) {
+  const V3 ax = c.b - c.a, d = p - c.a;
+  const double L = len(ax), t = dot(d, ax) / L;
+  const V3 z = ax * (1 / L), side = d - z * t;
+  const double q = len(side), dr = c.r0 - c.r1, l = std::sqrt(L * L + dr * dr), sz = dr / l, sq = L / l;
+  const V3 o = q > 1e-9 ? side * (1 / q) : norm(std::fabs(z.z) < 0.9 ? cross({0, 0, 1}, z) : cross({1, 0, 0}, z));
+  const double wall = (q - c.r0) * sq + t * sz, gap = std::max({wall, -t, t - L});
+  if (gap <= 0) {
+    n = gap == wall ? o * sq + z * sz : gap == -t ? -z : z;
+    return gap;
+  }
+  const double k = clampv((t * L - (q - c.r0) * dr) / (l * l), 0.0, 1.0);  // nearest place on the wall, then on both ends
+  double bt = t - k * L, bq = q - (c.r0 - k * dr), best = bt * bt + bq * bq;
+  for (int e = 0; e < 2; e++) {
+    const double x = t - e * L, y = std::max(q - (e ? c.r1 : c.r0), 0.0), d2 = x * x + y * y;
+    if (d2 < best) best = d2, bt = x, bq = y;
+  }
+  const double g = std::sqrt(best);
+  if (g > 1e-9) n = (z * bt + o * bq) * (1 / g);
+  return g;
+}
 void World::buildGrid() {
+  roundOf_ = roundOf();
+  bulge_ = 0;
+  for (auto& r : rounds) bulge_ = std::max(bulge_, std::max(r.r0, r.r1) * (1 - std::cos(kPi / r.sides)));
   gridHalf_ = std::max(terrain.half, size) + 8;
   gridN_ = (int)std::ceil(2 * gridHalf_ / gridCell_);
   cellStart_.assign(size_t(gridN_) * gridN_ + 1, 0);
@@ -179,7 +214,7 @@ bool World::raycast(V3 o, V3 d, double far_, double& dist, V3& n, Color3& c) con
   dist = best;
   return hit;
 }
-bool World::contact(V3 p, double r, V3& n, double& depth) const {
+bool World::contact(V3 p, double r, V3& n, double& depth, bool round) const {
   depth = 0;
   V3 tn;
   double sd = (p.z - terrain.height(p.x, p.y, &tn));
@@ -192,10 +227,17 @@ bool World::contact(V3 p, double r, V3& n, double& depth) const {
   int i = (int)std::floor((p.x + gridHalf_) / gridCell_), j = (int)std::floor((p.y + gridHalf_) / gridCell_);
   if (i < 0 || j < 0 || i >= gridN_ || j >= gridN_) return depth > 0;
   size_t c = size_t(j) * gridN_ + i;
+  const double R = round ? r + bulge_ : r;
   for (uint32_t k = cellStart_[c]; k < cellStart_[c + 1]; k++) {
     const Solid& s = solids[cellItems_[k]];
-    if (p.x < s.lo.x - r || p.x > s.hi.x + r || p.y < s.lo.y - r || p.y > s.hi.y + r || p.z < s.lo.z - r || p.z > s.hi.z + r)
+    if (p.x < s.lo.x - R || p.x > s.hi.x + R || p.y < s.lo.y - R || p.y > s.hi.y + R || p.z < s.lo.z - R || p.z > s.hi.z + R)
       continue;
+    if (const int q = round ? roundOf_[cellItems_[k]] : -1; q >= 0) {
+      V3 out;
+      const double gap = roundGap(rounds[q], p, out);
+      if (gap < r && std::fabs(gap) > 1e-9 && r - gap > depth) depth = r - gap, n = out;
+      continue;
+    }
     double top = -1e9;
     V3 ln;
     const Face* f = &faces[s.f0];
@@ -384,7 +426,10 @@ World World::load(const std::string& path) {
     w.waterZ = j.value("water_z", -1e9);
     if (j.contains("photographs"))
       w.light = path.substr(0, path.find_last_of("/\\") + 1) + "../" + j["photographs"].get<std::string>();
-    w.wear = j.value("wear", 1.0), w.soil = j.value("soil_m", 0.0), w.groundLight = j.value("light_m", 100.0), w.rocky = j.value("rocky", false), w.hewn = j.value("hewn", false), w.lush = j.value("lush", 0.0), w.snowZ = j.at("terrain").value("snow_z", 1e9), w.lightDense = j.value("light_dense", 6.5), w.photoTrees = j.value("woods", false), w.dado = j.value("dado", true), w.earth = j.value("earth", false);
+    w.wear = j.value("wear", 1.0), w.soil = j.value("soil_m", 0.0), w.groundLight = j.value("light_m", 100.0),
+    w.rocky = j.value("rocky", false), w.hewn = j.value("hewn", false), w.lush = j.value("lush", 0.0),
+    w.snowZ = j.at("terrain").value("snow_z", 1e9), w.lightDense = j.value("light_dense", 6.5),
+    w.photoTrees = j.value("woods", false), w.dado = j.value("dado", true), w.earth = j.value("earth", false);
     if (j.contains("tile_m"))
       for (int i = 0; i < 13; i++) w.tile[i] = j["tile_m"][i];
     if (j.contains("theme")) {
@@ -582,7 +627,8 @@ World World::load(const std::string& path) {
       }
     }
     if (j.contains("skins")) {
-      static const char* const names[] = {"concrete", "floor", "plaster", "office", "brick", "rust", "sheet", "wood", "tiles", "roof", "rubble"};
+      static const char* const names[] = {"concrete", "floor", "plaster", "office", "brick", "rust",
+                                          "sheet",    "wood",  "tiles",   "roof",   "rubble"};
       const json& q = j["skins"];
       Skins k;
       auto pick = [&](const char* n, Real& o) {
@@ -668,7 +714,8 @@ void fitGate(const World& w, Gate& g) {
   for (int i = 0; i < N; i++) open |= loose(i);
   for (int i = 0; i < N && open; i++) {
     const double a = 2 * kPi * i / N, x = std::cos(a), y = std::sin(a);
-    r[i] = std::min({r[i], most[x > 0 ? 0 : 2] / std::max(1e-9, std::fabs(x)), most[y > 0 ? 1 : 3] / std::max(1e-9, std::fabs(y))});
+    r[i] =
+        std::min({r[i], most[x > 0 ? 0 : 2] / std::max(1e-9, std::fabs(x)), most[y > 0 ? 1 : 3] / std::max(1e-9, std::fabs(y))});
   }
   // Something thin in the way, a cable or a lamp, is no edge.
   std::array<double, N> hi, lo;
@@ -691,7 +738,8 @@ void fitGate(const World& w, Gate& g) {
     if (std::fabs(det) < 0.2 * std::hypot(ux, uy) * std::hypot(vx, vy)) continue;
     const double t = ((c[0] - b[0]) * vy - (c[1] - b[1]) * vx) / det, e = ((c[0] - b[0]) * uy - (c[1] - b[1]) * ux) / det;
     const double gap = std::hypot(c[0] - b[0], c[1] - b[1]);
-    if (t > 0 && e > 0 && t * std::hypot(ux, uy) < gap && e * std::hypot(vx, vy) < gap) p.push_back({b[0] + ux * t, b[1] + uy * t});
+    if (t > 0 && e > 0 && t * std::hypot(ux, uy) < gap && e * std::hypot(vx, vy) < gap)
+      p.push_back({b[0] + ux * t, b[1] + uy * t});
   }
   for (bool gone = true; gone;) {  // points on a straight edge are not needed
     gone = false;

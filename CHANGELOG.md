@@ -2,6 +2,15 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.31
+
+- Damage pulls to the damaged corner, whatever broke there. Until now only propellers did, and the ducts of a whoop protect those, so after a typical hit nothing leaned. Now a bent arm or duct tips the drone forwards and to that side, more with more damage.
+- A cracked arm hangs down in the outside view. It pointed up.
+- Angle and horizon mode on a server that flies your drone for you: with a broken propeller the drone kept tipping until it was upside down. It levels out again, a little lower on the damaged side.
+- Round things are round: columns, towers, fountains, poles and pipes, from Medium graphics up. Drones hit them as round as they look, on every level. On Low light runs smoothly around them.
+- Edges catch the light, corners and the foot of walls are darker, from Medium graphics up.
+- Update the server as well: it flies against the same round shapes.
+
 ## 1.0.30
 
 - "Report a problem" now also tells when the game hung, when a check inside a library stopped it, when it was cut off from outside, how much memory it and the graphics card had, and what Windows itself noted about it.

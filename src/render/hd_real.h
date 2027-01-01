@@ -5,7 +5,7 @@
 namespace fpv::glsl {
 inline const char* kRealV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) in vec2 aL;layout(location=3) in vec4 aE;layout(location=4) in vec3 aN;layout(location=6) in vec3 aT;layout(location=7) in vec4 aC;layout(location=8) in vec4 aM;
-out vec3 wp;out vec2 uv;out vec2 lm;out vec4 ed;flat out vec3 vn;flat out vec3 vt;flat out vec3 vc;flat out float vl;invariant gl_Position;
+out vec3 wp;out vec2 uv;out vec2 lm;out vec4 ed;out vec3 vn;out vec3 vt;flat out vec3 vc;flat out float vl;invariant gl_Position;
 void main(){wp=aP;uv=aUv;lm=aL;ed=aE;vn=aN;vt=aT;vc=aC.rgb;vl=floor(aM.x*255.+.5);gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
 )";
 // Sharp sun shadows for the upper levels.
@@ -66,9 +66,9 @@ vec4 shine(vec3 wp,vec3 N,vec3 g,vec3 V,vec3 T,vec3 B,vec3 alb,vec3 n,float roug
  vec3 amb=ind*alb+rc*fr*cav;c+=amb;return vec4(c,lum(amb)/max(lum(c),1e-4));}
 )";
 inline const char* kRealF = R"(
-in vec3 wp;in vec2 uv;in vec2 lm;in vec4 ed;flat in vec3 vn;flat in vec3 vt;flat in vec3 vc;flat in float vl;out vec4 o;uniform vec3 rMean[13];uniform float rAshlar;
+in vec3 wp;in vec2 uv;in vec2 lm;in vec4 ed;in vec3 vn;in vec3 vt;flat in vec3 vc;flat in float vl;out vec4 o;uniform vec3 rMean[13];uniform float rAshlar;
 void main(){
- vec3 V=eyeM()-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vt),B=cross(N,T);int li=int(vl);float L=vl;
+ vec3 V=eyeM()-wp;float d=length(V);V/=d;vec3 N=normalize(vn),T=normalize(vt-N*dot(vt,N)),B=cross(N,T);int li=int(vl);float L=vl;
  bool wall=abs(N.z)<.5;vec2 q=wall?vec2(wp.x+wp.y,wp.z):wp.xy;
  vec4 big=texture(uNoise,q*.043),mid=texture(uNoise,q*.19+.37),fine=texture(uNoise,q*.9),wide=texture(uNoise,q*.0131+.61);
  vec2 dx=dFdx(uv),dy=dFdy(uv),u=uv/TL[li];vec3 v3=vec3(dot(V,T),dot(V,B),dot(V,N));
@@ -112,7 +112,11 @@ void main(){
  if(e<.20&&li!=6&&li!=7){ // chipped edges, lighter where fresh and never quite sharp
   float bite=.006+(.006+.055*fine.r*fine.r)*rWear+(li==5?0.:.16*smoothstep(.50,.80,mid.r*.55+fine.g*.45))*rWear*rWear,w=smoothstep(bite,bite*.72,e)*smoothstep(70.,25.,d);
   alb=mix(alb,li==5?vec3(.10,.045,.025):mix(alb,vec3(lum(alb))*vec3(1.06,1.,.92),.45)*1.35+.025,w*.8);g+=(vec2(fine.b,fine.r)-.5)*w*1.1;alb*=1.-.45*rWear*rWear*smoothstep(bite*1.35,bite,e)*(1.-w);
-  float r=smoothstep(.03,0.,e)*sat(1.3-d*.06);vec3 out_=normalize(V-N*dot(V,N)+1e-4);g+=vec2(dot(out_,T),dot(out_,B))*r*.5;}
+  float r=smoothstep(.05,0.,e)*sat(1.4-d*.03);vec3 out_=normalize(V-N*dot(V,N)+1e-4);g+=vec2(dot(out_,T),dot(out_,B))*r*.9;
+  alb*=1.+(.30*smoothstep(.030,.006,e)-.16*smoothstep(.030,.045,e)*smoothstep(.16,.05,e))*sat(1.4-d*.03);} // it has a thickness: it catches light, dust stays behind it
+#ifdef FOOT
+ if(wall){float up=wp.z-ground(wp.xy);alb*=mix(vec3(.50,.48,.44),vec3(1.),smoothstep(-.05,.55+.7*big.r,up+.25*(fine.r-.5)));} // damp and dirt where it stands on the ground
+#endif
  if(o4.x>.5&&li==1&&!wall&&N.z>0.){ // puddles, where the roof lets the rain in
   float p=texture(uNoise,wp.xy*.052+.21).r*.7+mid.r*.25-ht*.10;wet=smoothstep(.505,.55,p);}
 #ifdef TRACED

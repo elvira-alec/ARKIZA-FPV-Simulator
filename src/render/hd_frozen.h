@@ -5,7 +5,7 @@ namespace fpv::glsl {
 // Places a piece of wall on its spot of the texture instead of in front of the camera.
 inline const char* kFreezeV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec2 aUv;layout(location=2) in vec2 aL;layout(location=3) in vec4 aE;layout(location=4) in vec3 aN;layout(location=5) in vec3 aA;layout(location=6) in vec3 aT;layout(location=7) in vec4 aC;layout(location=8) in vec4 aM;
-uniform vec4 spot;invariant gl_Position;out vec3 wp;out vec2 uv;out vec2 lm;out vec4 ed;flat out vec3 vn;flat out vec3 vt;flat out vec3 vc;flat out float vl;
+uniform vec4 spot;invariant gl_Position;out vec3 wp;out vec2 uv;out vec2 lm;out vec4 ed;out vec3 vn;out vec3 vt;flat out vec3 vc;flat out float vl;
 void main(){wp=aP;uv=aUv;lm=aL;ed=aE;vn=aN;vt=aT;vc=aC.rgb;vl=floor(aM.x*255.+.5);gl_Position=vec4((aA.xy-spot.xy)*spot.zw*2.-1.,aA.z,1.);}
 )";
 inline const char* kFreezePaneV = R"(
@@ -113,7 +113,7 @@ void freezeMap() {
       if (q == std::string::npos) throw std::runtime_error("frozen: shader changed");
       return s.replace(q, a.size(), "vec3 V=normalize(vn);float d=4.;");
     };
-    I.bake = link(VC + kFreezeV, C + kRealSun + kRealLight + still(kRealF));
+    I.bake = link(VC + kFreezeV, C + kRealSun + kRealLight + "#define FOOT\n" + still(kRealF));
     I.bakeGround = link(VC + kFreezeGroundV, C + kRealSun + kRealLight + still(kRealGroundF));
     I.half = link(kFull, C + kHalfF), I.squeeze = link(kFull, C + kSqueezeF), I.tint = link(kFull, C + kToneF);
     I.flat = link(VC + kFreezeV, C + "void main(){}"), I.paneFlat = link(VC + kFreezePaneV, C + "void main(){}");
