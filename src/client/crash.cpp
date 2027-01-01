@@ -81,7 +81,8 @@ void logEnd() { logLine("closed"); }
 int memoryMB() {
 #ifdef _WIN32
   PROCESS_MEMORY_COUNTERS_EX m{};
-  if (K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&m, sizeof m)) return int(m.PrivateUsage >> 20);
+  m.cb = sizeof m;
+  if (K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&m, sizeof m)) return int(std::max({m.PrivateUsage, m.PagefileUsage, m.WorkingSetSize}) >> 20);
 #else
   std::ifstream f("/proc/self/statm");
   long all = 0, here = 0;
