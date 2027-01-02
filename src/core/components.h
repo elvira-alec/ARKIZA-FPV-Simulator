@@ -45,6 +45,7 @@ struct Frame {
   double inertiaFactor = 1;  // inertia of the quad against the sum of its parts, where logs show a difference
   bool pusher = false;  // motors hang under the plate, propellers below them
   double ductMass = 0;   // of the rings alone; 0 = 70 % of the frame
+  double installed = 0;  // thrust left in flight compared with the test stand; 0 = usual for its kind
   V3 camera;             // lens on the frame; 0 = from the size of the body
   double maxEsc = 1;         // longest side of the flight controller and ESC that has room on it
 };

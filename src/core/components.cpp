@@ -92,6 +92,7 @@ void Database::load(const std::string& dir) {
                      e.value("inertia_factor", 1.0),
                      e.value("pusher", false),
                      e.value("duct_mass_g", 0.0) / 1000,
+                     e.value("installed", 0.0),
                      e.contains("camera_mm") ? mm(e["camera_mm"]) : V3{},
                      e.value("max_esc_mm", 1000.0) / 1000};
     }
@@ -334,7 +335,7 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   o.armLossMass = armMass / 4 + m.mass + p.mass;
   // On the quad a propeller gives less than on the test bench: it blows on arms and body, a whoop has its duct and the
   // plate below as well.
-  o.installed = f.ducted ? 0.85 : 0.92;
+  o.installed = f.installed > 0 ? f.installed : f.ducted ? 0.85 : 0.92;
   o.maxThrust = o.installed * thrustBench(o, 1, o.vCellMax * o.cells * 0.92).thrustG * kG / 1000;
   return o;
 }

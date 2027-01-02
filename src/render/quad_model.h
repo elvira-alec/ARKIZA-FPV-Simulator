@@ -1356,6 +1356,33 @@ inline void buildSeeker3(QuadModel& q, const QuadParams& p) {
 }
 // BETAFPV Pavo20 Pro II with the DJI O4 Pro: sizes from the drawing of the maker, looks from photos on betafpv.com and
 // oscarliang.com. Carbon plate on top, motors hang below it, thin rings round the propellers, pack at the bottom.
+// Small print made of strokes, h high and centred; f maps the page (x to the right, y up) to model space. Near model only.
+template <class F>
+inline void print(ModelMesh& m, const char* text, double h, F f, double bold = .16) {
+  if (gFine < .9) return;
+  static const std::map<char, const char*> font = {  // pairs of points on a page of 2 x 4
+      {'A', "001420140121"}, {'B', "000404141413130202121211111000" "10"}, {'D', "000404141413131111100010"}, {'E', "0004041402120010"},
+      {'F', "000404140212"}, {'I', "0004"}, {'K', "0004021402100210"}, {'L', "00040010"}, {'N', "000404101014"}, {'O', "0004041414101000"},
+      {'P', "0004041414121202"}, {'R', "000404141412120202100210"}, {'T', "04241014"}, {'U', "040000101014"}, {'V', "04101024"},
+      {'0', "0004041414101000"}, {'1', "0004"}, {'2', "0414141212020200" "0010"}, {'3', "041414101000" "0212"}, {'4', "040202121410"},
+      {'5', "1404040202121210" "1000"}, {'8', "00040414141010000212"}, {'/', "0014"}, {'.', "0001"}};
+  auto wide = [](char c) { return c == ' ' ? 1. : c == 'I' || c == '1' || c == '.' ? .7 : c == 'V' || c == 'A' || c == 'T' ? 2.8 : 2.1; };
+  double all = 0;
+  for (const char* c = text; *c; c++) all += wide(*c);
+  double x0 = -all / 2;
+  const double k = h / 4, b = bold * 1.15;
+  for (const char* c = text; *c; x0 += wide(*c++)) {
+    const auto g = font.find(*c);
+    if (g == font.end()) continue;
+    const double sx = *c == 'V' || *c == 'A' || *c == 'T' ? 1 : 1.25, sy = *c == '.' ? .5 : 1;
+    for (const char* p = g->second; *p && p[1] && p[2] && p[3]; p += 4) {
+      const double ax = x0 + .3 + (p[0] - '0') * sx, ay = (p[1] - '0') * sy - 2, bx = x0 + .3 + (p[2] - '0') * sx, by = (p[3] - '0') * sy - 2,
+                   l = std::max(1e-6, std::hypot(bx - ax, by - ay)), ux = (bx - ax) / l * b, uy = (by - ay) / l * b;
+      m.quad(f((ax - ux - uy) * k, (ay - uy + ux) * k), f((ax - ux + uy) * k, (ay - uy - ux) * k), f((bx + ux + uy) * k, (by + uy - ux) * k),
+             f((bx + ux - uy) * k, (by + uy + ux) * k));
+    }
+  }
+}
 inline double pavoBell(ModelMesh& out, Color3 tone, Color3 ring) {  // hangs down from z = 0, its open side; 15.2 mm wide
   const double R = .0076, h = .0078;
   ModelMesh m;
@@ -1371,13 +1398,18 @@ inline double pavoBell(ModelMesh& out, Color3 tone, Color3 ring) {  // hangs dow
     m.box(a.rot({R * .56, 0, h * .94}), {R * .26, R * .20, h * .055}, .0003, a);
   }
   m.lathe({}, {}, {{R * .46, h * .84}, {R * .46, h}, {0, h}}, 18);
-  if (gFine > .9) {  // print on the side: a white field with the name, and the maker opposite
-    m.mat({226, 228, 232}, 90);
-    for (int k = -2; k <= 2; k++) {
-      const Quat a = Quat::axis({0, 0, 1}, k * .17), c = Quat::axis({0, 0, 1}, kPi + k * .16);
-      m.box(a.rot({R, 0, h * .36}), {.00005, .00068, .0010}, .00002, a);
-      m.box(c.rot({R, 0, h * .36}), {.00005, .00036, .00055}, .00002, c);
-    }
+  // print: the name in a white field with the size beside it, the maker opposite; it stands on its head like the motor
+  auto round = [&](double a0, double z0, double lift) {
+    return [=](double x, double y) { return V3{(R + lift) * std::cos(a0 + x / R), (R + lift) * std::sin(a0 + x / R), z0 + y}; };
+  };
+  if (gFine > .9) {
+    const auto at = round(0, h * .33, .00004);
+    m.mat({228, 229, 232}, 90);
+    for (int k = -4; k < 4; k++) m.quad(at(k * .00062, -.00115), at((k + 1) * .00062, -.00115), at((k + 1) * .00062, .00115), at(k * .00062, .00115));
+    m.mat({28, 30, 33}, 90), print(m, "LAVA", .0014, round(0, h * .33, .00008), .24);
+    m.mat({222, 224, 228}, 90);
+    print(m, "1104", .00085, round(.62, h * .33 + .0006, .00004)), print(m, "5500KV", .00085, round(.70, h * .33 - .0007, .00004));
+    print(m, "BETAFPV", .0013, round(kPi, h * .33, .00004), .2);
   }
   put(out, m, {}, Quat::axis({1, 0, 0}, kPi));
   return h;
@@ -1386,13 +1418,16 @@ inline void buildPavo20(QuadModel& q, const QuadParams& p) {
   auto& b = q.body;
   const V3 X{1, 0, 0}, Y{0, 1, 0}, U{0, 0, 1};
   const Quat down = Quat::axis(X, kPi);
-  const Color3 black{38, 39, 43};
-  auto shell = [&](ModelMesh& m) { skin(m, p, 0, black, 255, 150); };
-  auto cage = [&] { skin(b, p, 1, black, 255, 125); };
+  const Color3 black{42, 43, 47};
+  auto shell = [&](ModelMesh& m) { skin(m, p, 0, black, 255, 178); };
+  auto cage = [&] { skin(b, p, 1, black, 255, 150); };
   auto bolt = [](ModelMesh& m, V3 o, double r, double h) {  // polished button head
     const size_t a = m.v.size();
     screw(m, o, r, h);
-    for (size_t i = a; i < m.v.size(); i++) m.v[i].c[0] = 150, m.v[i].c[1] = 146, m.v[i].c[2] = 142, m.v[i].m[0] = 220, m.v[i].m[1] = 205;
+    for (size_t i = a; i < m.v.size(); i++) {
+      const bool head = (i - a) < (m.v.size() - a) * 3 / 5;
+      m.v[i].c[0] = head ? 168 : 22, m.v[i].c[1] = head ? 160 : 21, m.v[i].c[2] = head ? 154 : 21, m.v[i].m[0] = head ? 225 : 60, m.v[i].m[1] = head ? 215 : 60;
+    }
   };
   auto flat = [](double z, Quat a = {}) { return [z, a](V3 v) { return a.rot(v) + V3{0, 0, z}; }; };
   const bool far = gFine < .4;
@@ -1443,7 +1478,25 @@ inline void buildPavo20(QuadModel& q, const QuadParams& p) {
     }
     b.plate(kPavoWeb, .0066, false, flat(-.0172, a), .0005);
     b.lathe(o, {}, {{.0066, -.0110}, {.0050, -.0098}, {.0040, -.0075}, {.0036, -.0045}, {.0034, -.0012}, {0, -.0012}}, 18);
-    strap(b, {a.rot({.0200, 0, -.0060}), a.rot({.0240, 0, -.0095}), a.rot({.0300, 0, -.0106})}, a.rot(Y), {.0022, .0040, .0030}, .0008);
+    {  // the web rises like a tent from the two rings to the post
+      const int nx = gFine < .9 ? 6 : 14, ny = gFine < .9 ? 6 : 14;
+      auto at = [&](double u, double v) {
+        const double x = .0138 + .0222 * u, d = x - .0332, w = .0332 - std::sqrt(.0294 * .0294 - d * d), t = 2 * v - 1,
+                     up = x < .0172 ? std::max(0., (x - .0138) / .0034) : std::pow(std::max(0., 1 - (x - .0172) / .0188), 2.2),
+                     side = std::pow(1 - std::fabs(t), 1.9 + 1.2 * (1 - up));
+        return a.rot({x, t * w, -.0110 + .0094 * up * side});
+      };
+      auto normal = [&](double u, double v) {
+        const double e = .01;
+        const V3 n = norm(cross(at(u + e, v) - at(u - e, v), at(u, std::min(1., v + e)) - at(u, std::max(0., v - e))));
+        return n.z < 0 ? -n : n;
+      };
+      for (int i = 0; i < nx; i++)
+        for (int j = 0; j < ny; j++) {
+          const double u0 = double(i) / nx, u1 = double(i + 1) / nx, v0 = double(j) / ny, v1 = double(j + 1) / ny;
+          b.quad(at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1), normal(u0, v0), normal(u1, v0), normal(u1, v1), normal(u0, v1));
+        }
+    }
     bolt(b, o + U * .001, .0020, .0011);
     b.mat(kGold, 190, 200), b.cyl(o + U * -.0177, .0016, .0004, 10);  // brass insert seen from below
   }
@@ -1462,6 +1515,11 @@ inline void buildPavo20(QuadModel& q, const QuadParams& p) {
       b.mat({210, 110, 50}, 60), b.cyl({e * .013, s * .013, -.0064}, .0020, .0054, 10);
   b.mat({236, 237, 240}, 120);
   b.box({-.0262, .0034, .0026}, {.0026, .0034, .0017}, .0003), b.box({-.0262, -.0046, .0026}, {.0026, .0028, .0017}, .0003);
+  for (int s = -1; s <= 1; s += 2) {  // the two buttons
+    b.mat({206, 207, 210}, 190, 190), b.box({-.0264, s * .0108 - .0004, .0019}, {.0017, .0022, .0009}, .0002);
+    b.mat({24, 24, 26}, 110), b.box({-.0284, s * .0108 - .0004, .0020}, {.0005, .0011, .0005}, .0001);
+  }
+  b.mat(kPcb, 175, 20), b.box({-.0245, 0, .0007}, {.0042, .0138, .0005}, .0002);
   for (int k = 0; k < 4; k++) {
     b.mat(k == 0 ? Color3{200, 36, 34} : k == 1 ? Color3{26, 26, 28} : k == 2 ? Color3{226, 196, 52} : Color3{232, 232, 234}, 130);
     b.cable({{-.0286, .0016 + k * .0011, .0028}, {-.0318, .0016 + k * .0011, .0016}, {-.0306, .0012 + k * .0010, -.0050},
@@ -1512,9 +1570,17 @@ inline void buildPavo20(QuadModel& q, const QuadParams& p) {
     for (int s = -1; s <= 1; s += 2) {
       b.mat({12, 12, 14}, 40);
       for (int k = 0; k < 14; k++) b.box({.0095 - k * .0013, s * .0150, .0092}, {.0004, .00012, .0022}, .00005);
-      b.box({.000, s * .0150, .0138}, {.0055, .00012, .0006}, .00005);
-      b.mat({225, 226, 230}, 90), b.box({-.0115, s * .0150, .0104}, {.0020, .0001, .0004}, .00004);
-      b.box({-.0100, s * .0150, .0140}, {.0006, .0001, .0009}, .00004);
+      for (int k = 0; k < 9; k++) b.box({.0100 - k * .0021, s * .0150, .0160}, {.0006, .00012, .0008}, .00005);
+      auto side = [s](double x0, double z0) { return [=](double x, double y) { return V3{x0 - s * x, s * .01516, z0 + y}; }; };
+      if (s > 0) {  // card and button
+        b.box({.0010, .0150, .0134}, {.0052, .00014, .0005}, .00005), b.box({-.0108, .0150, .0086}, {.0009, .00014, .0006}, .00005);
+        b.mat({224, 226, 230}, 90), print(b, "BIND", .0011, side(-.0100, .0107));
+        b.box({-.0090, .0151, .0139}, {.0006, .0001, .0008}, .00004);
+      } else {  // USB-C
+        b.mat({168, 170, 176}, 200, 200), b.box({-.0012, -.0151, .0134}, {.0046, .0002, .0016}, .0006);
+        b.mat({14, 14, 16}, 60), b.box({-.0012, -.0153, .0134}, {.0040, .0002, .0011}, .0004);
+        b.mat({150, 152, 158}, 180, 160), b.box({-.0012, -.0155, .0134}, {.0030, .0001, .0003}, .0001);
+      }
     }
   cage();
   b.plate(kPavoDeck, .0021, false, flat(.0178), .0004);
@@ -1537,11 +1603,20 @@ inline void buildPavo20(QuadModel& q, const QuadParams& p) {
     dash(.0008, .0018, .0024, .00042), dash(.0000, .0036, .0015, .00042), dash(.0013, .0027, .00042, .0010), dash(-.0013, .0027, .00042, .0010);
     dash(.0002, .0002, .0018, .00042), dash(-.0016, .0010, .00042, .0009), dash(.0026, .0002, .00042, .00042);
     dash(.0002, -.0012, .0016, .00042), dash(.0026, -.0012, .00042, .00042);
-    dash(-.0040, .0006, .0003, .0036), dash(-.0052, .0006, .0003, .0012);
+    auto page = [o](double x, double y) { return o + V3{y - .0036, -x + .0006, .00014}; };
+    auto page2 = [o](double x, double y) { return o + V3{y - .0054, -x + .0006, .00014}; };
+    print(b, "O4 AIR UNIT", .0011, page), print(b, "PRO", .0011, page2);
   }
   // Antennas on a holder at the back
   cage();
-  b.box({-.0272, 0, .0172}, {.0022, .0115, .0026}, .0008, Quat::axis(Y, -.35));
+  {
+    const Quat t = Quat::axis(Y, .45);  // leans forwards, the name raised on it
+    const V3 o{-.0268, 0, .0178};
+    b.box(o, {.0030, .0118, .0016}, .0007, t);
+    skin(b, p, 1, {66, 68, 73}, 255, 150);
+    print(b, "BETAFPV", .0022, [&](double x, double y) { return o + t.rot({-y - .0011, x, .00175}); }, .2);
+    cage();
+  }
   for (int s = -1; s <= 1; s += 2) {
     const V3 a{-.0270, s * .0112, .0108}, d = norm(V3{-.70, s * .24, .68});
     const Quat k = Quat::axis(norm(cross(U, d)), std::acos(d.z));
@@ -1568,6 +1643,16 @@ inline void buildPavo20(QuadModel& q, const QuadParams& p) {
     b.plate(kPavoSlope, .0014, false, face(B, E, A, s));
     b.plate(kPavoCheek, .0016, false, [s](V3 a) { return V3{a.x, s * (.0145 - a.z), a.y}; }, .0004);
     b.box({.0268, s * .0135, .0100}, {.0030, .0030, .0070}, .0008);
+    if (s > 0) {
+      b.mat({214, 217, 222}, 90);
+      auto cheek = [](double x0, double z0) {
+        return [=](double x, double y) {
+          const double c1 = .955, s1 = .297;  // along the slanted window
+          return V3{x0 - x * c1 - y * s1, .01464, z0 + x * s1 * -1 + y * c1};
+        };
+      };
+      print(b, "1/1.3", .0016, cheek(.0476, .0196)), print(b, "F2.8", .0016, cheek(.0482, .0172));
+    }
     b.mat({52, 56, 62}, 235), b.plate(kPavoWindow, .0003, false, [s](V3 a) { return V3{a.x, s * (.0146 - a.z), a.y}; }, .0001);
     for (auto [x, z] : {std::pair{.0364, .0168}, {.0420, .0015}}) {
       ModelMesh m;
@@ -1581,13 +1666,25 @@ inline void buildPavo20(QuadModel& q, const QuadParams& p) {
   b.mat(cam, 120, 40), b.box(cp, {.0095, .0110, .0108}, .0018, c);
   const V3 cf = cp + c.rot(X * .0085);
   b.mat(cam, 120);
-  b.lathe(cf, look * Quat::axis(U, kPi / 8), {{.0118, 0}, {.0122, .0008}, {.0122, .0044}, {.0112, .0054}, {.0098, .0056}}, far ? 8 : 40);
-  b.mat({14, 15, 17}, 215, 30);
-  b.lathe(cf, look, {{.0099, .0056}, {.0096, .0048}, {.0060, .0044}}, 40);
-  b.mat({12, 17, 22}, 255, 90);
-  b.lathe(cf, look, {{.0096, .0049}, {.0082, .0070}, {.0060, .0086}, {.0046, .0092}}, 36);
-  b.mat({22, 44, 46}, 255, 130), b.lathe(cf, look, {{.0046, .0092}, {.0030, .0097}, {.0016, .0099}}, 30);
-  b.mat({70, 96, 74}, 255, 130), b.lathe(cf, look, {{.0016, .0099}, {0, .0100}}, 18);
+  const int nc = far ? 8 : gFine < .9 ? 20 : 48;
+  auto rim = [&](double half, double x, double k, double power) {  // a ring of points from round (power 2) to square
+    const double a = 2 * kPi * (k + .5) / nc, c0 = std::cos(a), s0 = std::sin(a),
+                 l = half / std::pow(std::pow(std::fabs(c0), power) + std::pow(std::fabs(s0), power), 1 / power);
+    return cf + c.rot({x, l * c0, l * s0});
+  };
+  struct Ring { double half, x, power; };
+  const Ring ring[] = {{.0118, -.0010, 6}, {.0122, .0000, 6}, {.0122, .0042, 6}, {.0108, .0058, 4.5}, {.0098, .0059, 2.4}, {.0094, .0052, 2}};
+  for (int i = 0; i + 1 < 6; i++)
+    for (int k = 0; k < nc; k++) {
+      const Ring &u = ring[i], &v = ring[i + 1];
+      b.quad(rim(u.half, u.x, k, u.power), rim(u.half, u.x, k + 1, u.power), rim(v.half, v.x, k + 1, v.power), rim(v.half, v.x, k, v.power));
+    }
+  b.mat({12, 13, 15}, 225, 40);
+  b.lathe(cf, look, {{.0095, .0052}, {.0084, .0056}, {.0080, .0052}}, 44);
+  b.mat({9, 12, 15}, 255, 70);
+  b.lathe(cf, look, {{.0080, .0052}, {.0066, .0064}, {.0046, .0074}, {.0024, .0080}}, 40);
+  b.mat({20, 34, 36}, 255, 120), b.lathe(cf, look, {{.0024, .0080}, {.0012, .0082}}, 24);
+  b.mat({96, 128, 104}, 255, 130), b.lathe(cf, look, {{.0012, .0082}, {0, .0083}}, 16);
 }
 struct Sold {  // colours of the shop
   Color3 prop, bell, ring;

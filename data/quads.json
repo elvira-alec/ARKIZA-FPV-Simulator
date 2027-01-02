@@ -136,7 +136,7 @@
    "battery": "lava2_580_4s",
    "esc": "cube_g4_30a",
    "camera_tilt_deg": 20,
-   "electronics_a": 0.65,
+   "electronics_a": 0.55,
    "extras": [
     {
      "name": "o4_pro_camera",

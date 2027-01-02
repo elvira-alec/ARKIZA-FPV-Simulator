@@ -438,9 +438,9 @@
    "estimate": [
     "r_eff_mohm (fitted to the hover throttle of the review)",
     "idle_a",
-    "ripple_a (between the load curve, 1.6, and the flight times of the maker)"
+    "ripple_a (fitted to the load curve)"
    ],
-   "ripple_a": 0.9
+   "ripple_a": 1.6
   },
   {
    "id": "lava1104_7200",
@@ -465,7 +465,7 @@
     "r_eff_mohm, idle_a (from 225 g at 10.2 A and 12 V)",
     "ripple_a (as the 5500KV)"
    ],
-   "ripple_a": 0.9
+   "ripple_a": 1.6
   }
  ],
  "props": [
@@ -1588,6 +1588,7 @@
    "props_out": false,
    "pusher": true,
    "duct_mass_g": 14,
+   "installed": 0.92,
    "camera_mm": [
     56,
     0,
@@ -1599,9 +1600,9 @@
     -26.8
    ],
    "cda_m2": [
-    0.003,
-    0.0038,
-    0.006
+    0.0036,
+    0.0045,
+    0.0066
    ],
    "source": "https://betafpv.com/products/pavo20-pro-ii-brushless-whoop-frame (drawing; 35.7 g with the O4 Pro bracket, 17.8 g of it the duct part)",
    "estimate": [
@@ -1610,7 +1611,8 @@
     "max_*",
     "battery_pos_mm",
     "cda_m2 (fitted to about 100 km/h in the review)",
-    "duct_mass_g (the rings without the posts)"
+    "duct_mass_g (the rings without the posts)",
+    "installed (propellers below the plate blow freely: as an open quad)"
    ],
    "max_esc_mm": 36
   }

@@ -106,13 +106,13 @@ No public Betaflight log of this drone was found, so it was set against the load
 |---|---|---|
 | Weight without and with the 580 mAh pack | 113.3 and 168.3 g | the same |
 | Motor on the stand at 16 V, full throttle | 228 g, 7.72 A | 233 g, 7.8 A |
-| The same at 50 % | 81 g, 2.00 A | 73 g, 1.6 A |
+| The same at 50 % | 81 g, 2.00 A | 73 g, 1.8 A |
 | LAVA II 580 at 10 A after 100, 300 and 500 mAh | 15.88, 14.88, 14.40 V | 15.80, 14.87, 14.27 V |
-| Throttle stick in a hover, factory throttle curve | about 28 % | 30.6 % |
+| Throttle stick in a hover, factory throttle curve | about 28 % | 27.7 % |
 | Top speed | about 100 km/h (the estimate of the review) | 105 km/h |
-| Time in the air, hovering | 8.5 min (maker) | 8.1 min |
+| Time in the air, hovering | 8.5 min (maker) | 7.7 min |
 
-The drag was chosen for the top speed and the losses at part throttle (`ripple_a`) between the load curve and the flight time, the rest follows from the parts. PIDs, filters and throttle curve are those of the maker's file, in the built-in controller too. **Not checked with a log:** how fast the motors spool up, prop wash and drag when falling. A log of a real one settles these: `fpv_logfit`.
+The drag was chosen for the top speed and the losses at part throttle (`ripple_a`) for the load curve. The propellers hang below the plate and blow freely, so they keep 92 % of the thrust of the stand, like an open quad, an ESTIMATE that fits the hover. The rest follows from the parts. PIDs, filters and throttle curve are those of the maker's file, in the built-in controller too. **Not checked with a log:** how fast the motors spool up, prop wash and drag when falling. A log of a real one settles these: `fpv_logfit`.
 
 ### Air left behind
 
