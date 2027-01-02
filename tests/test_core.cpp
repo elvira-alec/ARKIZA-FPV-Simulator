@@ -664,8 +664,15 @@ int main(int argc, char** argv) {
           len(s.vel));
   }
   // --- built-in controller against real Betaflight
+  std::array<QuadParams, 2> tuned;
+  for (int k = 0; k < 2; k++) {
+    QuadConfig q = db.quads.at("pavo20");
+    q.tune = k;
+    tuned[k] = buildQuad(db, q);
+    CHECK(tuned[k].tune.kp[0] == (k ? 71 : 47) && tuned[k].tune.dMin[1] == (k ? 83 : 43) && tuned[k].tune.linear == (k ? 20 : 0), "tune %d", k);
+  }
   if (!sitl.empty())
-    for (auto* p : {&p5, &pa}) {
+    for (auto* p : {&p5, &pa, &tuned[0], &tuned[1]}) {
       Rates rates;
       SitlFc bf(sitl, data + "/betaflight_base.cli", p->config.cli, rates);
       Craft a, b;

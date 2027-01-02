@@ -2,6 +2,13 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.34
+
+- Pavo20 Pro II: a second PID tune to choose under "Quad and parts", from a video review. It holds the drone much calmer when the throttle is cut, and overshoots a little after hard flicks.
+- Its factory tune has the numbers of the drone in that video, with feedforward averaged and smoothed as there.
+- The built-in flight controller knows thrust linearisation and the smoothing of feedforward.
+- Update the server as well.
+
 ## 1.0.33
 
 - New drone: BETAFPV Pavo20 Pro II, the 4S version with the DJI O4 Pro. Weight, motors, propellers, battery and factory tune of the real one, its own 3D model and medal times on all courses.

@@ -143,12 +143,17 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
         zero = 0;
         dup[a] = true;
       }
-      speed = ffSpeed[a] + 0.75f * (speed - ffSpeed[a]);
+      const float soft = 1 - tune.ffSmooth / 100;
+      speed = ffSpeed[a] + soft * (speed - ffSpeed[a]);
       float acc = (speed - ffSpeed[a]) * rate * 0.01f;
       ffSpeed[a] = speed;
-      acc = ffAcc[a] + 0.75f * (acc - ffAcc[a]);
+      acc = ffAcc[a] + soft * (acc - ffAcc[a]);
       ffAcc[a] = acc * zero;
-      float f = (speed + acc * 1.5f * jit * zero) * jit;
+      float f = speed + acc * 1.5f * jit * zero;
+      const float was = ffWas[a];
+      ffWas[a] = f;
+      if (tune.ffAverage) f = (f + was) / 2;
+      f *= jit;
       if (a < 2 && f * raw[a] > 0) {
         float lim = (maxR[a] - std::fabs(raw[a])) * 90;
         f = lim > 0 ? cf(f, -lim, lim) : 0;
@@ -223,6 +228,9 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
     }
     float hp = throttle - pt1(boost, throttle, kBoost);
     throttle = cf(throttle + 0.5f * hp, 0, 1);
+    // thrust linearisation: more for the motors that turn slowly, and less throttle so that the sum stays
+    const float lin = tune.linear / 100;
+    throttle /= 1 + (lin - 0.5f * lin * lin) * (1 - throttle) * (1 - throttle);
     float r = cf(sum[0], -500, 500) / 1000, p = cf(sum[1], -500, 500) / 1000, y = yawDir * cf(sum[2], -400, 400) / 1000;
     float mix[4] = {-r + p + y, -r - p - y, r + p - y, r - p + y}, mn = 0, mx = 0;
     for (float m : mix) {
@@ -233,8 +241,11 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
     float n = mixRange > 1 ? 1 / mixRange : 1;
     throttle = cf(throttle, -mn * n, 1 - mx * n);
     thrOut = throttle;
-    for (int m = 0; m < 4; m++)
-      o.motor[m] = armed ? cf(rates.idle + (1 - rates.idle) * (mix[m] * n + throttle), rates.idle, 1) : 0;
+    for (int m = 0; m < 4; m++) {
+      float out = mix[m] * n + throttle;
+      out *= 1 + lin * (1 - out) * (1 - out);
+      o.motor[m] = armed ? cf(rates.idle + (1 - rates.idle) * out, rates.idle, 1) : 0;
+    }
     if (holdI || !armed)
       for (float& i : I) i = 0;
   }
@@ -272,6 +283,9 @@ void Tune::read(const std::vector<std::string>& cli) {
     if (n == "dterm_lpf1_dyn_max_hz") dterm1[1] = v;
     if (n == "dterm_lpf2_static_hz") dterm2 = v;
     if (n == "iterm_relax_cutoff") relax = v;
+    if (n == "feedforward_smooth_factor") ffSmooth = v;
+    if (n == "feedforward_averaging") ffAverage = v >= 2;  // 2_POINT
+    if (n == "thrust_linear") linear = v;
     if (n == "tpa_rate") tpaRate = v;
     if (n == "tpa_breakpoint") tpaFrom = (v - 1000) / 1000;
   }

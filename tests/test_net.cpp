@@ -208,6 +208,18 @@ int main() {
     ratesFromJson(json{{"rc_rate", {99, 1, 1}}});
   } catch (std::exception&) { threw = true; }
   CHECK(threw);
+  {  // the PID tune travels with the build, and one that does not exist becomes the last one
+    QuadConfig q, r;
+    q.tunes = r.tunes = {{"a", {}}, {"b", {}}};
+    q.tune = 1;
+    buildFromJson(buildToJson(q), r);
+    CHECK(r.tune == 1);
+    buildFromJson(json{{"tune", 7}}, r);
+    CHECK(r.tune == 1);
+    r.tunes.clear();
+    buildFromJson(json{{"tune", 1}}, r);
+    CHECK(r.tune == 0);
+  }
   printf("%d checks, %d failures\n", n, bad);
   return bad != 0;
 }

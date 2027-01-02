@@ -65,7 +65,7 @@ struct BuiltinFc {
   float yawDir = 1;
   bool armed = false, sawDisarm = false, airmode = false, holdI = true;
   float pt[3][3] = {}, ffLp[3][3] = {}, thr[3] = {}, raw[3] = {}, prevRaw[3] = {}, ffSpeed[3] = {}, ffAcc[3] = {}, ff[3] = {},
-        prevCmd[3] = {}, prevDelta[3] = {};
+        ffWas[3] = {}, prevCmd[3] = {}, prevDelta[3] = {};
   bool dup[3] = {};
   uint32_t seq = 0;
   float rcThr = 0;

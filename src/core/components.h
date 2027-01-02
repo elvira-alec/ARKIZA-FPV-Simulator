@@ -59,6 +59,12 @@ struct QuadConfig {
   std::vector<Extra> extras;
   double cameraTilt;
   std::vector<std::string> cli;
+  struct Tuning {
+    std::string name;
+    std::vector<std::string> cli;  // on top of the settings above
+  };
+  std::vector<Tuning> tunes;  // the first one is how it is sold
+  int tune = 0;
   double kv = 0;  // motor rewound to this KV; 0 = as sold
   // Colours the pilot chose: frame, canopy or details, motors, propellers, camera, antenna. An index into kPaint, 0 = as
   // sold. Looks only.

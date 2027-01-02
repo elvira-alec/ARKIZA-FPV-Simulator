@@ -112,6 +112,8 @@ void Database::load(const std::string& dir) {
       for (auto& x : e["extras"])
         q.extras.push_back({x["name"], x["mass_g"].get<double>() / 1000, mm(x["pos_mm"]), mm(x["dims_mm"])});
       for (auto& x : e["cli"]) q.cli.push_back(x);
+      if (e.contains("tunes"))
+        for (auto& x : e["tunes"]) q.tunes.push_back({x["name"], x["cli"].get<std::vector<std::string>>()});
       quads[cur] = q;
     }
   } catch (json::exception& e) { throw std::runtime_error("component data, entry '" + cur + "': " + e.what()); }
@@ -235,7 +237,9 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   }
   QuadParams o;
   o.config = q;
-  if (!q.cli.empty()) o.tune.read(q.cli);
+  if (q.tune >= 0 && q.tune < (int)q.tunes.size())
+    for (auto& x : q.tunes[q.tune].cli) o.config.cli.push_back(x);
+  if (!o.config.cli.empty()) o.tune.read(o.config.cli);
   o.motor = rewound(db.motors.at(q.motor), q.kv);
   o.prop = db.props.at(q.prop);
   o.battery = db.batteries.at(q.battery);

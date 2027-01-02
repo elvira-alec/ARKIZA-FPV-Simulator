@@ -216,6 +216,7 @@ inline void buildFromJson(const json& j, QuadConfig& c) {
   c.frame = j.value("frame", c.frame);
   c.kv = j.value("kv", c.kv);
   c.payload = j.value("payload_g", c.payload * 1000) / 1000;
+  c.tune = clampv(j.value("tune", c.tune), 0, std::max((int)c.tunes.size() - 1, 0));
   if (j.contains("paint") && j["paint"].is_array())
     for (size_t i = 0; i < c.paint.size() && i < j["paint"].size(); i++)
       if (j["paint"][i].is_number_integer()) c.paint[i] = clampv(j["paint"][i].get<int>(), 0, 63);
@@ -223,7 +224,7 @@ inline void buildFromJson(const json& j, QuadConfig& c) {
 inline json buildToJson(const QuadConfig& c) {
   return {{"quad", c.preset}, {"motor", c.motor}, {"prop", c.prop}, {"battery", c.battery},
           {"esc", c.esc},     {"frame", c.frame}, {"kv", c.kv},     {"payload_g", c.payload * 1000},
-          {"paint", c.paint}};
+          {"paint", c.paint}, {"tune", c.tune}};
 }
 inline json ratesToJson(const Rates& r) {
   return {{"type", r.type},

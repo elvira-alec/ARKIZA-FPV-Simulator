@@ -876,7 +876,7 @@ struct Server {
       for (auto& [s, o] : players) n += o->sitl && o.get() != &p;
       real = n < cfg.sitlPlayers;
     }
-    if (real) f = std::make_unique<SitlFc>(cfg.sitlPath, cfg.dataDir + "/betaflight_base.cli", c.cli, r);
+    if (real) f = std::make_unique<SitlFc>(cfg.sitlPath, cfg.dataDir + "/betaflight_base.cli", np.config.cli, r);
     std::lock_guard<std::mutex> l(mu);
     p.cfg = c;
     p.params = np;

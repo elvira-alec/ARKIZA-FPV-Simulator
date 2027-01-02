@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
       c.s.pos = {0, 0, z};
       if (!sitl.empty()) {
         fc.reset();
-        fc = std::make_unique<SitlFc>(sitl, data + "/betaflight_base.cli", cfg.cli, rates);
+        fc = std::make_unique<SitlFc>(sitl, data + "/betaflight_base.cli", p.config.cli, rates);
       }
       return c;
     };

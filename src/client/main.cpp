@@ -84,6 +84,7 @@ struct Settings : fpv::Look {
   std::map<std::string, fpv::QuadConfig> builds;     // custom quads by name
   std::map<std::string, std::vector<int>> paintFor;  // colours of each quad
   std::map<std::string, int> tiltFor;                // camera tilt the pilot chose for each quad
+  std::map<std::string, int> tuneFor;                // and which of its PID tunes
   int arrows = 1, versus = 0;
   std::map<std::string, fpv::Rates> profiles;
   std::map<std::string, std::string> rateFor;             // quad -> rate profile
@@ -212,6 +213,7 @@ struct Settings : fpv::Look {
         }
       tiltFor = j.value("camera_tilt_for_quad", tiltFor);
       paintFor = j.value("colours_for_quad", paintFor);
+      tuneFor = j.value("tune_for_quad", tuneFor);
       if (j.contains("rate_profiles")) {
         profiles.clear();
         for (auto& [k, v] : j["rate_profiles"].items()) profiles[k] = fpv::ratesFromJson(v);
@@ -264,6 +266,7 @@ struct Settings : fpv::Look {
               {"controller", fc},
               {"camera_tilt_for_quad", tiltFor},
               {"colours_for_quad", paintFor},
+              {"tune_for_quad", tuneFor},
               {"profiles_version", 3},
               {"rates_for_quad", rateFor},
               {"pins", pins},
@@ -429,6 +432,8 @@ struct App {
     if (auto it = st.paintFor.find(st.quad); it != st.paintFor.end())
       for (size_t i = 0; i < c.paint.size() && i < it->second.size(); i++)
         c.paint[i] = fpv::clampv(it->second[i], 0, fpv::kPaints - 1);
+    if (auto it = st.tuneFor.find(st.quad); it != st.tuneFor.end())
+      c.tune = fpv::clampv(it->second, 0, std::max((int)c.tunes.size() - 1, 0));
     return c;
   }
   fpv::QuadConfig parts() {  // the chosen quad: a stock one, or one of the pilot's own
@@ -2203,6 +2208,7 @@ struct App {
     st.rateFor[n] = rates;
     st.tiltFor[n] = t;
     if (st.paintFor.count(from)) st.paintFor[n] = st.paintFor[from];
+    if (st.tuneFor.count(from)) st.tuneFor[n] = st.tuneFor[from];
     st.save();
   }
   void nextQuad(int r) { st.quad = quadAfter(st.quad, r); }
@@ -2328,6 +2334,8 @@ struct App {
       if (r == 2) return go(Screen::Rates);
       st.prof() = other(st.profiles, st.prof(), r);
     }
+    if (c.tunes.size() > 1 && (r = row(i++, y += d, "PID tune", c.tunes[c.tune].name, true)))
+      st.tuneFor[st.quad] = around(c.tune, r, (int)c.tunes.size()), st.save();
     const int coloured = (int)c.paint.size() - (int)std::count(c.paint.begin(), c.paint.end(), 0);
     if (row(i++, y += d, "Colours", coloured ? std::to_string(coloured) + " changed" : "as sold", false) == 2)
       return go(Screen::Paint);
@@ -2352,7 +2360,7 @@ struct App {
             } else
               ++it;
           }
-          st.builds.erase(old), st.rateFor.erase(old), st.tiltFor.erase(old), st.paintFor.erase(old);
+          st.builds.erase(old), st.rateFor.erase(old), st.tiltFor.erase(old), st.paintFor.erase(old), st.tuneFor.erase(old);
           st.save();
         }
       }
@@ -2361,7 +2369,7 @@ struct App {
     if (act == 3) {
       std::string old = st.quad;
       st.quad = c.preset;
-      st.builds.erase(old), st.rateFor.erase(old), st.tiltFor.erase(old), st.paintFor.erase(old);
+      st.builds.erase(old), st.rateFor.erase(old), st.tiltFor.erase(old), st.paintFor.erase(old), st.tuneFor.erase(old);
       st.save();
       sel = 0;
       return;

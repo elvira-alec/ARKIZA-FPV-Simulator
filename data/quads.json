@@ -193,22 +193,57 @@
     "set dterm_lpf1_dyn_max_hz = 172",
     "set dterm_lpf1_static_hz = 86",
     "set dterm_lpf2_static_hz = 172",
-    "set iterm_relax_cutoff = 5",
-    "set p_pitch = 54",
-    "set i_pitch = 97",
-    "set d_pitch = 45",
-    "set f_pitch = 86",
-    "set p_roll = 47",
-    "set i_roll = 84",
-    "set d_roll = 36",
-    "set f_roll = 75",
-    "set p_yaw = 47",
-    "set i_yaw = 84",
-    "set f_yaw = 75",
-    "set d_min_roll = 36",
-    "set d_min_pitch = 45",
-    "set tpa_rate = 70",
-    "set tpa_breakpoint = 1340"
+    "set feedforward_averaging = 2_POINT",
+    "set feedforward_smooth_factor = 65"
+   ],
+   "tunes": [
+    {
+     "name": "factory",
+     "cli": [
+      "set p_roll = 47",
+      "set i_roll = 84",
+      "set d_roll = 36",
+      "set f_roll = 75",
+      "set d_min_roll = 36",
+      "set p_pitch = 51",
+      "set i_pitch = 92",
+      "set d_pitch = 43",
+      "set f_pitch = 82",
+      "set d_min_pitch = 43",
+      "set p_yaw = 47",
+      "set i_yaw = 84",
+      "set d_yaw = 0",
+      "set f_yaw = 75",
+      "set d_min_yaw = 0",
+      "set iterm_relax_cutoff = 5",
+      "set tpa_rate = 70",
+      "set tpa_breakpoint = 1340"
+     ]
+    },
+    {
+     "name": "video review",
+     "cli": [
+      "set p_roll = 71",
+      "set i_roll = 115",
+      "set d_roll = 82",
+      "set f_roll = 153",
+      "set d_min_roll = 67",
+      "set p_pitch = 75",
+      "set i_pitch = 120",
+      "set d_pitch = 104",
+      "set f_pitch = 159",
+      "set d_min_pitch = 83",
+      "set p_yaw = 71",
+      "set i_yaw = 115",
+      "set d_yaw = 0",
+      "set f_yaw = 153",
+      "set d_min_yaw = 0",
+      "set iterm_relax_cutoff = 15",
+      "set tpa_rate = 65",
+      "set tpa_breakpoint = 1350",
+      "set thrust_linear = 20"
+     ]
+    }
    ],
    "source": "113.3 g with the O4 Pro, 168.3 g with the 580 mAh pack, hover at about 28 %, about 100 km/h: https://oscarliang.com/betafpv-pavo20-pro-ii-4s/ ; tune: https://support.betafpv.com/hc/en-us/articles/59491910094361 ; parts: https://betafpv.com/products/pavo20-pro-ii-brushless-whoop-quadcopter",
    "estimate": [

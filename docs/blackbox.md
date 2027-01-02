@@ -114,6 +114,15 @@ No public Betaflight log of this drone was found, so it was set against the load
 
 The drag was chosen for the top speed and the losses at part throttle (`ripple_a`) for the load curve. The propellers hang below the plate and blow freely, so they keep 92 % of the thrust of the stand, like an open quad, an ESTIMATE that fits the hover. The rest follows from the parts. PIDs, filters and throttle curve are those of the maker's file, in the built-in controller too. **Not checked with a log:** how fast the motors spool up, prop wash and drag when falling. A log of a real one settles these: `fpv_logfit`.
 
+Two PID tunes, both read from the Betaflight screens of a video review of the 4S: how the drone came, and what the reviewer tuned with PID Toolbox. The filters of the second were not shown, so it has those of the first (ASSUMPTION). Body rates while nothing is asked for, built-in controller (Betaflight SITL gives the same within 0.5 deg/s):
+
+| | factory | video review |
+|---|---|---|
+| throttle cut after 0.7 s at full, rms / peak | 10.5 / 25 deg/s | 4.6 / 12 deg/s |
+| full fall, then 70 % throttle, rms / peak | 8.1 / 28 deg/s | 5.5 / 17 deg/s |
+| full roll step: 90 % after, overshoot | 37 ms, none | 51 ms, 14 deg/s |
+| full pitch step: 90 % after, overshoot | 44 ms, none | 60 ms, 25 deg/s |
+
 ### Air left behind
 
 Nine TII flights with motion capture, the engine at the recorded places: the drones are in their own trail 2 % of the time at most. Over a whole flight the error of the up and down force stays the same. In the few moments inside the trail it is slightly larger in four flights and smaller in one, so no log confirms the trail yet. After a throttle cut the 5-inch shakes with 4.4 deg/s as before, the Seeker3 with 5.6 (5.3 before, logs 4.9 to 7.1).
