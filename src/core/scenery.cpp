@@ -702,6 +702,7 @@ const std::map<std::string, PropFn>& catalogue() {
         {"bando", bando},
         {"factory", factory},
         {"town2", town2},
+        {"neon", neon},
         {"aqueduct", aqueduct},
         {"frame_barn", frameBarn},
         {"henge", henge},

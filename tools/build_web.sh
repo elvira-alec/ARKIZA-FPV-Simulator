@@ -8,7 +8,7 @@ pids=()
 for f in rcore rshapes rtextures rtext rmodels raudio utils; do
   [ $o/r_$f.o -nt "$ray/src/$f.c" ] || { emcc -O2 -w -DPLATFORM_WEB -DGRAPHICS_API_OPENGL_ES2 -c "$ray/src/$f.c" -o $o/r_$f.o & pids+=($!); }; done
 for p in ${pids[@]+"${pids[@]}"}; do wait "$p"; done; pids=()
-src=(src/core/{components,world,route,scenery,buildings,landmarks,factory,town2,photograph,fc,sitl,physics}.cpp src/render/{scene,osd,real,things,relief,trim,picture}.cpp src/client/{main,input,audio,web,missions,story}.cpp)
+src=(src/core/{components,world,route,scenery,buildings,landmarks,factory,town2,neon,photograph,fc,sitl,physics}.cpp src/render/{scene,osd,real,things,relief,trim,picture}.cpp src/client/{main,input,audio,web,missions,story}.cpp)
 for f in "${src[@]}"; do
   t=$o/$(basename "$f" .cpp).o; if [ "$t" -nt "$f" ] && [ -z "$(find src VERSION -newer "$t" \( -name "*.h" -o -name VERSION \) | head -1)" ]; then continue; fi
   em++ "${flags[@]}" -c "$f" -o "$t" & pids+=($!)

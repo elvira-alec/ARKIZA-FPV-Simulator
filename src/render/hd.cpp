@@ -1284,7 +1284,7 @@ static bool begin(const Camera& c, int w, int h, const World& world) {
     o[0] = (float)a, o[1] = (float)b, o[2] = (float)c2, o[3] = (float)d;
   };
   set(fr.res, w, h, 1.0 / w, 1.0 / h);
-  set(fr.clip, 0, T.fogDist * 1.15, n, far_);
+  set(fr.clip, realMap(world) && T.night, T.fogDist * 1.15, n, far_);
   set(fr.terr, t4.half, t4.cell, t4.n, S.giHalf);
   set(fr.o1, S.o.shadows,
       S.o.textures ? (S.o.displacement == 0   ? 0
@@ -1405,7 +1405,7 @@ static void draw() {
     for (int i = 0; i < 5; i++) {
       const Tex& a = i ? S.bloom[i - 1] : S.col;
       target(S.fAny, S.bloom[i].id, S.bloom[i].w, S.bloom[i].h);
-      S.down.tex("uTex", 0, a.id), S.down.f("k", 1.f / a.w, 1.f / a.h, i ? 0.f : 1.35f, 1);
+      S.down.tex("uTex", 0, a.id), S.down.f("k", 1.f / a.w, 1.f / a.h, i ? 0.f : S.fr.clip[0] > 0 ? .55f : 1.35f, 1);
       full();
     }
     glEnable(GL_BLEND);
@@ -1431,7 +1431,7 @@ static void draw() {
   if (realMap(*S.world)) resolve.tex("uEye", 13, R.open.id);
   resolve.f("haze", frozen() ? 1.f : 0.f);
   resolve.f("veil", S.o.bloom * .02f), resolve.f("contact", S.o.shadows > 3);
-  resolve.f("k", S.o.ao ? 1.f : 0.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * .0011f,
+  resolve.f("k", S.o.ao ? 1.f : 0.f, S.o.rays && S.o.shadows ? 1.f : 0.f, S.o.bloom * (S.fr.clip[0] > 0 ? .0020f : .0011f),
             S.o.exposure * .0056f * gameEye(*S.world, S.dt));
   full();
   if (steady()) {
@@ -1684,7 +1684,7 @@ std::string hdGpu() {
 }
 bool hdHeavy() { return S.asked.frozen || S.asked.traced(); }
 bool hdPainted(const World& w) {
-  return !hdHeavy() || (!S.soft && S.uid == (renderOptions().game ? w.uid | 0x80000000u : w.uid));
+  return !hdHeavy() || (!S.soft && S.uid == (gameLooked(w) ? w.uid | 0x80000000u : w.uid));
 }
 // See ScenePrep. The options are those of a map behind the menu.
 static std::shared_ptr<ScenePrep> prepare() {
@@ -1698,7 +1698,8 @@ static std::shared_ptr<ScenePrep> prepare() {
     });
   p->gl.push_back([n = o.texSize] { materials(n); });
   realPrograms([&](std::function<void()> f) { p->gl.push_back(std::move(f)); });
-  p->work = [o, game = renderOptions().game](ScenePrep& s, const World& w) {
+  p->work = [o](ScenePrep& s, const World& w) {
+    const bool game = gameLooked(w);
     const Upload up{&s};
     auto look = game && !w.light.empty() ? std::make_shared<World>(gameLook(w)) : nullptr;
     const World& v = look ? *look : w;

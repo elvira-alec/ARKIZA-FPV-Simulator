@@ -72,6 +72,8 @@ struct Theme {
   V3 sun{0.5, 0.35, 0.6};
   double fogDist = 700, peaks = 1;
   double skySun = 0;  // photographic maps: where the sun stands in the picture of the sky, degrees
+  V3 sunLight{3.23, 2.87, 2.05};
+  bool night = false;  // the moon is its sun; signs and windows give their own light
 };
 // Photographic maps: scanned objects, painted walls and wild plants. The map files list them, tools/things.py makes them.
 enum Thing : uint8_t { tCar, tDrum, tDrumBlue, tTyre, tDesk, tChair, tShelf, tBarrier, tTrunk, kThings };
@@ -87,6 +89,20 @@ struct Decal {
   uint8_t kind;
   V3 pos, n;  // middle, and where the wall faces
   double h;
+};
+// Signs, shop windows and lamps: flat pictures that shine. Their cells lie in signs.jpg of the map, in this order, see tools/neon.py.
+enum Cell : uint8_t {
+  gRamen, gIzakaya, gKaraoke, gPharmacy, gDrone, gCafe, gGames, gParts, gHotel, gSushi,  // upright
+  gDistrict, gNoodles, gNeon, gRepair,                                                   // lying
+  gScreen0, gScreen1, gShopRamen, gShopMarket, gShopGames, gShopPub,
+  gWindow0, gDark0 = gWindow0 + 12, gDark3 = gWindow0 + 15, gDrinks, gCoffee, gLantern, gLamp, gStrip, gPoster, kCells
+};
+struct NeonSign {
+  uint8_t cell;
+  V3 pos, u, v;       // middle; to the right and up, half its size each
+  V3 light;           // how bright the picture is, by colour
+  float power = 0;    // light it throws on its surroundings, in the colours of its picture; 0: none
+  uint8_t flicker = 0;
 };
 struct Weeds {
   V3 c;
@@ -109,7 +125,8 @@ struct World {
   std::vector<Area> paved, built;  // photographic maps: asphalt, and houses with gravel around them
   std::vector<ThingAt> things;
   std::vector<Decal> decals;
-  std::vector<Weeds> weeds;  // besides those that grow on the ground by themselves
+  std::vector<Weeds> weeds;
+  std::vector<NeonSign> glows;  // besides those that grow on the ground by themselves
   std::string light;         // folder with the pictures of a photographic map, empty on all others
   double wear = 1;           // of a photographic map: 1 = left to rot for decades, 0 = new
   bool earth = false;        // bare soil instead of asphalt gives the ground its grain on weak computers

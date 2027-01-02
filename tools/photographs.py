@@ -63,6 +63,9 @@ gx, gy = (np.roll(soft, -1, 1) - np.roll(soft, 1, 1)), (np.roll(soft, -1, 0) - n
 relief = np.stack([.5 + gx * 1.2, .5 - gy * 1.2, .85 - soft * .6], -1)[512:1536, 512:1536]
 relief = np.roll(relief, (512, 512), (0, 1))
 save(Image.fromarray((np.clip(relief, 0, 1) * 255).astype(np.uint8)).resize((512, 512), Image.LANCZOS), 'sheet_n.jpg', 76, 0)
+if not SKY:  # tools/neon.py paints the night
+    print('total %.2f MB' % (total / 1e6))
+    raise SystemExit
 hdr = cv2.imread(get(f'HDRIs/hdr/4k/{SKY}_4k.hdr'), -1)[..., 2::-1].astype(np.float64)
 H, W = hdr.shape[:2]
 lum = hdr @ np.array([.2126, .7152, .0722])

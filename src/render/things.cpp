@@ -27,6 +27,17 @@ struct Light {
   double e[3] = {}, sun = 0;
 };
 }  // namespace
+std::vector<SignCell> signCells(const std::string& dir) {
+  std::ifstream f(dir + "/signs.txt");
+  std::vector<SignCell> o;
+  double x, y, a, b, c[3];
+  while (f >> x >> y >> a >> b >> c[0] >> c[1] >> c[2]) {
+    const double top = std::max({c[0], c[1], c[2], 1e-3}), e = .75;  // a little inside, or neighbours shine through from afar
+    o.push_back({(x + e) / 2048, (y + e) / 1024, (x + a - e) / 2048, (y + b - e) / 1024, {c[0] / top, c[1] / top, c[2] / top}});
+  }
+  if (o.size() != kCells) o.clear();
+  return o;
+}
 ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P, int detail) {
   ThingMesh m;
   std::ifstream f(w.light + "/../things/things.bin", std::ios::binary);
@@ -49,8 +60,11 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
     }
   }
   if (!f) return m;
+  const auto signs = w.glows.empty() ? std::vector<SignCell>{} : signCells(w.light);
+  const double tall = signs.empty() ? 1 : 2 / 3.;  // the signs take the last third of the picture
   auto put = [&](V3 p, V3 n, double u, double v, const Light& l, double k = 1) {
     ThingVtx x;
+    v *= tall;
     for (int i = 0; i < 3; i++) {
       x.p[i] = (float)p[i], x.n[i] = int8_t(std::lround(clampv(n[i], -1., 1.) * 127));
       x.e[i] = uint8_t(clampv(std::cbrt(l.e[i] * k / 3), 0., 1.) * 255 + .5);
@@ -132,6 +146,19 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
               r.v1 + (r.v0 - r.v1) * (j + cy[k]) / nz, l[k]);
       }
   }
+  // --- signs, windows and lamps with their own light
+  if (!signs.empty())
+    for (auto& g : w.glows) {
+      const SignCell& c = signs[g.cell];
+      const V3 n = norm(cross(g.u, g.v));
+      Light l;
+      for (int q = 0; q < 3; q++) l.e[q] = g.light[q];
+      for (int k : {0, 1, 2, 0, 2, 3}) {
+        const int r = k == 1 || k == 2, up = k > 1;
+        put(g.pos + g.u * (r * 2 - 1) + g.v * (up * 2 - 1), n, r ? c.u1 : c.u0, (2 + (up ? c.v0 : c.v1)) / 2, l);
+        m.v.back().n[3] = int8_t(-g.flicker);
+      }
+    }
   // --- plants: two or three crossed pictures each
   static const float grow[8] = {1.f, 2.6f, 1.7f, 1.6f, 1.6f, 1.2f, 1.3f, 2.6f};
   auto plant = [&](V3 p, int kind, double size, uint32_t s, const Light& l) {
@@ -158,7 +185,7 @@ ThingMesh thingMesh(const World& w, const RealLayout& L, const LightPictures& P,
     if (dry) return r < .45 ? 4 : r < .8 ? 3 : 6;
     return q < .30 ? 1 : q < .42 ? 5 : q < .66 ? 2 : q < .78 ? 4 : r < .3 ? 7 : r < .6 ? 6 : 3;
   };
-  const int tries = detail ? 11000 : 46000;
+  const int tries = w.theme.night ? 0 : detail ? 11000 : 46000;  // nothing wild grows in the middle of a city
   for (int i = 0; i < tries; i++) {
     const uint32_t s = uint32_t(i) + 1000;
     const double x = (hash01(s, 5, 71) * 2 - 1) * half, y = (hash01(s, 6, 71) * 2 - 1) * half;

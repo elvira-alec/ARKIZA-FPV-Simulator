@@ -518,6 +518,8 @@ World World::load(const std::string& path) {
       w.theme.fogDist = t.value("fog_dist", 700.0);
       w.theme.peaks = t.value("peaks", 1.0);
       w.theme.skySun = t.value("sky_sun_deg", 0.0);
+      w.theme.night = t.value("night", false);
+      if (t.contains("sun_light")) w.theme.sunLight = {t["sun_light"][0], t["sun_light"][1], t["sun_light"][2]};
     }
     w.theme.sun = norm(w.theme.sun);
     std::vector<Line> lines;

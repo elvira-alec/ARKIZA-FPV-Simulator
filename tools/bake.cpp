@@ -121,13 +121,13 @@ static int trace(V3 o, V3 d, double far_, double& dist, bool any) {
 }
 static std::vector<F3> E, gE;          // indirect light so far
 static std::vector<float> sunA, gSun;  // share of the sun
-static F3 sunCol{3.23f, 2.87f, 2.05f};
+static F3 sunCol{3.23f, 2.87f, 2.05f};  // the map may have another one
 static Picture none;
 static std::vector<float> pano;
 static int pw, ph;
 static double turn = 0;
 static F3 sky(V3 d) {
-  if (pw && d.z < 0) return {.20f, .21f, .13f};
+  if (pw && d.z < 0) return W.theme.night ? F3{.05f, .06f, .11f} : F3{.20f, .21f, .13f};
   if (pw) {
     double u = turn - std::atan2(d.y, d.x) / (2 * kPi), v = std::acos(clampv(d.z, -1., 1.)) / kPi;
     u -= std::floor(u);
@@ -212,6 +212,46 @@ static Got gather(V3 p, V3 n, int rays, Rng& r) {
   }
   return g;
 }
+// Signs and lamps, asked one by one: rays into the blue would hardly ever meet them.
+struct Lamp {
+  V3 p, u, v, n;
+  F3 c;
+  double area, r;
+};
+static std::vector<Lamp> lamps;
+static std::vector<int> lampsNear(V3 mid, double r) {  // those that can matter around a place
+  std::vector<int> o;
+  for (size_t i = 0; i < lamps.size(); i++) {
+    const double d = std::max(len(lamps[i].p - mid) - r - lamps[i].r, .3);
+    if (lum(lamps[i].c) * lamps[i].area / (kPi * d * d) > .0025) o.push_back((int)i);
+  }
+  return o;
+}
+static Got lampLight(V3 p, V3 n, const std::vector<int>& near_, int most, Rng& r) {
+  Got g;
+  for (int i : near_) {
+    const Lamp& l = lamps[i];
+    const V3 to = l.p - p;
+    const double d2 = dot(to, to) + l.area * .1;
+    if (dot(n, to) < -l.r || dot(l.n, to) > 0 || lum(l.c) * l.area / (kPi * d2) < .002) continue;
+    const double size = std::sqrt(l.area / d2);
+    const int k = std::max(1, std::min(most, int(most * size * 1.6) + 1));
+    const double j0 = r(), j1 = r();
+    for (int s = 0; s < k; s++) {
+      double a = (s + j0) / k, b = s * .6180339887 + j1;
+      b -= std::floor(b);
+      if (len(l.u) > len(l.v)) std::swap(a, b);  // the even steps along the long side
+      const V3 q = l.p + l.u * (b * 2 - 1) + l.v * (a * 2 - 1) + l.n * .02, v = q - p;
+      const double d = std::max(len(v), .05), c0 = dot(n, v) / d, c1 = -dot(l.n, v) / d;
+      if (c0 <= 0 || c1 <= 0) continue;
+      double t;
+      if (trace(p, v * (1 / d), d - .03, t, true) >= 0) continue;
+      const F3 c = l.c * float(std::min(c0 * c1 * l.area / (kPi * std::max(d * d, l.area * .05)), 1.) / k);
+      g.e = g.e + c, g.way += v * (lum(c) / d);
+    }
+  }
+  return g;
+}
 static float sunAt(V3 p, V3 n, int rays, Rng& r) {
   const V3 s = W.theme.sun;
   if (dot(n, s) <= .001) return 0;
@@ -261,6 +301,15 @@ static uint8_t by(double v) { return (uint8_t)clampv(std::lround(v * 255), 0L, 2
 int main(int argc, char** argv) {
   if (argc < 3) return fprintf(stderr, "usage: fpv_bake map.json out [rays] [panorama.pfm]\n"), 1;
   W = World::load(argv[1]);
+  sunCol = {(float)W.theme.sunLight.x, (float)W.theme.sunLight.y, (float)W.theme.sunLight.z};
+  if (const auto cells = signCells(W.light); !cells.empty())
+    for (auto& g : W.glows)
+      if (g.power > 0) {
+        const double* c = cells[g.cell].colour;
+        const V3 k = norm(cross(g.u, g.v));
+        const double top = std::max({g.light.x, g.light.y, g.light.z, 1e-6});
+        lamps.push_back({g.pos, g.u, g.v, k, {float(c[0] * g.light.x / top * g.power), float(c[1] * g.light.y / top * g.power), float(c[2] * g.light.z / top * g.power)}, 4 * len(g.u) * len(g.v), len(g.u) + len(g.v)});
+      }
   if (W.groundLight > 120) G = 2048;
   L = realLayout(W);
   const std::string out = argv[2];
@@ -342,6 +391,7 @@ int main(int argc, char** argv) {
       Rng r{uint32_t(i + pass * 77777) * 2654435761u + 13};
       const V3 nn = W.faces[c.face].n;
       std::vector<Got> g(size_t(c.w) * c.h);
+      const std::vector<int> lit = lampsNear(c.at(W, c.x + c.w / 2., c.y + c.h / 2.), std::hypot(c.w * c.du, c.h * c.dw) / 2);
       std::vector<char> ok(g.size(), 0);
       for (int y = 0; y < c.h; y++)
         for (int x = 0; x < c.w; x++) {
@@ -352,6 +402,10 @@ int main(int argc, char** argv) {
           if (pass == 2 && lum(o.e) < .08f) {  // dark corners get four times the rays: few of them find any light
             const Got m = gather(p, nn, k * 3, r);
             o = {o.e * .25f + m.e * .75f, o.way * .25 + m.way * .75};
+          }
+          if (!lit.empty()) {
+            const Got m = lampLight(p, nn, lit, pass == 2 ? (rays < 32 ? 3 : 12) : 2, r);
+            o.e = o.e + m.e, o.way += m.way;
           }
         }
       // Against the noise: neighbours are averaged, but only where they are about as bright, so shadows keep their edges.
@@ -388,11 +442,17 @@ int main(int argc, char** argv) {
     std::vector<char> there(half.size(), 0);
     parallel(g0, [&](int y) {
       Rng r{uint32_t(y + pass * 5555) * 2654435761u + 5};
+      std::vector<int> lit;
       for (int x = 0; x < g0; x++)
         for (int m = 0; m < H * H && !there[size_t(y) * g0 + x]; m++) {
           V3 p, nn;
           if (!ground(x * H + m % H, y * H + m / H, p, nn)) continue;
-          half[size_t(y) * g0 + x] = gather(p, nn, std::max(16, k / 2), r), there[size_t(y) * g0 + x] = 1;
+          Got& o = half[size_t(y) * g0 + x];
+          o = gather(p, nn, std::max(16, k / 2), r), there[size_t(y) * g0 + x] = 1;
+          if (lamps.empty()) continue;
+          if (x % 16 == 0 || lit.empty()) lit = lampsNear({((x / 16 * 16 + 8) / double(g0) * 2 - 1) * W.groundLight, p.y, 0}, 2.);
+          const Got a = lampLight(p, nn, lit, pass == 2 ? (rays < 32 ? 3 : 12) : 2, r);
+          o.e = o.e + a.e, o.way += a.way;
         }
     });
     parallel(G, [&](int y) {
@@ -456,7 +516,7 @@ int main(int argc, char** argv) {
           V3 nn;
           double deep;
           if (n.z < -.7 || p.z < W.ground(p.x, p.y) + .03 || W.contact(p, .03, nn, deep)) continue;
-          side[k] = side[k] + gather(p, n, rays * 2, tr).e, m++;
+          side[k] = side[k] + gather(p, n, rays * 2, tr).e + lampLight(p, n, lampsNear(p, .1), 12, tr).e, m++;
         }
         if (m) side[k] = side[k] * (1.f / m), all = all + side[k], ok[k] = true, got++;
       }

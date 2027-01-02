@@ -1009,7 +1009,8 @@ struct App {
         {"open", "Lighthouse Island"}, {"open2", "Lighthouse Island 2"}, {"park", "Castle Ruins"},
         {"park2", "Castle Ruins 2"},   {"race", "Alpine Valley"},        {"race2", "Alpine Valley 2"},
         {"site", "Construction Site"}, {"site2", "Construction Site 2"}, {"town", "Old Town"},
-        {"town2", "Old Town 2"},       {"bando", "Abandoned Factory"}};
+        {"town2", "Old Town 2"},       {"bando", "Abandoned Factory"},
+        {"neon", "Neon District"}};
     return m;
   }
   static std::string mapName(const std::string& id) { return mapNames().count(id) ? mapNames().at(id) : id; }
@@ -3172,7 +3173,7 @@ struct App {
          : st.gfx == fpv::kFrozen    ? "Ultra, painted while loading, so light to fly. Factory and maps with a 2."
                                      : "Sets everything below as well. Loads when you leave this menu."},
         {"Look", st.game ? "game" : "realistic", [&](int) { st.game = !st.game; },
-         "Photographs or painted. The five original maps always have the game look."},
+         "Photographs or painted. The five original maps are always painted, Neon District never."},
         {"Display", st.fullscreen ? "borderless, whole screen" : "window", [&](int) { st.fullscreen = !st.fullscreen; },
          "F11 or Alt+Enter also switches."},
         {"Screen or goggles", screenName(st.screen),

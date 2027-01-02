@@ -111,7 +111,9 @@ const Paint kPaint[kPaints] = {{"as sold", {}},
                                {"olive", {102, 110, 60}},
                                {"coral", {255, 116, 100}}};
 static RenderOptions gOpt;
-void setRenderOptions(const RenderOptions& o) { gOpt = o; }
+static std::atomic<bool> gPaintedLook{false};  // what the pilot wants; gOpt.game is what the map on the screen gets
+void setRenderOptions(const RenderOptions& o) { gOpt = o, gPaintedLook = o.game; }
+bool gameLooked(const World& w) { return gPaintedLook && !w.theme.night; }
 const RenderOptions& renderOptions() { return gOpt; }
 Camera fpvCamera(const V3& pos, Quat q, const QuadParams& p, double tilt, double fov) {
   double t = (tilt < 0 ? p.config.cameraTilt : tilt) * kPi / 180;
@@ -854,6 +856,7 @@ static World gOwn;
 static uint32_t gOwnOf = 0;
 static const World& painted(const World& w) {  // kept until another map or the other look is wanted
   World& own = gOwn;
+  gOpt.game = gameLooked(w);
   uint32_t& of = gOwnOf;
   if (!gOpt.game || w.light.empty()) {
     if (of) own = {}, of = 0;
@@ -866,7 +869,8 @@ std::shared_ptr<ScenePrep> newScene() {
   if (gHooks.prepare)
     if (auto p = gHooks.prepare()) return p;
   auto p = std::make_shared<ScenePrep>();
-  p->work = [game = gOpt.game](ScenePrep& s, const World& w) {
+  p->work = [](ScenePrep& s, const World& w) {
+    const bool game = gameLooked(w);
     const Upload up{&s};
     auto look = game && !w.light.empty() ? std::make_shared<World>(gameLook(w)) : nullptr;
     const World& v = look ? *look : w;

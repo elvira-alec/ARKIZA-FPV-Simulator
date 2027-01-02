@@ -171,7 +171,7 @@ int main(int argc, char** argv) {
   for (auto& m : medals) ranks.insert(m.value("rank", 0));
   check(ranks.size() == medals.size() && !ranks.empty() && *ranks.begin() == 1 && *ranks.rbegin() == (int)ranks.size(),
         "medals.json: ranks are not 1, 2, 3 ...");
-  for (const char* id : {"race", "park", "open", "site", "town", "bando", "site2", "town2", "park2", "race2", "open2"}) {
+  for (const char* id : {"race", "park", "open", "site", "town", "bando", "site2", "town2", "park2", "race2", "open2", "neon"}) {
     if (!only.empty() && only != id) continue;
     const World whole_ = World::load(data + "/maps/" + id + ".json");
     std::vector<World> worlds{whole_};  // then every course that can be flown backwards, alone

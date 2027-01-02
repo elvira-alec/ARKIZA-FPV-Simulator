@@ -12,6 +12,8 @@ struct LowVtx {
 struct LowMap {
   uint32_t uid = 0;
   bool ok = false;
+  unsigned newThings = 0;  // its picture of objects, when it needs another one
+  bool tall = false;       // with signs below
   unsigned tex[kReals] = {}, detail = 0, light = 0, ground = 0, sky = 0;
   struct Buf {
     unsigned vao = 0, vbo = 0;
@@ -27,7 +29,7 @@ struct LowMap {
   double open = 0, want = 0, look = 0, last = 0;  // how bright the view is, as a logarithm
   bool start = true;
   void free() {
-    for (unsigned* t : {&detail, &light, &ground, &sky})
+    for (unsigned* t : {&detail, &light, &ground, &sky, &newThings})
       if (*t) rlUnloadTexture(*t), *t = 0;
     for (unsigned& t : tex)
       if (t) rlUnloadTexture(t), t = 0;
@@ -39,10 +41,10 @@ struct LowMap {
 };
 static struct : LowMap {
   unsigned shader = 0, thing = 0, thingTex = 0, white = 0;
+  bool thingTall = false;
   int mvp, eye, fog, params, tmvp, teye, tfog, tparams;
 } gR;
 constexpr double kLowLight = 5;  // brightest value of the folded light
-const V3 kLowSun{3.23, 2.87, 2.05};
 double sunShare(int v) { return clampv((v - 18) / 225., 0., 1.); }  // JPEG leaves a little noise where there is none
 double toLight(int v) { return std::pow(v / 255.0, 2.2); }
 void lowLayout(unsigned vbo) {
@@ -111,10 +113,10 @@ void lowShader() {
        "params.y,(1.0-exp(-q*q))*params.z);gl_Position=mvp*vec4(d,1.0);}";
   // Colours are squared instead of raised to 2.2, the curve at the end answers with film-like contrast and undoes it.
   f += "IN vec2 t;IN vec2 l;IN vec4 c;uniform vec4 fog;uniform sampler2D texture0;uniform sampler2D uLight;"
-       "void main(){vec3 a=texture(texture0,t).rgb,e=texture(uLight,l).rgb;vec3 x=mix(a*a*c.rgb*e*e*e,fog.rgb,c.a)*fog.a;"
+       "void main(){vec3 a=texture(texture0,t).rgb,e=texture(uLight,l).rgb;vec3 x=mix(a*a*c.rgb*e*e*e,fog.rgb,c.a)*abs(fog.a);float n=step(fog.a,0.0);"
        "x=max(x-0.004,0.0);x=x*(6.2*x+0.5)/(x*(6.2*x+1.7)+0.06);"
        "float h=max(x.r,max(x.g,x.b)),s=(h-min(x.r,min(x.g,x.b)))/(h+0.02),l=dot(x,vec3(0.21,0.72,0.07));"  // as pale as life, like grade() of the other levels
-       "float b=clamp((x.b-x.r)*3.0,0.0,1.0);x=mix(vec3(l),x,max(0.55+0.36*s,0.86*b))*(1.0+0.14*l+0.10*b);COL=vec4(x,1.0);}";
+       "float b=clamp((x.b-x.r)*3.0,0.0,1.0);x=mix(vec3(l)*mix(vec3(1.0),vec3(0.80,0.95,1.35),n),x,mix(max(0.55+0.36*s,0.86*b),0.70+0.35*smoothstep(0.1,0.5,h),n))*(1.0+(0.14*l+0.10*b)*(1.0-n));COL=vec4(x,1.0);}";
   gR.shader = rlLoadShaderCode(v.c_str(), f.c_str());
   gR.mvp = rlGetLocationUniform(gR.shader, "mvp"), gR.eye = rlGetLocationUniform(gR.shader, "eye");
   gR.fog = rlGetLocationUniform(gR.shader, "fog"), gR.params = rlGetLocationUniform(gR.shader, "params");
@@ -172,7 +174,7 @@ bool lowMake(const World& w, bool game, const Upload& up) {
       const ThingVtx& a = m.v[i];
       LowVtx& o = v[i];
       const V3 n{a.n[0] / 127., a.n[1] / 127., a.n[2] / 127.};
-      const double s = a.e[3] / 255. * std::max(0., dot(n, w.theme.sun)), sun[3] = {kLowSun.x, kLowSun.y, kLowSun.z};
+      const double s = a.e[3] / 255. * std::max(0., dot(n, w.theme.sun)), sun[3] = {w.theme.sunLight.x, w.theme.sunLight.y, w.theme.sunLight.z};
       for (int q = 0; q < 3; q++) {
         o.p[q] = a.p[q];
         const double e = a.e[q] / 255.;
@@ -183,15 +185,17 @@ bool lowMake(const World& w, bool game, const Upload& up) {
     lowCells(n.things, v, 0, (int)v.size(), w.terrain.half);
     const bool any = !v.empty();
     mesh(&LowMap::things, std::move(v));
-    if (!gR.thingTex && any)
+    n.tall = !w.glows.empty();
+    if (any)
       if (Picture c = thingPicture(dir))
-        up([c = std::move(c)] {
-          if (gR.thingTex) return;
-          gR.thingTex = rlLoadTexture(c.px.data(), c.w, c.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+        up([n_, c = std::move(c)] {
+          if (gR.thingTex && gR.thingTall == n_->tall) return;
+          unsigned& to = n_->newThings;
+          to = rlLoadTexture(c.px.data(), c.w, c.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
           int k = 1;
-          rlGenTextureMipmaps(gR.thingTex, c.w, c.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, &k);
-          rlTextureParameters(gR.thingTex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
-          rlTextureParameters(gR.thingTex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR);
+          rlGenTextureMipmaps(to, c.w, c.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, &k);
+          rlTextureParameters(to, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
+          rlTextureParameters(to, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR);
         });
   }
   if (lp.w != L.w || lp.h != L.h || wp.px.size() != lp.px.size()) return false;
@@ -199,7 +203,7 @@ bool lowMake(const World& w, bool game, const Upload& up) {
   for (int i = 0; i < 256; i++) cube[i] = i / 255. * (i / 255.) * (i / 255.) * 3;
   for (int i = 0; i < 4096; i++) curve[i] = std::cbrt(i / 4095.) * 255 + .5;
   auto pack = [&](double v) { return uint8_t(curve[clampv(int(v / kLowLight * 4095), 0, 4095)]); };
-  const double sunK[3] = {kLowSun.x, kLowSun.y, kLowSun.z};
+  const double sunK[3] = {w.theme.sunLight.x, w.theme.sunLight.y, w.theme.sunLight.z};
   for (auto& c : L.charts) {
     if (up.stopped()) return true;
     const Face& F = w.faces[c.face];
@@ -407,6 +411,10 @@ bool lowMake(const World& w, bool game, const Upload& up) {
   up.take([n_] {
     gR.free();
     static_cast<LowMap&>(gR) = std::move(*n_);
+    if (gR.newThings) {
+      if (gR.thingTex) rlUnloadTexture(gR.thingTex);
+      gR.thingTex = gR.newThings, gR.newThings = 0, gR.thingTall = gR.tall;
+    }
     *n_ = {};
     gR.ok = true;
   });
@@ -447,14 +455,14 @@ void lowDraw(const World& w) {
     gR.want = sum / 24;
   }
   gR.open += (gR.want - gR.open) * (gR.start ? 1 : 1 - std::exp(-dt * 3.5)), gR.start = false;
-  const float bright = (float)std::min(8., .33 * std::exp(-.5 * gR.open + .7 * std::max(0., -3.2 - gR.open)));  // fitted to the level High on six maps
+  const float bright = w.theme.night ? 2.3f : (float)std::min(8., .33 * std::exp(-.5 * gR.open + .7 * std::max(0., -3.2 - gR.open)));  // fitted to the level High on six maps
   rlEnableShader(gR.shader);
   Matrix M{};
   const float* d = gMvp;
   M.m0 = d[0], M.m1 = d[1], M.m2 = d[2], M.m3 = d[3], M.m4 = d[4], M.m5 = d[5], M.m6 = d[6], M.m7 = d[7];
   M.m8 = d[8], M.m9 = d[9], M.m10 = d[10], M.m11 = d[11], M.m12 = d[12], M.m13 = d[13], M.m14 = d[14], M.m15 = d[15];
   rlSetUniformMatrix(gR.mvp, M);
-  const float fog[4] = {gR.haze[0], gR.haze[1], gR.haze[2], bright};
+  const float fog[4] = {gR.haze[0], gR.haze[1], gR.haze[2], w.theme.night ? -bright : bright};
   rlSetUniform(gR.fog, fog, RL_SHADER_UNIFORM_VEC4, 1);
   auto set = [&](V3 e, double dist, double mul, double most) {
     const float a[3] = {(float)e.x, (float)e.y, (float)e.z}, p[4] = {(float)dist, (float)mul, (float)most, 0};

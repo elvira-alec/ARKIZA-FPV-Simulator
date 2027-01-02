@@ -25,13 +25,35 @@ inline const char* kThaw = R"(
 uniform sampler2DArray uIce,uTone;
 vec3 thaw(float y,vec2 q){vec3 c=vec3(q.x,max(1.-q.x-q.y,0.),q.y);return c*(y*y*y*4./max(lum(c),.01));}
 )";
+// Signs that a wet street mirrors, worked out instead of traced: the nearest rectangles of light, blurred by the way to them.
+inline const char* kSigns = R"(
+uniform vec4 nP[16],nU[16],nC[16],nT[16];uniform int nN; // middle and half height, half width with its direction, brightness and share, place in the picture
+#ifndef TRACED
+uniform sampler2D nTex;
+#endif
+float pools(vec2 p,float ht){return texture(uNoise,p*.045+.6).g*.62+texture(uNoise,p*.17+.1).r*.26-ht*.20;} // water after the rain fills the joints first
+vec3 signs(vec3 p,vec3 R,float rough){vec3 c=vec3(0);
+ for(int i=0;i<nN;i++){vec3 u=nU[i].xyz,to=nP[i].xyz-p;float w=nU[i].w;vec3 n=vec3(u.y,-u.x,0.);float a=dot(R,n),b=dot(to,n);if(b>=-.02||a>-.01)continue;float t=b/a;if(t>70.)continue;
+  vec3 h=R*t-to;float s=.03+t*rough*.55,z=.04+t*rough*1.5;vec2 k=smoothstep(vec2(w+s,nP[i].w+z),vec2(max(w-s,0.),max(nP[i].w-z,0.)),abs(vec2(dot(h,u),h.z)));
+  vec3 q=vec3(1.);
+#ifndef TRACED
+  vec2 m=clamp(vec2(dot(h,u)/w,-h.z/nP[i].w)*.5+.5,.03,.97);vec2 r=nT[i].zw-nT[i].xy; // the sign itself, letters and all, softer the farther it is
+  q=textureLod(nTex,nT[i].xy+r*m,clamp(log2(max(s*r.x*2048./w*.7,1.)),0.,5.)).rgb;
+#endif
+  c+=nC[i].rgb*q*(k.x*k.y*nC[i].a*min(1.,w/(w+s*.5))*min(1.,nP[i].w/(nP[i].w+z*.5))*(1.-t/70.));}
+ return c;}
+float lower(vec3 wp,float z){return mix(1.,mix(smoothstep(.15,.70,z),1.,smoothstep(9.,14.,wp.z)),clip.x);}
+float street(vec2 p,float ht){return smoothstep(.44,.50,pools(p,ht));}
+vec3 gleam(vec3 wp,vec3 V,vec3 n,float wet){ // wet: 0 damp asphalt, 1 standing water
+ vec3 R=reflect(-V,normalize(mix(n,vec3(0.,0.,1.),.55)));R.z=abs(R.z);float f=pow(1.-clamp(V.z,.02,1.),4.);return signs(wp,R,mix(.16,.012,wet))*mix(.12+.60*f,.34+1.00*f,wet);}
+)";
 // Shared by walls and ground.
 inline const char* kRealLight = R"(
 uniform sampler2DArray rA,rN;uniform sampler2D rL,rW,rSky;uniform float rTurn,rFar;
 uniform float TL[13];uniform float rWear,rDado;
 const float DEP[13]=float[13](.012,.022,.022,.007,.016,.003,.045,.010,.004,.012,.05,.016,.05);
 const float RG[13]=float[13](.86,.80,.88,.62,.90,.72,.60,.85,.28,.92,.92,.84,.95);
-vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);} // some light always finds its way in
+vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*mix(vec3(1.03,1.,.95),vec3(.86,.96,1.20),clip.x),e,smoothstep(.01,.12-.08*clip.x,l))+mix(vec3(.012,.0115,.0105),vec3(.008,.012,.022),clip.x);} // some light always finds its way in
 vec3 skyAt(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,-1.,1.))/PI*16./9.;vec3 c=textureLod(rSky,vec2(u,min(v,.93)),l).rgb;return c*c*4.;}
 #ifdef TRACED
 float gOwn=1.; // sun that the relief leaves to itself
@@ -48,18 +70,18 @@ vec2 dig(vec2 u,float L,vec3 v,float dep,float d,vec2 dx,vec2 dy){ // relief: ma
  for(float i=0.;i<n;i++){k=textureGrad(rN,vec3(q,L),dx,dy).b;if(k>=h)break;ph=h;pk=k;q+=st;h-=dh;}
  float a=k-h,b=ph-pk;return a<0.?q:q-st*clamp(a/max(a+b,1e-3),0.,1.);}
 #ifdef TRACED
-float pools(vec2 p,float ht){return texture(uNoise,p*.045+.6).g*.62+texture(uNoise,p*.17+.1).r*.26-ht*.20;} // water after the rain fills the joints first
 float own(vec2 u,float L,vec3 l,float dep,float h,float d,vec2 dx,vec2 dy){ // from the bottom of a joint towards the sun: does the next stone hide it
  float f=sat((20.-d)/8.)*step(57.,o1.y);if(f<=0.||l.z<.04)return 1.;vec2 st=l.xy/l.z*dep*(1.-h);st*=min(1.,.09/max(length(st),1e-5));float s=0.,j=igt(gl_FragCoord.xy);
  for(int i=0;i<10;i++){float k=(float(i)+j+.3)/10.;s=max(s,(textureGrad(rN,vec3(u+st*k,L),dx,dy).b-h-(1.-h)*k-.03)*(1.-k*.6));}return 1.-f*sat(s*7.);}
 #endif
+float above(vec3 wp,float z){return mix(1.,mix(smoothstep(.15,.70,z),1.,smoothstep(9.,14.,wp.z)),clip.x);} // down in the streets houses hide the lower sky
 vec4 shine(vec3 wp,vec3 N,vec3 g,vec3 V,vec3 T,vec3 B,vec3 alb,vec3 n,float rough,float f0,float cav,vec3 E,vec2 way,float baked,float open){
  float lit=clamp(g.z+dot(g.xy,way)*1.5,.22,2.);vec3 ind=E*lit*cav;
  float nl=max(dot(n,sun.xyz),0.),vis=dot(N,sun.xyz)>.01?sunReal(wp,N,baked):0.;vec3 S=sunCol.rgb*vis;
  vec3 H=normalize(V+sun.xyz);float nh=max(dot(n,H),0.),nv=clamp(dot(n,V),.02,1.),a=max(rough*rough,.02),D=nh*nh*(a*a-1.)+1.;
  vec3 c=alb*S*nl+S*nl*min(a*a/(PI*D*D)*(f0+(1.-f0)*pow(sat(1.-dot(H,V)),5.))/(4.*mix(nv,1.,a)*mix(max(nl,.02),1.,a)+.02),12.);
  vec3 R=reflect(-V,n);float fr=(f0+(1.-f0)*pow(1.-nv,5.))*pow(1.-rough*.92,1.7);
- vec3 rc=mix(E*.8,skyAt(vec3(R.xy,abs(R.z)),1.+rough*7.),open);
+ vec3 rc=mix(E*mix(.16,.8,above(wp,abs(R.z))),skyAt(vec3(R.xy,abs(R.z)),1.+rough*7.),open*above(wp,abs(R.z)));
 #ifdef TRACED
  return gloss(ind*alb,ind,rc,c,n,N,rough,fr*cav);
 #endif
@@ -119,7 +141,8 @@ void main(){
  if(wall){float up=wp.z-ground(wp.xy);alb*=mix(vec3(.50,.48,.44),vec3(1.),smoothstep(-.05,.55+.7*big.r,up+.25*(fine.r-.5)));} // damp and dirt where it stands on the ground
 #endif
  if(o4.x>.5&&li==1&&!wall&&N.z>0.){ // puddles, where the roof lets the rain in
-  float p=texture(uNoise,wp.xy*.052+.21).r*.7+mid.r*.25-ht*.10;wet=smoothstep(.505,.55,p);}
+  float p=texture(uNoise,wp.xy*.052+.21).r*.7+mid.r*.25-ht*.10;wet=smoothstep(.505,.55,p);
+  if(clip.x>.5){float sky_=sat(lum(lit3(texture(rL,lm).rgb))*6.-.3);wet=street(wp.xy,ht)*sky_;alb*=mix(1.,.62,sky_);rough=mix(rough,.5,sky_);}}
 #ifdef TRACED
  if(o5.z>0.&&N.z>.2&&li!=5&&li!=6&&li!=7){float sky=sat(lum(lit3(texture(rL,lm).rgb))*2.-.5)*o5.z,po=N.z>.98?smoothstep(.50-.22*o5.z,.56-.22*o5.z,pools(wp.xy,ht))*step(.01,sky):0.;
   alb*=mix(1.,.72,sky);rough=mix(rough,min(rough,.50),sky);wet=max(wet,po);}
@@ -135,11 +158,11 @@ void main(){
 #endif
  vec3 E=lit3(texture(rL,lm).rgb);vec3 W=texture(rW,lm).rgb;float cav=mix(1.,.62+.38*smoothstep(.0,.55,ht),1.-wet);
  float open=sat(lum(E)*1.3-.25)*step(-.2,N.z);
- o=shine(wp,N,gn,V,T,B,alb,n,rough,f0,cav,E,W.xy*2.-1.,W.b,open);}
+ o=shine(wp,N,gn,V,T,B,alb,n,rough,f0,cav,E,W.xy*2.-1.,W.b,open);if(nN>0&&li==1&&N.z>.9)o.rgb+=gleam(wp,V,n,wet);}
 )";
 inline const char* kThingV = R"(
 layout(location=0) in vec3 aP;layout(location=1) in vec4 aN;layout(location=2) in vec2 aUv;layout(location=3) in vec4 aE;out vec3 wp;out vec3 vn;out vec2 uv;out vec4 le;out float leaf;invariant gl_Position;
-void main(){wp=aP;vn=aN.xyz;uv=aUv;le=aE;leaf=aN.w;gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
+void main(){wp=aP;vn=aN.xyz;uv=aUv;le=aE;leaf=max(aN.w,0.);if(aN.w<0.){float s=-aN.w*127.,a=eye.w*9.+s*3.7;le.rgb*=mix(.42,1.,step(.16,fract(sin(floor(a))*437.5)))*(fract(eye.w*.11+s*.37)<.10?.35:1.);}gl_ClipDistance[0]=aP.z-sun.w+.02;gl_Position=vp*vec4(turned(aP)-eye.xyz,1.);}
 )";
 inline const char* kThingF = R"(
 in vec3 wp;in vec3 vn;in vec2 uv;in vec4 le;in float leaf;out vec4 o;uniform sampler2D uThing;
@@ -175,11 +198,12 @@ void main(){
 #ifdef TRACED
  if(o5.z>0.){float hard=sat(1.-k.b*1.6)*(1.-snow)*sat(N.z*20.-18.6);wet=max(wet,hard*mix(.55,1.,k.x)*smoothstep(.50-.22*o5.z,.56-.22*o5.z,pools(p,ht)));damp=max(damp,hard*o5.z);rough=mix(rough,min(rough,.48),hard*o5.z);}
 #endif
+ if(clip.x>.5){float hard=sat(1.-k.b*1.6);wet=max(wet,hard*street(p,ht));damp=max(damp,hard*.8);rough=mix(rough,.5,hard);}
  alb*=mix(1.,.55,damp);rough=mix(rough,.05,wet);g*=1.-wet;
  vec3 gn=normalize(vec3(clamp(g,-.9,.9),1.));vec3 n=normalize(T*gn.x+B*gn.y+N*gn.z);
  vec2 l=p/rGl*.5+.5;float out_=smoothstep(rGl-8.,rGl-1.,max(abs(p.x),abs(p.y)));vec3 E=texture(rL,clamp(l,.004,.996)).rgb;E=lit3(E);vec3 W=texture(rW,clamp(l,.004,.996)).rgb;
  E=mix(E,rEdge,out_);W=mix(W,vec3(.5,.5,1.),out_);
- o=shine(wp,N,gn,V,T,B,alb,n,rough,mix(.035,.022,wet),mix(1.,.55+.45*smoothstep(0.,.5,ht),1.-wet),E,W.xy*2.-1.,W.b,1.);}
+ o=shine(wp,N,gn,V,T,B,alb,n,rough,mix(.035,.022,wet),mix(1.,.55+.45*smoothstep(0.,.5,ht),1.-wet),E,W.xy*2.-1.,W.b,1.);if(nN>0)o.rgb+=gleam(wp,V,n,wet)*sat(1.-k.b*2.);}
 )";
 // Meadow of thin blades. It takes colour and light from the ground it stands on, so that it has no border far away.
 inline const char* kRealGrassV = R"(
@@ -188,7 +212,7 @@ layout(location=0) in vec3 aP;layout(location=1) in vec3 aUv;layout(location=2) 
 uniform vec4 wash; // under the drone: place, strength
 #endif
 uniform vec4 tile;uniform sampler2D rCover,rL,rW;uniform vec3 rMean[13];uniform float rLush,rGl;out vec3 wp;out vec3 vn;out vec3 uv;flat out vec3 vc;flat out vec4 ve;
-vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);}
+vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*mix(vec3(1.03,1.,.95),vec3(.86,.96,1.20),clip.x),e,smoothstep(.01,.12-.08*clip.x,l))+mix(vec3(.012,.0115,.0105),vec3(.008,.012,.022),clip.x);}
 void main(){vec2 o=tile.xy+iP.xy;vec4 s=textureLod(rCover,o/terr.x*.5+.5,0.);float d=distance(o,eye.xy),big_=textureLod(uNoise,o*.021,0.).r,mid_=textureLod(uNoise,o*.13+.2,0.).g,tall=textureLod(uNoise,o*.043+.6,0.).b;
  float k=sat((tile.z-d)/(tile.z*.35))*step(.45+.3*fract(iP.z*7.3),min(s.b,textureLod(uSplat,o/terr.x*.5+.5,0.).g)*(1.-s.r));float z=ground(o);
  if(k<=.01||z<sun.w+.15||max(abs(o.x),abs(o.y))>rGl-3.){gl_Position=vec4(2.,2.,2.,1.);return;}
@@ -248,13 +272,13 @@ void main(){vec3 V=eyeM()-wp;float d=length(V);V/=d;vec3 N=normalize(vn);vec2 p=
 inline const char* kRealSkyF = R"(
 in vec2 t;out vec4 o;
 void main(){vec4 q=ivp*vec4(t*2.-1.,1.,1.);vec3 d=normalize(q.xyz/q.w);if(o3.z>.5)d.z=-d.z;vec3 c=skyAt(d,0.);c=mix(fogCol.rgb,c,smoothstep(-.05,-.004,d.z));
- c+=sunCol.rgb*smoothstep(.99990,.99996,dot(d,sun.xyz))*30.;o=vec4(c,0.);}
+ c+=sunCol.rgb*smoothstep(.99990,.99996,dot(d,sun.xyz))*30.*(1.-clip.x);o=vec4(c,0.);}
 )";
 // The camera opens up in the dark like every FPV camera: one pixel that follows the brightness of the picture.
 inline const char* kRealEyeF = R"(
 in vec2 t;out vec4 o;uniform sampler2D uCol;
 void main(){float s=0.,w=0.;for(int i=0;i<64;i++){vec2 u=fract(vec2(float(i)+.5,float(i)*24.+.5)/vec2(64.,39.)+eye.w*vec2(.37,.61));float k=1.2-dot(u-.5,u-.5)*2.;s+=log(clamp(lum(textureLod(uCol,u,0.).rgb),.002,4.))*k;w+=k;}
- o=vec4(clamp(pow(.225/exp(s/w),.86),.95,22.));}
+ o=vec4(clamp(pow(.225/exp(s/w),.86)*mix(1.,.62,clip.x),.95,22.));}
 )";
 // A pane that nobody can fly through: the sky in the glass, and behind it a dim room with curtains.
 inline const char* kPaneV = R"(
@@ -303,6 +327,8 @@ struct RealMapGL {  // of one map
   std::shared_ptr<std::vector<IceSpot>> spots;
   std::vector<ReliefCell> cells;
   Tex light, way, gLight, gWay, cover, pano;
+  Tex newThings;      // the picture of its objects, when it needs another one than the map before
+  bool tall = false;  // with signs below
   float mean[13][3] = {}, edge[3] = {};
   float skyTop[3] = {}, skyLow[3] = {}, fog[3] = {};
   float turn = 0, wear = 1, dado = 1, tile[13] = {};
@@ -315,7 +341,7 @@ struct RealMapGL {  // of one map
     land.clear(), cells.clear(), tn = solid = gn = 0;
   }
   void free() {
-    freeShapes();
+    freeShapes(), drop(newThings);
     for (GLuint* t : {&colour, &relief, &ice, &tone}) glDeleteTextures(1, t), *t = 0;
     size = 0, uid = 0, iced = thin = false, dir.clear(), keep = {}, keepL = {}, spots.reset();
   }
@@ -324,6 +350,7 @@ struct RealGL : RealMapGL {
   Prog wall, ground, sky, eye, thing, far_, grass, pane;
   Prog traced[5];  // wall, thing, ground, land and grass again, for hd_trace.h
   Tex things;
+  bool thingsTall = false;
   Tex open;  // how far the camera has opened up
   bool fresh = true;
   bool noIce = false;  // no room for it on this graphics card
@@ -354,14 +381,14 @@ void realPrograms(F each) {
     for (size_t q; (q = v.find("gl_FragCoord")) != std::string::npos;) v.replace(q, 12, "vec4(0.)");
     return v;
   }();
-  each([] { if (!R.ground.id) R.ground = link(VC + kRealGroundV, C + kRealSun + kRealLight + kRealGroundF); });
-  each([] { if (!R.thing.id) R.thing = link(VC + kThingV, C + kRealSun + kRealLight + kThingF); });
+  each([] { if (!R.ground.id) R.ground = link(VC + kRealGroundV, C + kRealSun + kSigns + kRealLight + kRealGroundF); });
+  each([] { if (!R.thing.id) R.thing = link(VC + kThingV, C + kRealSun + kSigns + kRealLight + kThingF); });
   each([] { if (!R.grass.id) R.grass = link(VC + kRealGrassV, C + kRealSun + kRealGrassF); });
   each([] { if (!R.eye.id) R.eye = link(kFull, C + kRealEyeF), R.open = tex(1, 1, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false); });
-  each([] { if (!R.far_.id) R.far_ = link(VC + kRealFarV, C + kRealSun + kRealLight + kRealFarF); });
+  each([] { if (!R.far_.id) R.far_ = link(VC + kRealFarV, C + kRealSun + kSigns + kRealLight + kRealFarF); });
   each([] { if (!R.sky.id) R.sky = link(kFull, C + kRealSun + kRealLight + kRealSkyF); });
   each([] { if (!R.pane.id) R.pane = link(VC + kPaneV, C + kRealSun + kRealLight + kPaneF); });
-  each([] { if (!R.wall.id) R.wall = link(VC + kRealV, C + kRealSun + kRealLight + kRealF); });
+  each([] { if (!R.wall.id) R.wall = link(VC + kRealV, C + kRealSun + kSigns + kRealLight + kRealF); });
 }
 using Real = std::shared_ptr<RealMapGL>;
 // A large block of corners goes over in parts of four megabytes.
@@ -517,10 +544,11 @@ void realMake(const World& w, const HdOptions& o, bool photos, const Real& to, c
   n.tn = (int)tm.v.size(), n.solid = tm.solid;
   if (!step(.85)) return;
   bigBuffer(up, to, &RealMapGL::tvao, &RealMapGL::tvbo, std::move(tm.v), thingAttribs);
-  if (n.tn && !R.things.id)
-    up([c = thingPicture(dir)] {
-      if (R.things.id) return;
-      R.things = tex(c.w, c.h, GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE, c.px.data(), true, false);
+  n.tall = !w.glows.empty();
+  if (n.tn && (!R.things.id || R.thingsTall != n.tall))
+    up([to, c = thingPicture(dir)] {
+      if (R.things.id && R.thingsTall == to->tall) return;
+      to->newThings = tex(c.w, c.h, GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE, c.px.data(), true, false);
       glGenerateMipmap(GL_TEXTURE_2D);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR),
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 5);
@@ -579,6 +607,7 @@ void realTake(RealMapGL& n) {
   R.RealMapGL::free();
   static_cast<RealMapGL&>(R) = std::move(n);
   n = {};
+  if (R.newThings.id) drop(R.things), R.things = R.newThings, R.newThings = {}, R.thingsTall = R.tall;
   R.fresh = true;
 }
 void realBuild(const World& w) {
@@ -604,7 +633,8 @@ void realFree() {  // the game look needs none of it, and it is most of the vide
 }
 void realFrame(FrameData& fr) {
   for (int i = 0; i < 3; i++) fr.skyTop[i] = R.skyTop[i], fr.skyLow[i] = R.skyLow[i], fr.fogCol[i] = R.fog[i];
-  fr.sunCol[0] = 3.23f, fr.sunCol[1] = 2.87f, fr.sunCol[2] = 2.05f;
+  const auto& T = S.world->theme;
+  fr.sunCol[0] = (float)T.sunLight.x, fr.sunCol[1] = (float)T.sunLight.y, fr.sunCol[2] = (float)T.sunLight.z;
 }
 void realEye(double dt) {
   target(S.fAny, R.open.id, 1, 1);
@@ -650,8 +680,75 @@ void realPaneDraw() {
   glDisable(GL_POLYGON_OFFSET_FILL);
 }
 void realFar(Prog& p);
+// The signs that matter most from here, as large as they look. One behind a wall has no place in a puddle: a few rays tell, and every
+// sign comes and goes softly.
+struct SignView {
+  float p[16][4], u[16][4], c[16][4], t[16][4];
+  int n = 0;
+  uint32_t uid = 0;
+  std::vector<float> seen, want;
+  std::vector<SignCell> cells;
+  size_t next = 0;
+} gSigns;
+void signsFrame() {
+  auto& g = gSigns;
+  const World& w = *S.world;
+  g.n = 0;
+  if (w.glows.empty() || !R.things.id || (S.traced && S.o.rayMirrors) || (!S.o.reflections && !S.o.frozen)) return;
+  if (g.uid != w.uid) {
+    g.uid = w.uid, g.next = 0;
+    g.seen.assign(w.glows.size(), 0), g.want.assign(w.glows.size(), 0), g.cells = signCells(w.light);
+  }
+  static std::vector<std::pair<float, int>> best;
+  best.clear();
+  const V3 fwd{S.fr.vp.m[2], S.fr.vp.m[6], 0};
+  for (size_t i = 0; i < w.glows.size(); i++) {
+    const NeonSign& a = w.glows[i];
+    if (a.power < .5f || std::fabs(a.v.z) < .9 * len(a.v)) continue;
+    const V3 to = a.pos - S.eye;
+    const double d = len(to), r = len(a.u) + len(a.v);
+    if (d > 70 || dot(cross(a.u, a.v), to) > 0 || dot(fwd, to) < -r * len(fwd)) continue;
+    best.push_back({float(std::sqrt(len(a.u) * len(a.v)) / (d + 3)), (int)i});
+  }
+  const size_t many = std::min<size_t>(best.size(), 40);
+  std::partial_sort(best.begin(), best.begin() + long(many), best.end(), [](auto& a, auto& b) { return a.first > b.first; });
+  best.resize(many);
+  const int rays = std::min(std::max(4, int(S.dt * 240)), 40);  // the slower the pictures come, the more for each
+  for (int k = 0; k < rays && many; k++) {
+    const int i = best[g.next++ % many].second;
+    const V3 mid = w.glows[i].pos + norm(cross(w.glows[i].u, w.glows[i].v)) * .05;
+    bool open = false;
+    for (double low : {0., .7}) {  // from the eye, and from the street in front of it
+      const V3 from = S.eye + V3{fwd.x, fwd.y, 0} * (low * 4) - V3{0, 0, std::max(0., S.eye.z - w.ground(S.eye.x, S.eye.y) - .4) * low}, to = mid - from;
+      double t;
+      V3 n;
+      Color3 c;
+      open = open || !w.raycast(from, norm(to), len(to) - .1, t, n, c);
+    }
+    g.want[i] = open;
+  }
+  const float cut = many > 16 ? best[16].first : 0, top = many ? best[0].first : 1;
+  for (auto& [score, i] : best) {
+    if (g.cells.empty()) return;
+    g.seen[i] += (g.want[i] - g.seen[i]) * std::min(1.f, float(S.dt) * 6);
+    if (g.n == 16 || g.seen[i] < .01f) continue;
+    const NeonSign& a = w.glows[i];
+    const double l = len(a.u);
+    const float k = g.seen[i] * clampv((score - cut) / std::max(top * .08f, 1e-5f), 0.f, 1.f);
+    for (int q = 0; q < 3; q++) g.p[g.n][q] = (float)a.pos[q], g.u[g.n][q] = float(a.u[q] / l), g.c[g.n][q] = float(a.light[q]);
+    const SignCell& e = g.cells[a.cell];  // the signs hang below the objects, two thirds down
+    g.t[g.n][0] = (float)e.u0, g.t[g.n][1] = float((2 + e.v0) / 3), g.t[g.n][2] = (float)e.u1, g.t[g.n][3] = float((2 + e.v1) / 3);
+    g.p[g.n][3] = (float)len(a.v), g.u[g.n][3] = (float)l, g.c[g.n][3] = k, g.n++;
+  }
+}
+void signsTell(Prog& p) {
+  glUniform1i(p.at("nN"), gSigns.n);
+  if (gSigns.n) glUniform4fv(p.at("nP"), gSigns.n, gSigns.p[0]), glUniform4fv(p.at("nU"), gSigns.n, gSigns.u[0]), glUniform4fv(p.at("nC"), gSigns.n, gSigns.c[0]), glUniform4fv(p.at("nT"), gSigns.n, gSigns.t[0]);
+  if (p.at("nTex") >= 0) p.tex("nTex", 30, R.things.id);
+}
 void realDraw() {
   const AboveWater above;
+  signsFrame();
   auto common = [&](Prog& p, GLuint l, GLuint way) {
     p.use();
     glActiveTexture(GL_TEXTURE0 + 0), glBindTexture(GL_TEXTURE_2D_ARRAY, R.colour), glUniform1i(p.at("rA"), 0);
@@ -659,6 +756,7 @@ void realDraw() {
     p.tex("rL", 2, l), p.tex("rW", 3, way), p.tex("rSky", 14, R.pano.id), p.f("rTurn", R.turn);
     glUniform3fv(p.at("rMean"), 13, R.mean[0]), glUniform1fv(p.at("TL"), 13, R.tile);
     p.f("rWear", R.wear), p.f("rDado", R.dado), p.f("rAshlar", S.world->hewn ? 1.f : 0.f);
+    signsTell(p);
   };
   Prog &wall = S.traced ? R.traced[0] : R.wall, &thing = S.traced ? R.traced[1] : R.thing, &ground = S.traced ? R.traced[2] : R.ground,
        &land = S.traced ? R.traced[3] : R.far_;

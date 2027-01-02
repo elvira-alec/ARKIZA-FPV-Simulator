@@ -343,7 +343,7 @@ struct Weather {
       const bool plaster = F.mat == rPlaster || F.mat == rOffice, brick = F.mat == rBrick, stone = F.mat == rRubble;
       const double per = plaster ? .030 + .075 * wear : 0;
       const double want = std::min(W * H * per, 60.);
-      for (int i = 0; i < want + hash01(seed, 0, 96) - .5 && i < 60; i++) {
+      for (int i = 0; !w.theme.night && i < want + hash01(seed, 0, 96) - .5 && i < 60; i++) {
         const uint32_t h = seed + uint32_t(i) * 6151u;
         double r = .16 + 1.05 * std::pow(hash01(h, 1, 96), 2.6);
         if (detail && r < .45) continue;
@@ -424,7 +424,7 @@ struct Weather {
   // Where the wall meets the ground: a wedge of dirt with a ragged border, and what has fallen down.
   void foot(const RealSkin& s, Bag& bag, double a0, double a1, double b0, double b1, uint32_t seed) const {
     const Face& F = s.F;
-    if (F.mat == rSheet || F.mat == rWood || F.mat == rRust || a1 - a0 < .35 || b1 - b0 < .15) return;
+    if (w.theme.night || F.mat == rSheet || F.mat == rWood || F.mat == rRust || a1 - a0 < .35 || b1 - b0 < .15) return;
     const double step = detail ? .8 : .32;
     const int n = std::max(1, (int)std::lround((a1 - a0) / step));
     struct Pt {

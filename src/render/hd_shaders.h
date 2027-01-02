@@ -407,8 +407,8 @@ float touch(vec3 p,float d){ // short march towards the sun through the depth bu
 vec3 grade(vec3 x){ // measured on photographs and on footage of real drones: pale colours, neutral light, highlights that burn out
  x*=1.05;x=mix(x,x*x*(3.-2.*min(x,1.)),.40);float l=lum(x);x*=mix(vec3(.975,1.,1.045),vec3(1.004,1.,.992),smoothstep(.10,.60,l))*mix(1.,1.20,smoothstep(.42,.80,l));
  float hi=max(x.r,max(x.g,x.b)),s=(hi-min(x.r,min(x.g,x.b)))/max(hi,.02);l=lum(x);
- float air=sat((x.b-x.r)*3.5)*smoothstep(.12,.40,l);x=mix(vec3(l),x,mix(mix(.60,.92,smoothstep(.35,.85,s)),.86,air))*(1.+.16*air); // paint on a gate stays paint, stone and grass turn as pale as they are
- float leaf=sat((x.g-x.b)*4.)*sat(1.3-abs(x.r-x.g)*5.);x.r+=.012*leaf;x*=1.-.08*leaf;
+ float air=sat((x.b-x.r)*3.5)*smoothstep(.12,.40,l);x=mix(vec3(l),x,mix(mix(mix(.60,.92,smoothstep(.35,.85,s)),.86,air),1.06,clip.x))*(1.+.16*air*(1.-clip.x)); // paint on a gate stays paint, stone and grass turn as pale as they are
+ float leaf=sat((x.g-x.b)*4.)*sat(1.3-abs(x.r-x.g)*5.)*(1.-clip.x);x.r+=.012*leaf;x*=1.-.08*leaf;
  float top=max(x.r,max(x.g,x.b));if(top>.93)x=mix(x*(.93+.07*(1.-exp(-(top-.93)/.07)))/top,vec3(1.),.8*smoothstep(.96,1.20,top));return clamp(x,0.,1.);}
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){vec4 c=texture(uCol,t);float z=texture(uDep,t).r;vec4 q=ivp*vec4(vec3(t,z)*2.-1.,1.);vec3 p=q.xyz/q.w;float d=length(p);

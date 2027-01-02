@@ -77,7 +77,7 @@ uniform vec4 ice_;uniform vec2 iceD; // the picture is finished: relief, stains,
 #else
 uniform sampler2DArray rA;uniform sampler2D rL,rW,rG,rH,rCover;uniform float rLush,rGl,TL[13];uniform vec3 rMean[13];
 #endif
-vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*vec3(1.03,1.,.95),e,smoothstep(.01,.12,l))+vec3(.012,.0115,.0105);}
+vec3 lit3(vec3 e){e*=e*e*3.;float l=lum(e);return mix(vec3(l)*mix(vec3(1.03,1.,.95),vec3(.86,.96,1.20),clip.x),e,smoothstep(.01,.12-.08*clip.x,l))+mix(vec3(.012,.0115,.0105),vec3(.008,.012,.022),clip.x);}
 vec3 skySeen(vec3 d,float l){float u=rTurn-atan(d.y,d.x)/(2.*PI),v=acos(clamp(d.z,-1.,1.))/PI*16./9.;vec3 c=textureLod(rSky,vec2(u,min(v,.93)),l).rgb;return mix(fogCol.rgb,c*c*4.,smoothstep(-.05,-.004,d.z));}
 #else
 vec3 skySeen(vec3 d,float l){return skyBase(d);}
@@ -270,7 +270,7 @@ void traceLink(bool real) {
     T.linked = true;
   }
   if (real && !T.linkedReal) {
-    const std::string L = C + kRealSun + kRealLight, H = C + M + "#define REAL\n#define HOLES\n" + kCast + kSeen + kSpot;
+    const std::string L = C + kRealSun + kSigns + kRealLight, H = C + M + "#define REAL\n#define HOLES\n" + kCast + kSeen + kSpot;
     R.traced[0] = link(VC + kRealV, tracedF(L + kRealF)), R.traced[1] = link(VC + kThingV, tracedF(L + kThingF));
     R.traced[2] = link(VC + kRealGroundV, tracedF(L + kRealGroundF)), R.traced[3] = link(VC + kRealFarV, tracedF(L + kRealFarF));
     R.traced[4] = link(withDefine(VC, "#define WASH\n") + kRealGrassV, tracedF(C + kRealSun + kRealGrassF));

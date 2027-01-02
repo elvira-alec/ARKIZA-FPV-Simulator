@@ -13,7 +13,7 @@
 #include "physics.h"
 #include "route.h"
 using namespace fpv;
-static const char* const kMaps[] = {"race", "park", "open", "site", "town", "bando", "site2", "town2", "park2", "race2", "open2"};
+static const char* const kMaps[] = {"race", "park", "open", "site", "town", "bando", "site2", "town2", "park2", "race2", "open2", "neon"};
 struct Drone {
   const char* id;
   double room;   // kept from walls by the planned line

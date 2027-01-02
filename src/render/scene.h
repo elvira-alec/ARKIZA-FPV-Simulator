@@ -57,6 +57,7 @@ struct RenderOptions {
 };
 void setRenderOptions(const RenderOptions&);
 const RenderOptions& renderOptions();
+bool gameLooked(const World&);  // painted surfaces here? A map at night lives from its light and keeps the photographs
 void drawBits(const std::vector<Bit>&);
 Camera fpvCamera(const V3& pos, Quat q, const QuadParams&, double tiltDeg = -1, double fovY = 95);  // tilt < 0: the quad's own
 struct WorldStats {

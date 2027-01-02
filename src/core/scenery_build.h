@@ -186,4 +186,5 @@ void addBuildings(std::map<std::string, PropFn>&);  // buildings.cpp
 void addLandmarks(std::map<std::string, PropFn>&);
 void factory(Build&);  // factory.cpp
 void town2(Build&);    // town2.cpp
+void neon(Build&);     // neon.cpp
 }  // namespace fpv
