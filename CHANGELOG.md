@@ -2,6 +2,13 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.35
+
+- Keyboard: three layouts to choose from, in Settings, Controls, Keyboard. New: WASD tilts, Space is the throttle, the left and right arrows turn.
+- Keyboard: a picture of the keyboard shows what every key does. Click a key to change it. Every layout keeps its own keys.
+- The ghost of your best lap is solid and has a bright edge, so it is easy to follow.
+- Online: every drone has an edge in the colour of its pilot and can be made out from far away. "Outlines around drones" switches it off.
+
 ## 1.0.34
 
 - Pavo20 Pro II: a second PID tune to choose under "Quad and parts", from a video review. It holds the drone much calmer when the throttle is cut, and overshoots a little after hard flicks.

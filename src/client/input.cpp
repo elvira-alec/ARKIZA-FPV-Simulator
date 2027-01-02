@@ -318,6 +318,12 @@ Bindings mouseBindings() {
   for (int i = 0; i < 4; i++) b.ch[i].keyPos = k[i][0], b.ch[i].keyNeg = k[i][1];
   return b;
 }
+Bindings spaceBindings() {
+  Bindings b = mouseBindings();
+  b.ch[kThrottle].keyNeg = KEY_Q;
+  b.ch[kYaw].keyPos = KEY_RIGHT, b.ch[kYaw].keyNeg = KEY_LEFT;
+  return b;
+}
 void Pilot::restart(bool now) {
   on_ = landed_ = false;
   force_ = now;
@@ -506,7 +512,11 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   r.mode = (uint8_t)mode_;
   return r;
 }
-static std::string keyName(int k) {
+std::string describeKey(int k) {
+  const std::string n = keyName(k);
+  return n.find(' ') == std::string::npos && k < kMouseKey ? "Key " + n : n;
+}
+std::string keyName(int k) {
   if (k >= kMouseKey) {
     const int n = k - kMouseKey;
     return n == 0 ? "LEFT CLICK" : n == 1 ? "RIGHT CLICK" : n == 2 ? "MIDDLE CLICK" : "MOUSE " + std::to_string(n + 1);
@@ -533,7 +543,43 @@ static std::string keyName(int k) {
       return "LCTRL";
     case KEY_BACKSPACE:
       return "BKSP";
+    case KEY_RIGHT_SHIFT:
+      return "RSHIFT";
+    case KEY_RIGHT_CONTROL:
+      return "RCTRL";
+    case KEY_LEFT_ALT:
+      return "LALT";
+    case KEY_RIGHT_ALT:
+      return "RALT";
+    case KEY_CAPS_LOCK:
+      return "CAPS";
+    case KEY_INSERT:
+      return "INS";
+    case KEY_DELETE:
+      return "DEL";
+    case KEY_HOME:
+      return "HOME";
+    case KEY_END:
+      return "END";
+    case KEY_PAGE_UP:
+      return "PGUP";
+    case KEY_PAGE_DOWN:
+      return "PGDN";
+    case KEY_KP_DECIMAL:
+      return "N.";
+    case KEY_KP_DIVIDE:
+      return "N/";
+    case KEY_KP_MULTIPLY:
+      return "N*";
+    case KEY_KP_SUBTRACT:
+      return "N-";
+    case KEY_KP_ADD:
+      return "N+";
+    case KEY_KP_ENTER:
+      return "NENT";
   }
+  if (k >= KEY_KP_0 && k <= KEY_KP_9) return "N" + std::to_string(k - KEY_KP_0);
+  if (k >= KEY_F1 && k <= KEY_F12) return "F" + std::to_string(k - KEY_F1 + 1);
   return "KEY" + std::to_string(k);
 }
 std::string describe(const Binding& b, bool stick, bool pad, bool gamepad) {

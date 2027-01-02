@@ -95,7 +95,7 @@ struct Settings : fpv::Look {
   int updates = 0;                                        // 0 ask, 1 by itself, 2 off
   std::string skipVersion, lastVersion;
   std::vector<std::string> news;  // what the version being installed brings
-  int keys = kWeb ? 1 : 0;        // flying without a controller: 0 off, 1 WASD and mouse, 2 arrow keys and WASD
+  int keys = kWeb ? 1 : 0;        // flying without a controller: 0 off, 1 WASD and mouse, 2 arrow keys and WASD, 3 WASD, space and arrows
   std::string ignorePad;          // keyboard flying was chosen although this one was plugged in
   bool mouseSink = false;
   bool handArm = false;  // start and stop the motors with the sticks or a key
@@ -151,6 +151,7 @@ struct Settings : fpv::Look {
   bool collide = true;        // in a lobby that we open
   int board = 2, trails = 2;  // online: list of the pilots off, on (1 or 2); trails off, short, long
   bool tags = true;
+  int edges = 1;  // online: an edge in the colour of the pilot around every drone
   template <class F>
   void prefs(F f) {  // one list for loading and saving
     f("keyboard_flying", keys), f("ignored_controller", ignorePad), f("mouse_speed", mouseSpeed), f("mouse_soft_sink", mouseSink),
@@ -165,15 +166,15 @@ struct Settings : fpv::Look {
     Look::prefs(f);
     f("volume_master", volMaster), f("volume_motors", volMotor), f("volume_wind", volWind), f("volume_effects", volFx), f("countdown_sound", countSound), f("gate_sound", gateSound);
     f("sim_speed", simSpeed), f("auto_reset_s", autoReset), f("clip_seconds", clipSec), f("video_size", filmSize), f("video_fps", filmFps), f("video_quality", filmQuality), f("video_osd", filmOsd), f("video_sound", filmSound);
-    f("leaderboard", board), f("pilot_trails", trails), f("pilot_names", tags), f("lobby_collisions", collide);
+    f("leaderboard", board), f("pilot_trails", trails), f("pilot_names", tags), f("pilot_outlines", edges), f("lobby_collisions", collide);
   }
   void clampAll() {
-    keys = fpv::clampv(keys, 0, 2);
+    keys = fpv::clampv(keys, 0, 3);
     auto c = [](int& v, int lo, int hi) { v = fpv::clampv(v, lo, hi); };
     c(mouseMode, 0, 2), c(mouseSpeed, 10, 500), c(updates, 0, 2), c(fpsLimit, 0, 1000), c(fov, 50, 130), c(shake, 0, 200),
         c(noise, 0, 2), c(shape, 0, 2), c(osdSize, 50, 200), c(osdStyle, 0, 3), c(pointer, 0, 7), c(horizon, 0, 2),
         c(osdColor, 0, 3), c(course, 0, 2), c(lastCourse, 0, 1), c(arrows, 0, 3), c(versus, 0, 1), c(ghost, 0, 1), c(countSound, 0, fpv::kChimeSets), c(gateSound, 0, fpv::kChimeSets), c(osdArea, 60, 100),
-        c(simSpeed, 10, 100), c(autoReset, 0, 10), c(board, 0, 2), c(trails, 0, 2), c(clipSec, 10, fpv::ClipRecorder::kSeconds), c(filmSize, 0, 3), c(filmQuality, 0, 2);
+        c(simSpeed, 10, 100), c(autoReset, 0, 10), c(board, 0, 2), c(trails, 0, 2), c(edges, 0, 1), c(clipSec, 10, fpv::ClipRecorder::kSeconds), c(filmSize, 0, 3), c(filmQuality, 0, 2);
     filmFps = filmFps < 45 ? 30 : 60;
     gfx = fpv::clampv(gfx, 0, (int)fpv::kFrozen);
     clamp();
@@ -299,6 +300,7 @@ enum class Screen {
   Controls,
   Calibrate,
   Assign,
+  Keys,
   Server,
   Lobby,
   Settings,
@@ -465,21 +467,23 @@ struct App {
     return "";
   }
   bool mouse() const { return st.keys == 1 && !pad.present; }  // a controller always goes first
+  bool spring() const { return mouse() || (st.keys == 3 && !pad.present); }  // the throttle is a key that is held or not
   bool canSteer() const { return pad.present || st.keys; }
   fpv::Bindings stockBinds() {
     if (mouse()) return fpv::mouseBindings();
+    if (spring()) return fpv::spaceBindings();
     fpv::Bindings b = fpv::defaultBindings(fpv::kindOf(pad));
     if (pad.present || !st.keys)  // no key flies the quad unless the pilot asks for it
       for (int c = 0; c < (pad.present ? (int)fpv::kArm : (int)fpv::kReset); c++) b.ch[c].keyPos = b.ch[c].keyNeg = 0;
     return b;
   }
   void loadBinds() {
-    std::string k = pad.present ? pad.name : st.keys == 1 ? "wasd and mouse" : st.keys ? "keyboard" : "no controller";
+    std::string k = pad.present ? pad.name : st.keys == 1 ? "wasd and mouse" : st.keys == 3 ? "space and arrows" : st.keys ? "keyboard" : "no controller";
     if (k == bindKey) return;
     bindKey = k;
     binds = stockBinds();
     if (st.binds.contains(k)) binds = fpv::bindingsFromJson(st.binds[k], binds);
-    if (mouse() && flying) hover = fpv::hoverThrottle(net ? net->params() : prm), pilot.setMode(st.mouseMode);
+    if (spring() && flying) hover = fpv::hoverThrottle(net ? net->params() : prm), pilot.setMode(st.mouseMode);
   }
   // Looks for the controller in every frame, so plugging one in is enough.
   std::vector<float> asideAxes;  // where the sticks of a controller that was put aside rested
@@ -527,13 +531,15 @@ struct App {
     loadBinds();
   }
   bool xbox() const { return fpv::kindOf(pad) == fpv::PadKind::Gamepad; }
-  // The three ways to fly. A controller that is plugged in goes first until the pilot chooses otherwise.
+  // The ways to fly. A controller that is plugged in goes first until the pilot chooses otherwise.
   std::string flyWith() const {
-    static const char* const k[3] = {"controller", "WASD and mouse", "keyboard only"};
+    static const char* const k[4] = {"controller", "WASD and mouse", "arrows and WASD", "WASD, space, arrows"};
     return k[pad.present ? 0 : st.keys];
   }
-  void switchControl(int d) {
-    st.keys = around(pad.present ? 0 : st.keys, d, 3);
+  void switchControl(int d, bool keysOnly = false) {
+    static const int order[4] = {0, 1, 3, 2};
+    const int at = int(std::find(order, order + 4, pad.present ? 0 : st.keys) - order);
+    st.keys = order[keysOnly ? 1 + around(std::max(at, 1) - 1, at ? d : 0, 3) : around(at, d, 4)];
     if (!st.keys)
       st.ignorePad.clear();
     else if (pad.present)
@@ -907,7 +913,7 @@ struct App {
     flight = 0;
     msg.clear();
     rrot.clear();
-    if (mouse()) hover = fpv::hoverThrottle(net ? net->params() : prm), pilot.setMode(st.mouseMode);
+    if (spring()) hover = fpv::hoverThrottle(net ? net->params() : prm), pilot.setMode(st.mouseMode);
     mouseSkip = 2;
   }
   double hover = 0.2;
@@ -1455,6 +1461,8 @@ struct App {
         break;
       case Screen::Calibrate:
       case Screen::Assign:
+      case Screen::Keys:
+        keyPick = 0;
         to = Screen::Controls;
         break;
       case Screen::Paint:
@@ -1922,7 +1930,8 @@ struct App {
     fpv::drawRect(x, y + s * 0.1f, s * 0.8f, s * 0.8f, c);
     const std::string top = pad.present    ? pad.name.substr(0, 34)
                             : st.keys == 1 ? "WASD AND MOUSE"
-                            : st.keys      ? "KEYBOARD"
+                            : st.keys == 3 ? "WASD, SPACE AND ARROWS"
+                            : st.keys      ? "ARROWS AND WASD"
                                            : "NO CONTROLLER YET";
     const std::string arm = !padAside.empty() ? padAside.substr(0, 34) + " is plugged in. \"Fly with\" switches to it."
                             : !pad.present ? "Ready."
@@ -2818,6 +2827,11 @@ struct App {
     bindT = GetTime();
     while (GetKeyPressed()) {}
   }
+  // ---- the keyboard as a picture: keys_ui.h ----
+  int keyPick = 0;  // the key that gets a new task
+  const struct KeyJob* jobOf(int key) const;
+  void giveKey(int key, const struct KeyJob*);
+  void keysScreen();
   void assign() {
     float s = u(), y = s * 8.6f, d = s * 2.12f;
     title("ASSIGN KEYS");
@@ -2957,8 +2971,9 @@ struct App {
   void controls() {
     std::vector<Opt> o{{"Fly with", flyWith(), [&](int k) { switchControl(k); },
                         pad.present    ? "Your controller flies. Left and right switch to the keyboard."
-                        : st.keys == 1 ? "WASD tilts, the mouse turns, SPACE is the throttle, E arms."
-                        : st.keys      ? "Arrow keys tilt, W and S throttle, A and D turn, SPACE arms."
+                        : st.keys == 1 ? "WASD tilts, the mouse turns, SPACE is the throttle."
+                        : st.keys == 3 ? "WASD tilts, left and right arrows turn, SPACE is the throttle."
+                        : st.keys      ? "Arrow keys tilt, W and S throttle, A and D turn."
                                        : "Plug in a controller, or press left and right to choose the keyboard."}};
     if (pad.present) {
       o.push_back({"Set up step by step", "...",
@@ -2978,15 +2993,15 @@ struct App {
                    },
                    "When a stick does not reach its ends or does not rest in the middle."});
     }
-    if (st.keys == 1 && !pad.present) {
-      o.push_back({"Mouse speed", pct(st.mouseSpeed), [&](int r) { st.mouseSpeed += r * 10; }, ""});
+    if (mouse()) o.push_back({"Mouse speed", pct(st.mouseSpeed), [&](int r) { st.mouseSpeed += r * 10; }, ""});
+    if (spring())
       o.push_back({"Letting go of throttle", st.mouseSink ? "sinks slowly" : "cuts the throttle",
                    [&](int) { st.mouseSink = !st.mouseSink; }, ""});
-    }
     o.push_back({"Arming", st.handArm ? "by hand" : "automatic", [&](int) { st.handArm = !st.handArm; },
                  !st.handArm   ? "Throttle down starts a countdown, a landing stops the motors."
                  : pad.present ? "Left stick down and right: start. Down and left: stop. Or " + armKey() + "."
                                : armKey() + " starts and stops the motors."});
+    o.push_back({"Keyboard", "...", [&](int) { go(Screen::Keys); }, "Layouts to choose from, and a picture of what every key does."});
     o.push_back({"Assign keys", "...", [&](int) { go(Screen::Assign); }, "Change what every stick, switch and key does."});
     if (pad.present) {
       o.push_back({"Throttle", binds.throttleFromCentre ? "zero at stick centre" : "zero at stick bottom",
@@ -3831,6 +3846,7 @@ struct App {
       turn("Pilots and lap times", onoff(st.board), [&](int) { st.board = st.board ? 0 : 2; });
       turn("Trails behind pilots", std::vector<const char*>{"off", "short", "long"}[st.trails],
            [&](int r) { st.trails = held(st.trails, r, 3); });
+      turn("Outlines around drones", onoff(st.edges), [&](int) { st.edges = !st.edges; });
       turn("Names above quads", onoff(st.tags), [&](int) { st.tags = !st.tags; });
       static const std::map<std::string, std::string> modes{
           {"auto", "automatic"}, {"client", "this computer"}, {"host", "the server, in the browser"}};
@@ -3909,7 +3925,7 @@ struct App {
     if (flownMass != net->params().mass) {
       if (flownMass) setCourse(), note(upper(cfg().name));
       flownMass = net->params().mass;
-      if (mouse()) hover = fpv::hoverThrottle(net->params());
+      if (spring()) hover = fpv::hoverThrottle(net->params());
     }
     if (newSetup.is_null()) return;
     pilot.restart();
@@ -3986,17 +4002,17 @@ struct App {
     fpv::DrawQuad d;
     if (!fpv::ghostAt(trial.ref(), trial.racing() ? lapMs : 0, d.pos, d.q)) return;
     const double away = fpv::len(d.pos - eye);
-    d.ghost = 0.75f * (float)fpv::clampv((away - 0.35) / 1.2, 0.0, 1.0);  // never in the way when it is right in front
+    d.ghost = 0.92f * (float)fpv::clampv((away - 0.3) / 0.9, 0.0, 1.0);  // never in the way when it is right in front
     if (d.ghost <= 0.01f) return;
     ghostRot = std::fmod(ghostRot + dt * 900, 2 * fpv::kPi);
     d.p = &p;
     for (int i = 0; i < 4; i++) d.rotorAngle[i] = ghostRot + i, d.rotorW[i] = 1500;
-    fpv::drawGlows({{d.pos, p.radius * 2.6 + away * 0.004, {90, 235, 255}, d.ghost * 0.4f}});  // to be found from afar
+    if (d.ghost > 0.9f) d.line = 1, d.lineColor = {225, 250, 255};
     fpv::drawQuadModel(d);
   }
   double ghostRot = 0;
   bool atTrack() const { return home_ >= 0 && home_ == onTrack; }  // not racing, but still at the start of this track
-  void drawOthers(const std::vector<fpv::RemoteQuad>& rem, double dt) {
+  void drawOthers(const std::vector<fpv::RemoteQuad>& rem, double dt, bool edges = false) {
     for (auto& r : rem) {
       auto& a = rrot[r.id];
       fpv::DrawQuad d;
@@ -4010,6 +4026,7 @@ struct App {
         d.bladesLost[i] = r.blades >> (2 * i) & 3;
       }
       d.armGone = r.flags >> 4;
+      if (edges) d.line = 1, d.lineColor = pilotColour(r.colour);
       fpv::drawQuadModel(d);
       fx.watch(r.id, *d.p, r.pos, r.q, {}, d.bladesLost, d.armGone, r.flags & 4 ? 1 : r.flags & 8 ? 2 : 0, false);
     }
@@ -4100,16 +4117,16 @@ struct App {
       } else if (tiltDirty && tiltT > 0.7)
         st.save(), tiltDirty = false;
       fpv::MouseFly mf;
-      if (mouse()) {
+      if (spring()) {
         mf.on = true, mf.sink = st.mouseSink;
-        mf.dx = mouseSkip > 0 ? 0 : GetMouseDelta().x;
+        mf.dx = mouseSkip > 0 || !mouse() ? 0 : GetMouseDelta().x;
         mouseSkip = std::max(0, mouseSkip - 1);
         mf.degrees = 0.0012f * st.mouseSpeed;
         mf.hover = (float)hover;
         mf.rates = &st.profiles[st.prof()];
       }
       rc = pilot.read(binds, pad, dt, mf);
-      if (mouse() && rc.mode != st.mouseMode) st.mouseMode = rc.mode, st.save();
+      if (spring() && rc.mode != st.mouseMode) st.mouseMode = rc.mode, st.save();
       rst = pilot.reset || askReset;
       if (pilot.menuPressed) wantMenu = true;
       if (pilot.viewPressed) chase = !chase;
@@ -4375,7 +4392,7 @@ struct App {
       d.damage(*s);
       fpv::drawQuadModel(d);
     }
-    drawOthers(rem, dt);
+    drawOthers(rem, dt, st.edges && net);
     drawGhost(*p, cam.pos, double(tk - trial.lap.start), dt);
     {
       fpv::DrawQuad d;
@@ -4525,6 +4542,7 @@ struct App {
 };
 #include "missions_ui.h"
 #include "clips_ui.h"
+#include "keys_ui.h"
 #include "film_ui.h"
 // Without a window: for scripts and for the automatic test of the installer.
 static int updateNow() {
@@ -4658,7 +4676,7 @@ int main(int argc, char** argv) {
     }
     std::map<std::string, Screen> sc{
         {"quad", Screen::Quad},       {"rates", Screen::Rates},         {"controls", Screen::Controls},
-        {"server", Screen::Server},   {"settings", Screen::Settings},   {"assign", Screen::Assign},
+        {"server", Screen::Server},   {"settings", Screen::Settings},   {"assign", Screen::Assign}, {"keys", Screen::Keys},
         {"osd", Screen::Osd},         {"graphics", Screen::Graphics},   {"light", Screen::Light},
         {"surface", Screen::Surface}, {"picture", Screen::Picture},     {"view", Screen::View},
         {"sound", Screen::Sound},     {"flight", Screen::Flight},       {"updates", Screen::Updates},
@@ -4790,6 +4808,9 @@ int main(int argc, char** argv) {
             break;
           case Screen::Assign:
             a.assign();
+            break;
+          case Screen::Keys:
+            a.keysScreen();
             break;
           case Screen::Lobby:
             a.lobbyScreen();

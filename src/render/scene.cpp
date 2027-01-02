@@ -13,6 +13,7 @@ namespace fpv {
 static thread_local V3 gSun = norm(V3{0.45, 0.3, 0.85});
 static V3 gEye;
 static float gMvp[16];
+static double gTan = 1, gWide = 1.78;  // half the height of the picture at a distance of 1, and its shape
 static uint8_t u8(double v) { return (uint8_t)clampv(v, 0.0, 255.0); }
 // Warm sun plus a bluish sky light. Shadowed faces keep only the sky light.
 static Color3 lit(Color3 c, V3 n, bool shadow = false) {
@@ -815,6 +816,7 @@ static void lookFrom(const Camera& c, double w, double h) {
   rlMatrixMode(RL_PROJECTION);
   rlLoadIdentity();
   const double n = 0.03, far = 1700, t = n * std::tan(c.fovY * kPi / 360), r = t * w / h;
+  gTan = t / n, gWide = w / h;
   rlFrustum(-r, r, -t, t, n, far);
   V3 f = c.q.rot({1, 0, 0}), l = c.q.rot({0, 1, 0}), u = c.q.rot({0, 0, 1});
   float m[16] = {(float)-l.x, (float)u.x, (float)-f.x, 0, (float)-l.y, (float)u.y, (float)-f.y, 0,
@@ -1334,7 +1336,7 @@ void drawGroundShadow(const V3& p, double r) {  // small shadow below a quad, he
 }
 static struct {
   unsigned id = 0;
-  int mvp, model, sun, top, low, fog, scale, fade;
+  int mvp, model, sun, top, low, fog, scale, fade, edge, shift;
 } gQ;
 static void loadQuadShader() {
   bool es = rlGetVersion() == RL_OPENGL_ES_20 || rlGetVersion() == RL_OPENGL_ES_30;
@@ -1344,15 +1346,15 @@ static void loadQuadShader() {
                        "float;\n#endif\n#define IN varying\n#define COL gl_FragColor\n"
                      : "#version 330\n#define IN in\nout vec4 COL;\n";
   v += R"(IN vec3 vertexPosition;IN vec2 vertexTexCoord;IN vec3 vertexNormal;IN vec4 vertexColor;IN vec4 vertexTangent;
-uniform mat4 mvp;uniform mat4 model;OUT vec4 c;OUT vec4 m;OUT vec2 t;OUT vec3 n;OUT vec3 d;
+uniform mat4 mvp;uniform mat4 model;uniform vec2 shift;OUT vec4 c;OUT vec4 m;OUT vec2 t;OUT vec3 n;OUT vec3 d;
 void main(){vec4 p=model*vec4(vertexPosition,1.0);d=p.xyz;n=(model*vec4(vertexNormal,0.0)).xyz;c=vertexColor;m=vertexTangent;
-t=vertexTexCoord*1000.0;gl_Position=mvp*p;})";
+t=vertexTexCoord*1000.0;gl_Position=mvp*p;gl_Position.xy+=shift*gl_Position.w;})";
   // Reflections come from the sky gradient and the sun, so parts light up as the quad turns.
   f +=
-      R"(IN vec4 c;IN vec4 m;IN vec2 t;IN vec3 n;IN vec3 d;uniform vec3 sun;uniform vec3 top;uniform vec3 low;uniform vec4 fog;uniform float scale;uniform float show;
+      R"(IN vec4 c;IN vec4 m;IN vec2 t;IN vec3 n;IN vec3 d;uniform vec3 sun;uniform vec3 top;uniform vec3 low;uniform vec4 fog;uniform float scale;uniform float show;uniform vec4 edge;
 vec3 sky(vec3 r,float g){float w=mix(0.55,0.06,g);vec3 up=mix(low,top,clamp(r.z*1.6,0.0,1.0));vec3 gr=vec3(0.23,0.25,0.17)+0.12*low;
 return mix(gr*(1.0+0.4*r.z),up,smoothstep(-w,w,r.z));}
-void main(){vec3 N=normalize(n),V=normalize(-d);if(dot(N,V)<0.0)N=-N;vec3 b=c.rgb;float me=m.x,g=m.y,dist=length(d);
+void main(){if(edge.a>0.0){COL=edge;return;}vec3 N=normalize(n),V=normalize(-d);if(dot(N,V)<0.0)N=-N;vec3 b=c.rgb;float me=m.x,g=m.y,dist=length(d);
 float fade=clamp(1.6-dist/scale,0.0,1.0);
 if(m.z>0.15&&m.z<0.35){vec2 q=t/1.5;float k=mod(floor(q.x)+floor(q.y),4.0);float w=k<2.0?1.0:0.0;vec2 e=fract(q)-0.5;
 float r=w>0.5?e.y:e.x;float s=w>0.5?abs(V.x+N.x*0.3):abs(V.y+N.y*0.3);b*=mix(1.0,(0.62+0.75*w)*(1.25-1.8*r*r)*(0.75+0.7*s),fade);g*=mix(1.0,0.9+0.1*w,fade);}
@@ -1369,7 +1371,7 @@ COL=vec4(mix(o,fog.rgb,x),clamp(c.a+dot(S,vec3(0.4))*step(c.a,0.99),0.0,1.0)*sho
   gQ.id = rlLoadShaderCode(v.c_str(), f.c_str());
   auto L = [](const char* n) { return rlGetLocationUniform(gQ.id, n); };
   gQ.mvp = L("mvp"), gQ.model = L("model"), gQ.sun = L("sun"), gQ.top = L("top"), gQ.low = L("low"), gQ.fog = L("fog"),
-  gQ.scale = L("scale"), gQ.fade = L("show");
+  gQ.scale = L("scale"), gQ.fade = L("show"), gQ.edge = L("edge"), gQ.shift = L("shift");
 }
 static Matrix toMatrix(const float* d) {
   Matrix M{};
@@ -1377,8 +1379,8 @@ static Matrix toMatrix(const float* d) {
   M.m8 = d[8], M.m9 = d[9], M.m10 = d[10], M.m11 = d[11], M.m12 = d[12], M.m13 = d[13], M.m14 = d[14], M.m15 = d[15];
   return M;
 }
-static void modelAt(V3 pos, Quat q) {
-  V3 x = q.rot({1, 0, 0}), y = q.rot({0, 1, 0}), z = q.rot({0, 0, 1}), p = pos - gEye;
+static void modelAt(V3 pos, Quat q, double k = 1) {
+  V3 x = q.rot({k, 0, 0}), y = q.rot({0, k, 0}), z = q.rot({0, 0, k}), p = pos - gEye;
   float m[16] = {(float)x.x, (float)x.y, (float)x.z, 0, (float)y.x, (float)y.y, (float)y.z, 0,
                  (float)z.x, (float)z.y, (float)z.z, 0, (float)p.x, (float)p.y, (float)p.z, 1};
   rlSetUniformMatrix(gQ.model, toMatrix(m));
@@ -1387,10 +1389,10 @@ static void modelAt(V3 pos, Quat q) {
 static double blurred(double w) { return clampv((w - 110) / 330, 0.0, 1.0); }
 // The veil has the density that the blades really cover at each distance from the hub, and is brighter where they catch the
 // light.
-static void rotorDisc(const DrawQuad& d, int i, V3 c, Quat q, int level) {
+static void rotorDisc(const DrawQuad& d, int i, V3 c, Quat q, int level, double size) {
   const QuadParams& p = *d.p;
   const int left = p.blades - d.bladesLost[i], n = level == 0 ? 32 : level == 1 ? 18 : 10;
-  const double k = blurred(d.rotorW[i]), R = p.propD / 2;
+  const double k = blurred(d.rotorW[i]), R = p.propD / 2 * size;
   if (k <= .01 || left <= 0) return;
   static const double at[5] = {.13, .30, .55, .85, 1};
   const Color3 tone = lit(painted(p.config, 3, propSold(p)), {0, 0, 1});
@@ -1422,7 +1424,7 @@ static QuadModel& modelOf(const QuadParams& p, int level) {
   if (it != cache.end()) return it->second;
   if (cache.size() > 30) {
     for (auto& [k, m] : cache)
-      for (auto* x : {&m.body, &m.arm[0], &m.arm[1], &m.arm[2], &m.arm[3], &m.bell, &m.blade[0], &m.blade[1], &m.hub}) x->free();
+      for (auto* x : {&m.body, &m.arm[0], &m.arm[1], &m.arm[2], &m.arm[3], &m.bell, &m.blade[0], &m.blade[1], &m.hub, &m.shape}) x->free();
     cache.clear();
   }
   static const double fine[3] = {1, .5, .25};
@@ -1432,10 +1434,14 @@ static QuadModel& modelOf(const QuadParams& p, int level) {
 static bool gClose = false;  // the preview shows every screw on every graphics level
 void drawQuadModel(const DrawQuad& d) {
   const QuadParams& p = *d.p;
-  const double away = len(d.pos - gEye) / p.radius;  // three models: close, across the room, a dot in the sky
+  // Width of the edge: about a pixel and a half at 720 lines. One that is so small that it would be a dot grows up to twice.
+  const double far = len(d.pos - gEye), tall = far * gTan, px = .0042;
+  const double size = d.line > 0 ? clampv(.022 * tall / p.radius, 1., 2.) : 1;
+  const double away = far / (p.radius * size);  // three models: close, across the room, a dot in the sky
   const int level = away > 45 ? 2 : away > 11 || (!gHooked && !gClose) ? 1 : 0;
   if (!gQ.id) loadQuadShader();
   QuadModel& M = modelOf(p, level);
+  QuadModel* shape = d.line > 0 ? &modelOf(p, 2) : nullptr;
   rlDrawRenderBatchActive();
   rlEnableShader(gQ.id);
   rlSetUniformMatrix(gQ.mvp, toMatrix(gMvp));
@@ -1447,18 +1453,41 @@ void drawQuadModel(const DrawQuad& d) {
   auto fade = [](float f) { rlSetUniform(gQ.fade, &f, RL_SHADER_UNIFORM_FLOAT, 1); };
   float sun[3] = {(float)gSun.x, (float)gSun.y, (float)gSun.z},
         fog[4] = {th.fog.r / 255.f, th.fog.g / 255.f, th.fog.b / 255.f, (float)th.fogDist}, sc = float(p.radius * 7);
-  if (d.ghost > 0) fog[0] = 0.35f, fog[1] = 0.95f, fog[2] = 1, fog[3] = std::max(0.05f, (float)len(d.pos - gEye) / 1.25f);
+  if (d.ghost > 0) fog[0] = 0.30f, fog[1] = 0.86f, fog[2] = 1, fog[3] = std::max(0.05f, (float)far / .85f);
   rlSetUniform(gQ.sun, sun, RL_SHADER_UNIFORM_VEC3, 1);
   rlSetUniform(gQ.fog, fog, RL_SHADER_UNIFORM_VEC4, 1);
   rlSetUniform(gQ.scale, &sc, RL_SHADER_UNIFORM_FLOAT, 1);
   rgb(gQ.top, th.skyTop), rgb(gQ.low, th.skyLow);
-  const V3 o = -p.com, O = d.pos + d.q.rot(o);
+  const V3 o = -p.com, O = d.pos + d.q.rot(o * size);
   Quat aq[4];
   double D[4];
   for (int i = 0; i < 4; i++) {
     const V3 m = p.motorPos[i];
     D[i] = std::hypot(m.x - o.x, m.y - o.y);
+    D[i] *= size;
     aq[i] = d.q * Quat::axis({0, 0, 1}, std::atan2(m.y - o.y, m.x - o.x)) * Quat::axis({0, 1, 0}, d.armBend[i] * 0.18);
+  }
+  if (shape) {  // its silhouette, a little to every side, and then the quad itself on top
+    const float e[4] = {d.lineColor.r / 255.f, d.lineColor.g / 255.f, d.lineColor.b / 255.f, 1}, none[4] = {};
+    rlSetUniform(gQ.edge, e, RL_SHADER_UNIFORM_VEC4, 1);
+    rlDisableDepthMask();
+    for (int k = 0; k < 6; k++) {
+      const double a = (k + .5) * kPi / 3;
+      const float by[2] = {float(px * std::cos(a) * 1 / gWide), float(px * std::sin(a))};
+      rlSetUniform(gQ.shift, by, RL_SHADER_UNIFORM_VEC2, 1);
+      modelAt(O, d.q, size);
+      if (!d.armGone) {
+        shape->shape.draw(false);
+        continue;
+      }
+      shape->body.draw(false), shape->body.draw(true);
+      for (int i2 = 0; i2 < 4; i2++)
+        if (!(d.armGone >> i2 & 1)) modelAt(O, aq[i2], size), shape->arm[i2].draw(false), shape->arm[i2].draw(true);
+    }
+    const float zero[2] = {};
+    rlSetUniform(gQ.shift, zero, RL_SHADER_UNIFORM_VEC2, 1);
+    rlSetUniform(gQ.edge, none, RL_SHADER_UNIFORM_VEC4, 1);
+    rlEnableDepthMask();
   }
   // Solid parts first. Then the see-through ones: depth only, and after that just the surface nearest to the eye, so that
   // the walls behind it do not shine through one by one.
@@ -1474,13 +1503,13 @@ void drawQuadModel(const DrawQuad& d) {
     if (pass == 2) rlColorMask(true, true, true, true);
     for (int i = 0; i < 4; i++) {
       if (d.armGone >> i & 1) continue;
-      modelAt(O, aq[i]);
+      modelAt(O, aq[i], size);
       part(M.arm[i], see);
       const Quat r = aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i]);
-      modelAt(O + aq[i].rot({D[i], 0, M.bellZ}), r), part(M.bell, see);
-      modelAt(O + aq[i].rot({D[i], 0, M.propZ}), r), part(M.hub, see);
+      modelAt(O + aq[i].rot({D[i], 0, M.bellZ * size}), r, size), part(M.bell, see);
+      modelAt(O + aq[i].rot({D[i], 0, M.propZ * size}), r, size), part(M.hub, see);
     }
-    modelAt(O, d.q);
+    modelAt(O, d.q, size);
     part(M.body, see);
   }
   rlDisableDepthMask();
@@ -1488,15 +1517,15 @@ void drawQuadModel(const DrawQuad& d) {
     const float still = 1 - (float)blurred(d.rotorW[i]);
     if (d.armGone >> i & 1 || still < .02f) continue;
     fade(d.ghost > 0 ? still * d.ghost : still);
-    const V3 c = O + aq[i].rot({D[i], 0, M.propZ});
+    const V3 c = O + aq[i].rot({D[i], 0, M.propZ * size});
     for (int b = d.bladesLost[i]; b < p.blades; b++) {
-      modelAt(c, aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i] + 2 * kPi * b / p.blades));
+      modelAt(c, aq[i] * Quat::axis({0, 0, 1}, p.spin[i] * d.rotorAngle[i] + 2 * kPi * b / p.blades), size);
       M.blade[p.spin[i] > 0 ? 0 : 1].draw(true);
     }
   }
   rlDisableShader();
   for (int i = 0; i < 4; i++)
-    if (!(d.armGone >> i & 1)) rotorDisc(d, i, O + aq[i].rot({D[i], 0, M.propZ}), aq[i], level);
+    if (!(d.armGone >> i & 1)) rotorDisc(d, i, O + aq[i].rot({D[i], 0, M.propZ * size}), aq[i], level, size);
   rlDrawRenderBatchActive();
   rlEnableDepthMask();
 }

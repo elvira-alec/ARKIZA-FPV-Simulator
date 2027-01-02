@@ -76,7 +76,7 @@ fpvsim-linux-x86_64/fpvsim
 ## Controls
 
 A controller is found as soon as you plug it in. Every function can be changed under "Controls", to keys, sticks, switches or buttons.
-The flying keys below work only while "Fly with" is set to "keyboard only" and no controller is plugged in.
+The flying keys below work only while "Fly with" is set to "arrows and WASD" and no controller is plugged in.
 
 | Function | Keyboard | Xbox controller and other gamepads |
 |---|---|---|
@@ -97,6 +97,7 @@ The flying keys below work only while "Fly with" is set to "keyboard only" and n
 - **Gamepad throttle:** the middle of the left stick is zero, all the way up is full throttle.
 - **Xbox 360 wireless:** plug in the PC receiver, switch the controller on and pair it. That also works while the game is running.
 - **Two controllers:** the one you move or press in the menu flies.
+- **Layouts:** Settings, Controls, Keyboard shows all keys as a picture. Choose a layout there, or click a key and give it another task. "WASD, space, arrows" needs no mouse: WASD tilts, SPACE is the throttle, the left and right arrows turn.
 - **WASD and mouse:** change "Fly with" on the first screen or under Settings, Controls. WASD tilts like the right stick, moving the mouse left and right turns, SPACE is the throttle. Letting go of SPACE cuts the throttle. "Letting go of throttle" can also be set to sink slowly, which is easier.
 - **Your own keys:** Settings, Controls, Assign keys. Click a line, then press the new key, button or switch: it replaces what was there. The small **+** adds one more instead. Delete removes them. Each controller and each keyboard style keeps its own set.
 - **Camera tilt** is saved for each quad.

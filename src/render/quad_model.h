@@ -227,7 +227,7 @@ struct ModelMesh {
 };
 struct QuadModel {
   ModelMesh body, arm[4], bell, blade[2],
-      hub;                                  // arm: RR, FR, RL, FL, each with its motor on +x; blade: counter-clockwise, clockwise
+      hub, shape;                           // shape: all of it in one piece, for the edge around it. arm: RR, FR, RL, FL, each with its motor on +x; blade: counter-clockwise, clockwise
   double armTop = 0, bellZ = 0, propZ = 0;  // heights above the frame centre
 };
 const uint8_t kPatCarbon = 60, kPatWeave = 130, kPatBrushed = 200, kPatStripes = 95;  // values of m[2], see the shader
@@ -1765,6 +1765,17 @@ inline void buildModel(QuadModel& q, const QuadParams& p, double fine) {
     arm.add(q.arm[0], {}, {}), arm.add(q.bell, {D, 0, q.bellZ}, {});
     all.bake(q.body);
     for (auto& a : q.arm) arm.bake(a);
+  }
+  if (gFine < .4) {
+    put(q.shape, q.body, {}, {});
+    for (int i = 0; i < 4; i++) {
+      const V3 m = p.motorPos[i] + p.com;
+      const double D = std::hypot(m.x, m.y);
+      const Quat a = Quat::axis({0, 0, 1}, std::atan2(m.y, m.x));
+      put(q.shape, q.arm[i], {}, a), put(q.shape, q.bell, a.rot({D, 0, q.bellZ}), a);
+    }
+    for (auto& x : q.shape.v) x.c[3] = 255;  // see-through parts belong to it too
+    q.shape.upload();
   }
   for (auto* m : {&q.body, &q.arm[0], &q.arm[1], &q.arm[2], &q.arm[3], &q.bell, &q.blade[0], &q.blade[1], &q.hub}) m->upload();
 }

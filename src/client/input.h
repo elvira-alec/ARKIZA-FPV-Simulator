@@ -83,7 +83,7 @@ class Calibrator {
   std::vector<float> sum_, lo_, hi_;
   int n_ = 0;
 };
-// WASD is the right stick, the mouse turns. The throttle channel is one key: held or not.
+// WASD is the right stick, the mouse turns, or keys do when dx stays 0. The throttle channel is one key: held or not.
 struct MouseFly {
   bool on = false;
   bool sink = false;      // let go: false cuts the throttle, true keeps a little less than hovering
@@ -94,6 +94,7 @@ struct MouseFly {
 };
 constexpr int kMouseKey = 1000;  // key codes from here on are mouse buttons
 Bindings mouseBindings();        // WASD, space for throttle
+Bindings spaceBindings();        // the same without a mouse: the left and right arrows turn
 class Pilot {
  public:
   RcInput read(const Bindings&, const PadState&, double dt, const MouseFly& = {});
@@ -134,5 +135,7 @@ class Pilot {
   bool pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false, pStatic_ = false, pClip_ = false;
   float key_[4] = {};
 };
+std::string keyName(int);      // short, as on the key
+std::string describeKey(int);  // in a sentence
 std::string describe(const Binding&, bool stick, bool pad, bool gamepad = false);  // gamepad: names as on an Xbox pad
 }  // namespace fpv

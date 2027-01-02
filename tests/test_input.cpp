@@ -493,6 +493,19 @@ int main() {
     CHECK(at(.86f, .9f).roll == 1 && at(.86f, .9f).throttle == 1);
     CHECK(at(-.84f, .05f).roll == -1 && std::fabs(at(0, .05f).throttle - .5f) < .01f);
   }
+  {  // --- WASD, space and arrows: as with the mouse, but two keys turn and nothing does two things
+    const Bindings b = spaceBindings(), m = mouseBindings();
+    CHECK(b.ch[kYaw].keyPos == KEY_RIGHT && b.ch[kYaw].keyNeg == KEY_LEFT && b.ch[kThrottle].keyPos == KEY_SPACE);
+    for (int c : {kRoll, kPitch}) CHECK(b.ch[c].keyPos == m.ch[c].keyPos && b.ch[c].keyNeg == m.ch[c].keyNeg);
+    std::vector<int> used;
+    for (auto& c : b.ch)
+      for (int k : {c.keyPos, c.keyNeg})
+        if (k) {
+          CHECK(std::find(used.begin(), used.end(), k) == used.end());
+          used.push_back(k);
+        }
+    CHECK(keyName(KEY_SPACE) == "SPACE" && describeKey(KEY_Q) == "Key Q" && keyName(KEY_KP_4) == "N4");
+  }
   {  // --- WASD and mouse: the turn follows the mouse, the throttle needs an armed quad
     for (Rates rt : {betaflightDefaultRates(), Rates{}}) {
       Pilot pl;
