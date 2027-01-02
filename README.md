@@ -5,7 +5,7 @@ An FPV quadcopter simulator for Linux and Windows, with a server for a small boa
 - Physics at 1 kHz: motor, propeller, battery, drag, prop wash, ground effect and damage are calculated from real component data.
 - On Linux the real **Betaflight 4.5.2** firmware flies the quad.
 - **Windows uses the built-in controller, not Betaflight SITL.** It follows Betaflight closely (less than 1°/s difference in rotation speed). Online everybody flies with it, on their own computer.
-- Five stock quads (GEPRC Vapor X5, DeepSpace Seeker3, BETAFPV Pavo20 Pro II, Air75 II and Meteor75 Pro), your own quads, five maps, laps, multiplayer.
+- Five stock quads (GEPRC Vapor X5, DeepSpace Seeker3, BETAFPV Pavo20 Pro II, Air75 II and Meteor75 Pro), your own quads, twelve maps, laps, multiplayer.
 
 Not yet tested: a real Windows PC (only Wine), a real radio, a real GPU, sound output, the Orange Pi, play over the internet. See [docs/decisions.md](docs/decisions.md) for sources and known gaps, [docs/perf.md](docs/perf.md) for measurements.
 
@@ -205,7 +205,7 @@ Settings > Graphics has seven levels and your own choice. A new choice loads onc
 | Extreme performance | Ultra, painted once while a photographed map loads, then much lighter to fly. On all other maps like High. |
 | Custom | Chosen automatically as soon as you change a single effect. |
 
-**Look** is a separate setting and works with every level: *realistic* shows photographs and natural light, *game* shows simple painted surfaces and clear colours. It is the same for physics and other pilots. The five original maps always have the game look; their realistic versions are the maps with a 2. `--look game` or `--look real` sets it at the start.
+**Look** is a separate setting and works with every level: *realistic* shows photographs and natural light, *game* shows simple painted surfaces and clear colours. It is the same for physics and other pilots. The five original maps always have the game look; their realistic versions are the maps with a 2. Neon District is always realistic. `--look game` or `--look real` sets it at the start.
 
 Every effect has its own switch, under Light and shadow, Surfaces and nature, or Picture:
 

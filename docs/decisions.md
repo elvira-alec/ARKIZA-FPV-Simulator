@@ -217,6 +217,8 @@ The specification arrived incomplete: sections 10 to 12 and milestones 1 to 7 we
 
 Photographs, sky and scanned objects of the Abandoned Factory: polyhaven.com, CC0. Letters of its graffiti: Sedgwick Ave Display, Bangers and Rubik Bubbles (OFL), Permanent Marker (Apache 2.0). Lists in `tools/looks/` and `tools/things.py`.
 
+Neon District: photographs and the rooms behind its windows from polyhaven.com, CC0. The letters of its signs are drawn with fonts from Google Fonts under the OFL, named in `tools/neon.py`. All shops and firms on them are invented.
+
 | Software | Licence | Use |
 |---|---|---|
 | Betaflight 4.5.2 | GPL-3.0 | Flight controller (separate program, with a small lockstep addition in `third_party/betaflight_sitl`) |

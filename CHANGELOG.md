@@ -8,6 +8,9 @@ The newest part is shown in the game when it offers the update. One short line f
 - Keyboard: a picture of the keyboard shows what every key does. Click a key to change it. Every layout keeps its own keys.
 - The ghost of your best lap is solid and has a bright edge, so it is easy to follow.
 - Online: every drone has an edge in the colour of its pilot and can be made out from far away. "Outlines around drones" switches it off.
+- New map: Neon District, a city at night with a big moon. Alleys full of signs, a covered arcade, food stalls, an elevated railway, a car park and a factory yard. Eight courses.
+- Its signs light the walls and the wet streets. From High on they shine in the puddles, from Extreme+ on the whole street does.
+- Update the server as well, it has to know the new map.
 
 ## 1.0.34
 

@@ -95,6 +95,16 @@ the place of the original only when measured frame time on Low is no worse in th
 - Repeats: photographs.py takes large spots out of every photograph, realMesh moves each plane to another part of it. Look at one large wall and at the ground from 15 m up.
 - Finish the shape and pass test_tracks before the long bake: every change of a wall makes the light useless.
 
+## A map at night with signs
+
+`neon` is the example: `src/core/neon.cpp` (shapes), `tools/neon.py` (sky, signs, windows), `data/maps/neon.json`.
+
+- `theme.night`, `sun_light` (colour of the moon) and a cloudy `sky.jpg`. Night must stay easy to see: blue floor of light, never black.
+- Everything that shines is a `NeonSign` in `World::glows` with a cell of one picture, `data/MAP/signs.jpg` (2048 x 1024, order of `enum Cell`). `power` above 0 makes it a lamp for the baker, so its light costs nothing while flying. Few flicker.
+- Shops and windows are views into CC0 interior panoramas behind a drawn frame. Painted ones looked like a toy. Look for names of real firms in them and take them out (`wipe`).
+- Wet streets: `kSigns` in `hd_real.h` mirrors the 16 most important signs in view, each pixel from High on; Extreme+ traces them.
+- A puddle between houses mirrors houses, not the sky (`above`), or it looks like snow.
+
 ## Why a map still looks like a game
 
 Clean straight edges and large flat areas give it away long before the resolution of the textures does. The Zone shows that plain buildings are enough when the light is hard and nothing is perfectly straight.
