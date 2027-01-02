@@ -2,6 +2,13 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.33
+
+- New drone: BETAFPV Pavo20 Pro II, the 4S version with the DJI O4 Pro. Weight, motors, propellers, battery and factory tune of the real one, its own 3D model and medal times on all courses.
+- Its parts can be changed: 7200KV motors for 3S, Gemfan 2218 propellers, LAVA II 680 battery.
+- The built-in flight controller flies the tune of a drone where its maker published one.
+- Update the server as well, it has to know the new drone.
+
 ## 1.0.32
 
 - Old Town: houses with thick roofs, window frames, corner stones and a stone foot. You can hit them, so the server needs this version too.

@@ -213,7 +213,7 @@ int main(int argc, char** argv) {
           char b[400];
           std::vector<std::pair<bool, std::string>> res;
           const std::string name = std::string(id) + "/" + t.id;
-          for (const char* quad : {"freestyle5", "air75", "meteor75"}) {
+          for (const char* quad : {"freestyle5", "air75", "meteor75", "pavo20"}) {
             const QuadParams p = buildQuad(db, db.quads.at(quad));
             const bool small = p.frame.ducted;
             const double want = small ? .6 : .9;

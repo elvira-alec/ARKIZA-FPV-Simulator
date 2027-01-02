@@ -13,6 +13,7 @@ int main(int argc, char** argv) {
     QuadParams p = buildQuad(db, cfg);
     SimOptions o;
     Rates rates;
+    if (id == "pavo20") rates = betaflightDefaultRates(), rates.thrMid = 0.34f, rates.thrExpo = 0.40f, rates.idle = 0.095f;  // as sold
     std::unique_ptr<SitlFc> fc;
     printf("\n== %s (%s)\n", cfg.name.c_str(), sitl.empty() ? "built-in controller" : "Betaflight SITL");
     auto fresh = [&](double z) {
@@ -38,7 +39,7 @@ int main(int argc, char** argv) {
     };
     printf("mass %.1f g, inertia xx/yy/zz %.3g %.3g %.3g kg m2, motor time constant %.1f ms\n", p.mass * 1e3, p.inertia.m[0][0],
            p.inertia.m[1][1], p.inertia.m[2][2], p.motorTimeConstant() * 1e3);
-    double V = openCircuitCell(1, p.vCellMax) * p.cells * 0.93;
+    double V = openCircuitCell(1, p) * p.cells * 0.93;
     auto b = thrustBench(p, 1, V);
     printf("full-throttle bench at %.1f V: %.0f g/motor, %.0f rpm, %.1f A, thrust/weight %.1f\n", V, b.thrustG, b.rpm, b.amps,
            4 * b.thrustG / (p.mass * 1e3));
@@ -55,7 +56,7 @@ int main(int argc, char** argv) {
         r.throttle = clampv(thr - 0.12 * c.s.vel.z, 0.0, 1.0);
         run(c, r, 1);
       }
-      printf("hover throttle %.1f %%, %.1f A, attitude tilt %.2f deg\n", thr * 100, c.s.amps,
+      printf("hover throttle %.1f %%, %.1f A (%.1f min), attitude tilt %.2f deg\n", thr * 100, c.s.amps, p.capacityAh / c.s.amps * 60,
              std::acos(clampv(c.s.q.rot({0, 0, 1}).z, -1.0, 1.0)) * 180 / kPi);
     }
     {

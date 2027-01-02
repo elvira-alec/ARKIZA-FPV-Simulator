@@ -359,7 +359,7 @@ int main(int argc, char** argv) {
           "exactly in the same place");
   }
   // Damage pulls to its own side: more of it pulls more, an arm or duct as well as a propeller.
-  for (const char* id : {"freestyle5", "light3", "air75", "meteor75"}) {
+  for (const char* id : {"freestyle5", "light3", "air75", "meteor75", "pavo20"}) {
     const QuadParams p = buildQuad(db, db.quads.at(id));
     World air;
     air.size = 1e9;

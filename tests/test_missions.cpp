@@ -394,7 +394,7 @@ int main(int argc, char** argv) {
     Courses real;
     real.load(json::parse(g));
     CHECK(real.all.size() > 50);
-    for (auto& [k, c] : real.all) CHECK(c.stars > 0 && c.times.size() == 4);
+    for (auto& [k, c] : real.all) CHECK(c.stars > 0 && c.times.size() == 5);
     Progress p;
     for (int i = 0; i < 300; i++) {
       p.board.clear(), p.fill(real, {}, "light3");

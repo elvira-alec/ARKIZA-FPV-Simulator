@@ -91,8 +91,8 @@ void trueTilt(Quat q, float ang[2]) {  // Betaflight convention: roll right and 
 FcOut BuiltinFc::step(const FcIn& in, double dtD) {
   const int N = 4;
   const float dt = float(dtD / N), rx = 250, R2D = 180 / (float)kPi;
-  static const float Kp[3] = {45, 47, 45}, Ki[3] = {80, 84, 200 /* 80, which pid_init.c multiplies by 2.5 */},
-                     Kd[3] = {40, 46, 0}, Kf[3] = {120, 125, 120}, Dmin[3] = {30, 34, 0};
+  const float *Kp = tune.kp, *Kd = tune.kd, *Kf = tune.kf, *Dmin = tune.dMin;
+  const float Ki[3] = {tune.ki[0], tune.ki[1], tune.ki[2] * 2.5f};  // as pid_init.c does with yaw
   FcOut o;
   bool wantArm = in.rc.arm && in.rc.throttle < 0.02f;
   if (!in.rc.arm) {
@@ -156,8 +156,8 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
       ff[a] = f;
     }
   }
-  const float kSm = gain(93 * 1.961459f, dt), kg2 = gain(500, dt), kd2 = gain(150, dt), kAg = gain(5 * 1.553774f, dt),
-              kDr = gain(85 * 1.553774f, dt), kDl = gain(35 * 1.553774f, dt), kRelax = gain(15, dt), kYaw = gain(100, dt),
+  const float kSm = gain(93 * 1.961459f, dt), kg2 = gain(tune.gyro2, dt), kd2 = gain(tune.dterm2, dt), kAg = gain(5 * 1.553774f, dt),
+              kDr = gain(85 * 1.553774f, dt), kDl = gain(35 * 1.553774f, dt), kBoost = gain(15, dt), kRelax = gain(tune.relax, dt), kYaw = gain(100, dt),
               kAngF = gain(50 * 1.961459f, dt), kAngFf = gain(1000 / (2 * (float)kPi * 80) * 1.961459f, dt), fs = 1 / dt;
   float ang[2] = {};
   if (in.rc.mode) trueTilt(in.att, ang);
@@ -175,12 +175,13 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
   for (int k = 0; k < N; k++) {
     float t = k * dt, throttle = pt3(thr, rcThr, kSm);
     float curve = throttle * (1 - throttle) * 0.5f + throttle;
-    float kg1 = gain(250 + 250 * curve, dt), kd1 = gain(75 + 75 * curve, dt);
+    float kg1 = tune.gyro1[0] > 0 ? gain(tune.gyro1[0] + (tune.gyro1[1] - tune.gyro1[0]) * curve, dt) : 1,
+          kd1 = gain(tune.dterm1[0] + (tune.dterm1[1] - tune.dterm1[0]) * curve, dt);
     float inv = 1 - throttle, td = std::fabs(throttle - agPrev) * fs * inv * inv;
     if (throttle > agPrev) td *= inv * 0.5f;
     agPrev = throttle;
     float agD = pt2(ag, td, kAg) * 80;
-    float tpa = 1 - 0.65f / 0.65f * std::max(throttle - 0.35f, 0.0f);
+    float tpa = 1 - tune.tpaSlope * std::max(throttle - tune.tpaFrom, 0.0f);
     float dynCi = cf((1 - mixRange) * (1 / 0.15f), 0, 1), sum[3];
     for (int a = 0; a < 3; a++) {
       float g = float(in.gyro[a] + in.gyroDot[a] * t) * R2D;
@@ -220,7 +221,7 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
       if (a < 2) P *= 1 + agD / std::max(std::fabs(sp) / 50, 1.0f) * 0.0034f;
       sum[a] = P + I[a] + D + 0.013754f * Kf[a] * 0.01f * f;
     }
-    float hp = throttle - pt1(boost, throttle, kRelax);
+    float hp = throttle - pt1(boost, throttle, kBoost);
     throttle = cf(throttle + 0.5f * hp, 0, 1);
     float r = cf(sum[0], -500, 500) / 1000, p = cf(sum[1], -500, 500) / 1000, y = yawDir * cf(sum[2], -400, 400) / 1000;
     float mix[4] = {-r + p + y, -r - p - y, r + p - y, r - p + y}, mn = 0, mx = 0;
@@ -247,6 +248,35 @@ FcOut BuiltinFc::step(const FcIn& in, double dtD) {
   o.armed = armed;
   for (int a = 0; a < 3; a++) o.iterm[a] = I[a];
   return o;
+}
+void Tune::read(const std::vector<std::string>& cli) {
+  float tpaRate = 65;
+  const char* axis[3] = {"roll", "pitch", "yaw"};
+  for (auto& l : cli) {
+    char k[64];
+    float v;
+    if (std::sscanf(l.c_str(), "set %63s = %f", k, &v) != 2) continue;
+    const std::string n = k;
+    for (int a = 0; a < 3; a++) {
+      const std::string x = std::string("_") + axis[a];
+      if (n == "p" + x) kp[a] = v;
+      if (n == "i" + x) ki[a] = v;
+      if (n == "d" + x) kd[a] = v;
+      if (n == "f" + x) kf[a] = v;
+      if (n == "d_min" + x) dMin[a] = v;
+    }
+    if (n == "gyro_lpf1_dyn_min_hz") gyro1[0] = v;
+    if (n == "gyro_lpf1_dyn_max_hz") gyro1[1] = v;
+    if (n == "gyro_lpf2_static_hz") gyro2 = v;
+    if (n == "dterm_lpf1_dyn_min_hz") dterm1[0] = v;
+    if (n == "dterm_lpf1_dyn_max_hz") dterm1[1] = v;
+    if (n == "dterm_lpf2_static_hz") dterm2 = v;
+    if (n == "iterm_relax_cutoff") relax = v;
+    if (n == "tpa_rate") tpaRate = v;
+    if (n == "tpa_breakpoint") tpaFrom = (v - 1000) / 1000;
+  }
+  tpaSlope = tpaRate / 100 / (1 - tpaFrom);
+  for (int a = 0; a < 3; a++) dMin[a] = dMin[a] > 0 ? std::min(dMin[a], kd[a]) : kd[a];
 }
 static int pc(float v) { return (int)std::lround(v * 100); }
 std::vector<std::string> ratesToCli(const Rates& r) {

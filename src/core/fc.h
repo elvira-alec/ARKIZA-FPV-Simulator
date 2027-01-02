@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include "math3.h"
+#include "tune.h"
 namespace fpv {
 // Stick positions after bindings: roll/pitch/yaw -1..1 (right, nose-down, right), throttle 0..1.
 struct RcInput {
@@ -60,6 +61,7 @@ struct FcOut {
 // Betaflight-compatible controller. Plain data so prediction can copy and rewind it.
 struct BuiltinFc {
   Rates rates;
+  Tune tune;
   float yawDir = 1;
   bool armed = false, sawDisarm = false, airmode = false, holdI = true;
   float pt[3][3] = {}, ffLp[3][3] = {}, thr[3] = {}, raw[3] = {}, prevRaw[3] = {}, ffSpeed[3] = {}, ffAcc[3] = {}, ff[3] = {},

@@ -35,7 +35,8 @@ void Database::load(const std::string& dir) {
                      e["cells"][0],
                      e["cells"][1],
                      e["shaft_mm"],
-                     e.value("rotor_inertia_gcm2", 0.0) * 1e-7};
+                     e.value("rotor_inertia_gcm2", 0.0) * 1e-7,
+                     e.value("ripple_a", 0.0)};
     }
     for (auto& e : j["props"]) {
       cur = e["id"];
@@ -89,6 +90,9 @@ void Database::load(const std::string& dir) {
                      e["cda_m2"][1],
                      e["cda_m2"][2],
                      e.value("inertia_factor", 1.0),
+                     e.value("pusher", false),
+                     e.value("duct_mass_g", 0.0) / 1000,
+                     e.contains("camera_mm") ? mm(e["camera_mm"]) : V3{},
                      e.value("max_esc_mm", 1000.0) / 1000};
     }
     j = readJson(dir + "/quads.json");
@@ -103,6 +107,7 @@ void Database::load(const std::string& dir) {
       q.esc = e["esc"];
       q.frame = e["frame"];
       q.cameraTilt = e["camera_tilt_deg"];
+      q.boardAmps = e.value("electronics_a", 0.4);
       for (auto& x : e["extras"])
         q.extras.push_back({x["name"], x["mass_g"].get<double>() / 1000, mm(x["pos_mm"]), mm(x["dims_mm"])});
       for (auto& x : e["cli"]) q.cli.push_back(x);
@@ -128,6 +133,7 @@ Motor rewound(Motor m, double kv) {
   m.rEff /= k * k;
   m.i0 *= k;
   m.iMax *= k;
+  m.ripple *= k;
   return m;
 }
 std::vector<std::string> validate(const Database& db, const QuadConfig& q) {
@@ -228,6 +234,7 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   }
   QuadParams o;
   o.config = q;
+  if (!q.cli.empty()) o.tune.read(q.cli);
   o.motor = rewound(db.motors.at(q.motor), q.kv);
   o.prop = db.props.at(q.prop);
   o.battery = db.batteries.at(q.battery);
@@ -238,17 +245,19 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   auto& f = o.frame;
   auto& esc = db.escs.at(q.esc);
   double L = f.wheelbase / 2, ax = L * std::cos(f.armAngle), ay = L * std::sin(f.armAngle);
-  double mz = f.armThick / 2 + m.statorH / 1000;  // motor centre above the arm plane
+  const double hang = f.pusher ? -1 : 1;  // upside down the motor is taller than its stator by the base and the cables
+  const double mz = f.pusher ? -f.armThick / 2 - 1.4 * m.statorH / 1000 : f.armThick / 2 + m.statorH / 1000,  // motor centre
+               propZ = mz + hang * m.statorH / 1000 * (f.pusher ? 2 : 1.5);
   V3 mp[4] = {{-ax, -ay, mz}, {ax, -ay, mz}, {-ax, ay, mz}, {ax, ay, mz}};
   std::vector<Mass> parts;
   // Frame: arm mass follows carbon volume, capped at 60%; the rest is the centre body.
   double armLen = L, armVol = 4 * armLen * f.armWidth * f.armThick, armMass = std::min(0.6 * f.mass, armVol * 1600.0);
-  if (f.ducted) armMass = 0.7 * f.mass;  // whoop frames carry their mass in the duct rings
-  parts.push_back(box(f.mass - armMass, {0, 0, f.body.z / 2}, f.body));
+  if (f.ducted) armMass = f.ductMass > 0 ? f.ductMass : 0.7 * f.mass;  // whoop frames carry their mass in the duct rings
+  parts.push_back(box(f.mass - armMass, {0, 0, f.pusher ? f.body.z * 0.2 : f.body.z / 2}, f.body));
   for (auto& c : mp) {
     if (f.ducted) {
       double r = p.diameter / 2 + 0.002, mr = armMass / 4;
-      parts.push_back({mr, {c.x, c.y, 0.004}, mr * r * r / 2, mr * r * r / 2, mr * r * r});
+      parts.push_back({mr, {c.x, c.y, f.pusher ? propZ : 0.004}, mr * r * r / 2, mr * r * r / 2, mr * r * r});
     } else {
       V3 d = norm({c.x, c.y, 0});
       double i = armMass / 4 * armLen * armLen / 12;
@@ -257,9 +266,9 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
     parts.push_back(cyl(m.mass, c, m.statorD / 2000 * 1.2, m.statorH / 1000 * 2.5));
     double r = p.diameter / 2;
     parts.push_back(
-        {p.mass, {c.x, c.y, c.z + m.statorH / 1000 * 1.5}, p.mass * r * r / 8, p.mass * r * r / 8, p.mass * r * r / 4});
+        {p.mass, {c.x, c.y, propZ}, p.mass * r * r / 8, p.mass * r * r / 8, p.mass * r * r / 4});
   }
-  parts.push_back(box(esc.mass, {0, 0, f.body.z * 0.3}, esc.dims));
+  parts.push_back(box(esc.mass, {0, 0, f.pusher ? -0.008 : f.body.z * 0.3}, esc.dims));
   parts.push_back(box(b.mass, f.batteryPos, b.dims));
   if (q.payload > 0) {
     double d = std::cbrt(q.payload / 1100);  // about as dense as an action camera
@@ -284,7 +293,6 @@ QuadParams buildQuad(const Database& db, const QuadConfig& q) {
   // Betaflight "props in": RR and FL clockwise, FR and RL counter-clockwise.
   double s = f.propsOut ? -1 : 1;
   o.spin = {-s, s, s, -s};
-  double propZ = mz + m.statorH / 1000 * 1.5;
   for (int i = 0; i < 4; i++) o.motorPos[i] = V3{mp[i].x, mp[i].y, propZ} - o.com;
   o.ke = 60 / (2 * kPi * m.kv);
   // Benches run the motor until it is hot. In flight it keeps more speed: 0.7 fits the logs of two 6S quads best. No log of

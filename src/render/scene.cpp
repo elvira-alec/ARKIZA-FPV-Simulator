@@ -115,6 +115,7 @@ const RenderOptions& renderOptions() { return gOpt; }
 Camera fpvCamera(const V3& pos, Quat q, const QuadParams& p, double tilt, double fov) {
   double t = (tilt < 0 ? p.config.cameraTilt : tilt) * kPi / 180;
   V3 off{p.frame.body.x * 0.42, 0, p.frame.body.z * 0.7};
+  if (p.frame.camera.x != 0) off = p.frame.camera;
   off = off - p.com;
   return {pos + q.rot(off), q * Quat::axis({0, 1, 0}, -t), fov};
 }

@@ -1,7 +1,7 @@
 # Courses from easy to hard
 
 Written by `tools/rank_tracks.cpp`; do not edit by hand. Times are flying laps in seconds with the 5-inch.
-`data/medals.json` also has those for the other three drones.
+`data/medals.json` also has those for the other four drones.
 
 | Rank | Map | Course | Stars | Length | Bronze | Silver | Gold | Ace | What makes it hard |
 |---:|---|---|---|---:|---:|---:|---:|---:|---|

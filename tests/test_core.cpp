@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
     };
     all(db.motors, Part::Motor, fits[0]), all(db.props, Part::Prop, fits[1]), all(db.batteries, Part::Battery, fits[2]);
     printf("%s: %d motors, %d propellers, %d batteries fit\n", id.c_str(), fits[0], fits[1], fits[2]);
-    for (int n : fits) CHECK(n >= 3, "%s: %d", id.c_str(), n);
+    for (int n : fits) CHECK(n >= (q.frame == "pavo20pro2" ? 2 : 3), "%s: %d", id.c_str(), n);  // small choice in shops too
   }
   {
     QuadConfig t = db.quads.at("air75");
@@ -238,7 +238,7 @@ int main(int argc, char** argv) {
     CHECK(missed == 0, "%d of 100 flew through a pole at 45 m/s", missed);
   }
   // --- air left behind: felt when flown back into, gone after a while, the same when a stretch is flown again
-  for (const char* id : {"freestyle5", "light3", "air75", "meteor75"}) {
+  for (const char* id : {"freestyle5", "light3", "air75", "meteor75", "pavo20"}) {
     const QuadParams p = buildQuad(db, db.quads.at(id));
     World w;
     w.size = 1e9;
@@ -341,7 +341,7 @@ int main(int argc, char** argv) {
         }
   }
   // --- no floating: throttle cuts as in the logs of a 3.5-inch 4S quad with RPM, see docs/blackbox.md
-  for (const char* id : {"freestyle5", "light3", "air75", "meteor75"}) {
+  for (const char* id : {"freestyle5", "light3", "air75", "meteor75", "pavo20"}) {
     const QuadParams q = buildQuad(db, db.quads.at(id));
     const bool small = q.cells == 1;                        // no log of a 1S whoop was found: wider limits, from the model
     auto held = [&](QuadState& s, float u, V3 v, int ms) {  // props at this throttle in this air
@@ -391,7 +391,7 @@ int main(int argc, char** argv) {
         "%s: hover at %.0f %%, motors keep %.2f / %.2f after 50 / 100 ms, falls with %.2f g, idle %.2f g, sinking 4 m/s %.2f g\n",
         id, hover * 100, w50, w100, g, idle, sink);
     CHECK(g > (small ? .78 : .85), "%s: falls with %.2f g after a throttle cut", id, g);
-    CHECK(hover > .13 && hover < .33, "%s: hovers at %.0f %%", id, hover * 100);
+    CHECK(hover > .13 && hover < (q.frame.pusher ? .36 : .33), "%s: hovers at %.0f %%", id, hover * 100);
   }
   // --- battery sags under load and recovers
   {

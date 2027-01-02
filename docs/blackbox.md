@@ -75,7 +75,7 @@ Fly, without wind, two or three packs:
 | Motor speed left, log | 0.63 | 0.44 | 0.30 | 0.27 |
 | Motor speed left, engine | 0.69 | 0.48 | 0.31 | 0.26 |
 
-In the logs the accelerometer shows no upward force 50 to 100 ms after a cut from a climb. Idling propellers carry 0.11 g in still air and 0.27 to 0.30 g while sinking at 4 to 6 m/s. A real quad therefore does not fall like a stone either. The engine gives 0.11 g and 0.21 to 0.25 g, so it falls slightly faster than the log. `tests/test_core.cpp` guards these numbers for all three drones.
+In the logs the accelerometer shows no upward force 50 to 100 ms after a cut from a climb. Idling propellers carry 0.11 g in still air and 0.27 to 0.30 g while sinking at 4 to 6 m/s. A real quad therefore does not fall like a stone either. The engine gives 0.11 g and 0.21 to 0.25 g, so it falls slightly faster than the log. `tests/test_core.cpp` guards these numbers for all drones.
 
 ### Prop wash and rough air
 
@@ -97,6 +97,22 @@ at least 0.3 s below 12 %. The engine flew cuts of 0.35 to 0.85 s from hover and
 | First Air75, 450 and 550 mAh: throttle stick in a hover | 31 and 33 % | 36 and 37 % | 32 and 33 % |
 
 The Meteor75 values were read from public Betaflight logs by the authors of Propwash FPV and are quoted from their documentation (docs/tools/blackbox-calibration.md, Copyright (c) 2026 lardtom, MIT License). The logs themselves could not be downloaded here. The Air75 values are from [a review](https://oscarliang.com/betafpv-air75/). Only the thrust coefficient was changed, for the motor speed. The weight of the Meteor75 is an ESTIMATE.
+
+### Pavo20 Pro II, 4S with the DJI O4 Pro
+
+No public Betaflight log of this drone was found, so it was set against the load curve of its maker, measured battery discharges and the figures of [a review](https://oscarliang.com/betafpv-pavo20-pro-ii-4s/). `fpv_flighttest` prints the flight figures again.
+
+| | Real | Here |
+|---|---|---|
+| Weight without and with the 580 mAh pack | 113.3 and 168.3 g | the same |
+| Motor on the stand at 16 V, full throttle | 228 g, 7.72 A | 233 g, 7.8 A |
+| The same at 50 % | 81 g, 2.00 A | 73 g, 1.6 A |
+| LAVA II 580 at 10 A after 100, 300 and 500 mAh | 15.88, 14.88, 14.40 V | 15.80, 14.87, 14.27 V |
+| Throttle stick in a hover, factory throttle curve | about 28 % | 30.6 % |
+| Top speed | about 100 km/h (the estimate of the review) | 105 km/h |
+| Time in the air, hovering | 8.5 min (maker) | 8.1 min |
+
+The drag was chosen for the top speed and the losses at part throttle (`ripple_a`) between the load curve and the flight time, the rest follows from the parts. PIDs, filters and throttle curve are those of the maker's file, in the built-in controller too. **Not checked with a log:** how fast the motors spool up, prop wash and drag when falling. A log of a real one settles these: `fpv_logfit`.
 
 ### Air left behind
 
@@ -122,6 +138,8 @@ Nine TII flights with motion capture, the engine at the recorded places: the dro
 90 degree turn at 60 degrees of bank, coming in at 50 km/h, room needed: Vapor X5 21.8 m before and now, Seeker3 26.1 before and 17.5 now, Air75 II 13.7 before and 7.0 now.
 
 **Damage** pulls because a shaking gyro reads a little wrong. All sizes of it are ESTIMATES: a hovering quad tips by 1 to 2 degrees per second with a chipped blade, 9 to 15 with a whole one gone, 1 to 2 with a cracked arm.
+
+- **High-voltage packs with several cells** lose the extra voltage within the first few percent, as in two measured discharges. Only the two LAVA II packs of the Pavo20 use it.
 
 ## What is still open
 

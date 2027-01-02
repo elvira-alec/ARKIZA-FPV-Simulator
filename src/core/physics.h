@@ -59,6 +59,7 @@ double propImbalance(double prop, int blades);  // unbalanced blade weights, 0 =
 bool canFly(const QuadState&, const QuadParams&);
 double escDuty(const QuadParams& p, double throttle);  // duty of a motor output of 0 to 1
 double openCircuitCell(double soc, double vMax);
+double openCircuitCell(double soc, const QuadParams& p);
 // Static bench test: hold a throttle at fixed supply voltage. Used by tests and docs.
 struct BenchPoint {
   double rpm, thrustG, amps;

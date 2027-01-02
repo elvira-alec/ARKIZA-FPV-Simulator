@@ -19,6 +19,12 @@ double openCircuitCell(double soc, double vMax) {
                                 {.85, 4.08}, {.9, 4.11},  {.95, 4.15}, {1, 4.20}};
   return table(t, 16, soc) + (vMax - 4.2) * clampv(soc, 0.0, 1.0);
 }
+// The extra of a high-voltage pack is gone after the first few percent: two measured 4S packs, docs/blackbox.md. No such
+// measurement was found for 1S.
+double openCircuitCell(double soc, const QuadParams& p) {
+  if (p.cells == 1 || p.vCellMax <= 4.2) return openCircuitCell(soc, p.vCellMax);
+  return openCircuitCell(soc, 4.2) + (p.vCellMax - 4.2) * std::exp(-(1 - std::min(soc, 1.0)) / 0.04);
+}
 // Propeller in moving air: blade element and momentum theory with uniform inflow. lz and mu are the axial and the sideways
 // air speed over the tip speed, t and q thrust and torque against standing in still air. Hover inflow and the measured
 // zero-thrust advance ratio fix all but one number. Motion capture of a 5-inch quad confirms it, see docs/blackbox.md.
@@ -74,9 +80,10 @@ void resetQuad(QuadState& s, const QuadParams& p, const World& w, int slot, int 
   const double* at = kAt[slot % 10];
   s.pos = (own ? w.tracks[track].start : w.spawn) + V3{std::cos(a), std::sin(a), 0} * at[0] +
           V3{-std::sin(a), std::cos(a), 0} * at[1];
-  s.pos.z = (own || !w.solids.empty() ? s.pos.z : w.ground(s.pos.x, s.pos.y)) + 0.03 + p.com.z;
+  s.pos.z = (own || !w.solids.empty() ? s.pos.z : w.ground(s.pos.x, s.pos.y)) +
+            std::max(0.03 + p.com.z, p.frame.pusher ? p.propD * 0.375 - p.motorPos[0].z + 0.002 : 0.0);
   s.q = Quat::axis({0, 0, 1}, a);
-  s.vbat = openCircuitCell(1, p.vCellMax) * p.cells;
+  s.vbat = openCircuitCell(1, p) * p.cells;
 }
 FcIn sensorRead(QuadState& s, const V3& prevW, const SimOptions& o, uint32_t seed, uint64_t tick, double dt) {
   FcIn in;
@@ -190,7 +197,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
   const Rules& ru = o.rules;
   double cap = p.capacityAh * (1 - 0.25 * ru.wear), soc = 1 - s.usedAh / cap, dod = 1 - soc,
          r = p.rBatt * (1 + 0.8 * dod * dod * dod) * (1 + 1.5 * ru.wear) * (ru.cold ? 1.7 : 1) * (ru.sag ? 1 : 0.1), r0 = 0.7 * r;
-  double voc = openCircuitCell(soc, p.vCellMax) * p.cells - s.vPol, num = voc, den = 1, duty[4];
+  double voc = openCircuitCell(soc, p) * p.cells - s.vPol, num = voc, den = 1, duty[4];
   for (int i = 0; i < 4; i++) {
     duty[i] = s.crashed || s.arm[i] <= 0 ? 0 : escDuty(p, motor[i]);
     if (duty[i] > 0) {
@@ -265,7 +272,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
         I = clampv(I, -lim, lim);
         dnew = w + dt / p.jRotor * (p.ke * (I - i0) - tauAero);
       }
-      s.amps += (I + iron - i0) * duty[i];
+      s.amps += (I + iron - i0 + p.motor.ripple * (1 - duty[i])) * duty[i];
     } else
       dnew = w - dt / p.jRotor * (tauAero + p.ke * i0);
     dnew = std::max(dnew, 0.0);
@@ -306,7 +313,7 @@ void physicsStep(QuadState& s, const QuadParams& p, const World& world, const fl
   if (wake && tick % Wake::kGap == 0) wake->leave(s, p, wind, F.z, (uint32_t)tick);
   vRel = vRel - (stir[0] + stir[1] + stir[2] + stir[3]) * 0.25;
   if (mass < p.mass) M += cross(F, shift * (1 / mass));
-  s.amps += 0.4;
+  s.amps += p.config.boardAmps;
   s.usedAh = ru.god ? 0 : clampv(s.usedAh + ru.drain * s.amps * dt / 3600, 0.0, cap * 1.05);
   s.vPol += (s.amps * 0.3 * r - s.vPol) * dt / 1.5;
   s.vbat = v;
@@ -590,6 +597,7 @@ FcIn Craft::sense(const QuadParams& p, const RcInput& rc, uint32_t seq, const Si
   prevW = s.w;
   if (s.crashed) in.rc.arm = 0;
   fc.yawDir = p.frame.propsOut ? -1.f : 1.f;
+  fc.tune = p.tune;
   return in;
 }
 void Craft::apply(const QuadParams& p, const World& w, const FcOut& f, const SimOptions& o, uint64_t tick) {

@@ -112,11 +112,14 @@ struct Settings : fpv::Look {
     fpv::Rates l;  // Betaflight 1.20 / 0.72 / 0.30, 857 deg/s, idle 4 %
     for (int i = 0; i < 3; i++) l.rcRate[i] = 1.2f, l.super[i] = 0.72f, l.expo[i] = 0.30f;
     l.idle = 0.04f;
-    return {{"betaflight default", fpv::betaflightDefaultRates()}, {"air75 ii stock", w}, {"freestyle 857", l}};
+    fpv::Rates o = fpv::betaflightDefaultRates();  // the files of the maker: a throttle curve that is flat around hover
+    o.thrMid = 0.34f, o.thrExpo = 0.40f, o.idle = 0.095f;
+    return {{"betaflight default", fpv::betaflightDefaultRates()}, {"air75 ii stock", w}, {"freestyle 857", l}, {"pavo20 pro ii stock", o}};
   }
   std::string& prof() {  // the profile of the chosen quad
     if (profiles.empty()) profiles = stockProfiles();
     std::string& p = rateFor[quad];
+    if (p.empty() && quad == "pavo20") p = "pavo20 pro ii stock", profiles.insert({p, stockProfiles()[p]});
     if (!profiles.count(p))
       p = quad == "air75" && profiles.count("air75 ii stock") ? "air75 ii stock"
           : profiles.count("betaflight default")              ? "betaflight default"
@@ -2374,7 +2377,7 @@ struct App {
       if (k != key) {
         key = k;
         p = fpv::buildQuad(db, q);
-        b = fpv::thrustBench(p, 1, fpv::openCircuitCell(1, p.vCellMax) * p.cells * 0.93);
+        b = fpv::thrustBench(p, 1, fpv::openCircuitCell(1, p) * p.cells * 0.93);
       }
       fpv::drawText(s * 4, y, s,
                     TextFormat("Weight %.0f g   Thrust to weight %.1f   %.0f A per motor at %.0f rpm", p.mass * 1000,
@@ -4135,7 +4138,7 @@ struct App {
       const auto& c = net ? net->own().s : craft.s;
       const auto& pp = net ? net->params() : prm;
       if (demoT > 1.3) {
-        double hov = pp.frame.ducted ? 0.22 : 0.135;
+        double hov = pp.frame.pusher ? 0.28 : pp.frame.ducted ? 0.22 : 0.135;
         rc.throttle = (float)fpv::clampv(hov + 0.05 * (4 + (net ? net->world.spawn.z : world.spawn.z) - c.pos.z) - 0.06 * c.vel.z,
                                          0.0, 0.6);
         rc.pitch = demoT > 3 ? 0.18f : 0;

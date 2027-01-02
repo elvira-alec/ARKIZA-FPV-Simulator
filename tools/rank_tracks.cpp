@@ -19,8 +19,8 @@ struct Drone {
   double room;   // kept from walls by the planned line
   double speed;  // share of the speed of a pilot with the 5-inch: people fly small quads slower
 };
-static const Drone kDrones[] = {{"air75", .6, .62}, {"meteor75", .6, .66}, {"light3", .75, .85}, {"freestyle5", .9, 1}};
-constexpr int kD = 4;
+static const Drone kDrones[] = {{"air75", .6, .62}, {"meteor75", .6, .66}, {"light3", .75, .85}, {"freestyle5", .9, 1}, {"pavo20", .62, .74}};
+constexpr int kD = 5, kRated = 4;  // only the first four decide how hard a course is, so that a new drone moves no stars
 struct Skill {
   double top, g;       // m/s, and thrust used in multiples of the weight
   double turn, gain;   // degrees per second the pilot asks for at most, and how briskly he corrects the attitude
@@ -466,7 +466,7 @@ static const double kWeight[6] = {.34, .14, .18, .16, .12, .06};
 static void judge(std::vector<Result>& all) {
   for (auto& r : all) {
     double e = 0;
-    for (int d = 0; d < kD; d++) e += (.6 * r.guest[d] + .4 * (r.errors[d][1] + r.errors[d][2])) / kD;
+    for (int d = 0; d < kRated; d++) e += (.6 * r.guest[d] + .4 * (r.errors[d][1] + r.errors[d][2])) / kRated;
     r.part[0] = 1 - std::exp(-e / 1.5);                              // mistakes per lap
     r.part[1] = clampv(.5 * r.tight / .6 + .5 * (2.6 - r.gap) / 1.4, 0.0, 1.0);        // room next to the quad
     r.part[2] = clampv(r.turning / r.length / .25, 0.0, 1.0);                          // radians per metre of course
@@ -531,7 +531,7 @@ static bool write(const std::vector<Result>& all, const std::string& data, const
   std::ofstream m(doc, std::ios::binary);
   m << "# Courses from easy to hard\n\n"
        "Written by `tools/rank_tracks.cpp`; do not edit by hand. Times are flying laps in seconds with the 5-inch.\n"
-       "`data/medals.json` also has those for the other three drones.\n\n"
+       "`data/medals.json` also has those for the other four drones.\n\n"
        "| Rank | Map | Course | Stars | Length | Bronze | Silver | Gold | Ace | What makes it hard |\n"
        "|---:|---|---|---|---:|---:|---:|---:|---:|---|\n";
   for (auto& r : all) {

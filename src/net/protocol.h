@@ -184,7 +184,7 @@ inline FlightSample sampleOf(const Craft& c, const QuadParams& p, uint32_t tick)
 inline QuadState stateOf(const FlightSample& f, const QuadParams& p) {
   QuadState s;
   s.pos = f.pos, s.vel = f.vel, s.q = f.q, s.w = f.w;
-  s.vbat = openCircuitCell(0.7, p.vCellMax) * p.cells;
+  s.vbat = openCircuitCell(0.7, p) * p.cells;
   s.crashed = f.flags & 1;
   s.fate = f.flags & 4 ? kExploded : f.flags & 8 ? kInWater : f.flags & 1 ? kOutOfRange : kFine;
   for (int i = 0; i < 4; i++) {

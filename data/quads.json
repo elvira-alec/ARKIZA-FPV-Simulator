@@ -128,6 +128,97 @@
    ]
   },
   {
+   "id": "pavo20",
+   "name": "BETAFPV Pavo20 Pro II",
+   "frame": "pavo20pro2",
+   "motor": "lava1104_5500",
+   "prop": "gfd22x3",
+   "battery": "lava2_580_4s",
+   "esc": "cube_g4_30a",
+   "camera_tilt_deg": 20,
+   "electronics_a": 0.65,
+   "extras": [
+    {
+     "name": "o4_pro_camera",
+     "mass_g": 13,
+     "pos_mm": [
+      45,
+      0,
+      11
+     ],
+     "dims_mm": [
+      24,
+      26,
+      26
+     ]
+    },
+    {
+     "name": "o4_pro_unit",
+     "mass_g": 19,
+     "pos_mm": [
+      2,
+      0,
+      14
+     ],
+     "dims_mm": [
+      38,
+      34,
+      13
+     ]
+    },
+    {
+     "name": "wires_plug_screws_strap",
+     "mass_g": 12.6,
+     "pos_mm": [
+      -16,
+      0,
+      -5
+     ],
+     "dims_mm": [
+      60,
+      40,
+      14
+     ]
+    }
+   ],
+   "cli": [
+    "set yaw_motors_reversed = OFF",
+    "set gyro_lpf1_static_hz = 0",
+    "set gyro_lpf1_dyn_min_hz = 0",
+    "set gyro_lpf2_static_hz = 600",
+    "set dyn_notch_count = 1",
+    "set dyn_notch_q = 500",
+    "set dyn_notch_min_hz = 150",
+    "set dterm_lpf1_dyn_min_hz = 86",
+    "set dterm_lpf1_dyn_max_hz = 172",
+    "set dterm_lpf1_static_hz = 86",
+    "set dterm_lpf2_static_hz = 172",
+    "set iterm_relax_cutoff = 5",
+    "set p_pitch = 54",
+    "set i_pitch = 97",
+    "set d_pitch = 45",
+    "set f_pitch = 86",
+    "set p_roll = 47",
+    "set i_roll = 84",
+    "set d_roll = 36",
+    "set f_roll = 75",
+    "set p_yaw = 47",
+    "set i_yaw = 84",
+    "set f_yaw = 75",
+    "set d_min_roll = 36",
+    "set d_min_pitch = 45",
+    "set tpa_rate = 70",
+    "set tpa_breakpoint = 1340"
+   ],
+   "source": "113.3 g with the O4 Pro, 168.3 g with the 580 mAh pack, hover at about 28 %, about 100 km/h: https://oscarliang.com/betafpv-pavo20-pro-ii-4s/ ; tune: https://support.betafpv.com/hc/en-us/articles/59491910094361 ; parts: https://betafpv.com/products/pavo20-pro-ii-brushless-whoop-quadcopter",
+   "estimate": [
+    "electronics_a",
+    "camera_tilt_deg (the bracket allows 0 to 40)",
+    "how the 32 g of the O4 Pro split",
+    "wires_plug_screws_strap mass is the remainder that brings the dry weight to the measured 113.3 g"
+   ]
+  },
+  {
    "id": "light3",
    "name": "DeepSpace Seeker3",
    "frame": "seeker3",

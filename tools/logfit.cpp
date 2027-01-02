@@ -101,7 +101,7 @@ static Ran replay(const Log& l, QuadParams p) {
   p.rBatt = 1e-6;
   SimOptions o;
   o.sensors = false, o.washStrength = 0, o.rules.god = true;
-  const double full = openCircuitCell(1, p.vCellMax) * p.cells;
+  const double full = openCircuitCell(1, p) * p.cells;
   for (size_t i = 0; i < l.n(); i++) {
     std::array<float, 4> w;
     for (int k = 0; k < 4; k++) w[k] = (float)s.motorW[k];
