@@ -470,7 +470,9 @@ RcInput Pilot::read(const Bindings& b, const PadState& p, double dt, const Mouse
   if (wait) r.throttle = 0;
   // A switch on an axis sets the mode by its position. A channel without a switch in the mixer of the radio stays in the
   // middle for ever and is left alone. Buttons and keys go through the modes.
-  if (value(b.ch[kMode], v) && (live_ = live_ || std::fabs(v) > 0.5f)) mode_ = v < -0.33f ? 0 : v > 0.33f ? 1 : 2;
+  // What was touched last counts: a switch that stays where it is does not take back what a key has chosen.
+  if (value(b.ch[kMode], v) && (live_ = live_ || std::fabs(v) > 0.5f))
+    if (const int at = v < -0.33f ? 0 : v > 0.33f ? 1 : 2; at != switch_) mode_ = switch_ = at;
   bool m = down(kMode);
   if (m && !pMode_ && !settle_) mode_ = (mode_ + 1) % 3;
   pMode_ = m;

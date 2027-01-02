@@ -2,6 +2,10 @@
 
 The newest part is shown in the game when it offers the update. One short line for each change.
 
+## 1.0.35
+
+- The key for the flight mode (G) works with a radio plugged in too. Its mode switch took every change back at once.
+
 ## 1.0.34
 
 - Pavo20 Pro II: a second PID tune to choose under "Quad and parts", from a video review. It holds the drone much calmer when the throttle is cut, and overshoots a little after hard flicks.

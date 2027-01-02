@@ -314,6 +314,23 @@ int main() {
       usb.axes[5] = v;
       CHECK(pl.read(b, usb, .004).mode == want[i++]);
     }
+    // A button or key changes the mode although the switch stays where it is, and the switch counts again once moved.
+    const PadState before = usb;
+    Binding extra;
+    extra.button = 9;
+    b.ch[kMode].also.push_back(extra);
+    usb.axes[5] = -1;
+    usb.buttons.assign(12, 0);
+    CHECK(pl.read(b, usb, .004).mode == 0);
+    usb.buttons[9] = 1;
+    CHECK(pl.read(b, usb, .004).mode == 1);
+    usb.buttons[9] = 0;
+    for (int k = 0; k < 5; k++) CHECK(pl.read(b, usb, .004).mode == 1);
+    usb.axes[5] = 1;
+    CHECK(pl.read(b, usb, .004).mode == 1);
+    usb.axes[5] = -1;
+    CHECK(pl.read(b, usb, .004).mode == 0);
+    usb = before;
     usb.axes[2] = -1;
     CHECK(pl.read(b, usb, .004).throttle == 0);
   }

@@ -101,7 +101,7 @@ class Pilot {
        trackPressed = false;          // true for one read per press
   bool camKeys = false;               // up and down arrows tilt the camera, so they do not fly
   void settle() { settle_ = true; }   // what is held at the next read was pressed for the menu, not for the quad
-  void setMode(int m) { mode_ = m; }  // 0 acro, 1 angle, 2 horizon
+  void setMode(int m) { mode_ = m, switch_ = -1; }  // 0 acro, 1 angle, 2 horizon
   // Pulling the throttle all the way down once starts a short countdown, then the quad is armed
   // until it lands, breaks or is reset. The caller tells every frame how the flight controller sees it.
   bool fcArmed = false, broken = false;
@@ -129,7 +129,7 @@ class Pilot {
   bool pArm_ = false, pSwitch_ = false, seen_ = false;
   float rest_[4] = {}, lo_[4] = {}, hi_[4] = {}, sum_[4] = {};  // where the sticks are when nobody touches them
   int n_ = 0;
-  int mode_ = 0;
+  int mode_ = 0, switch_ = -1;  // switch_: where the mode switch stood last
   float thr_ = 0, mouseThr_ = 0, turn_ = 0;
   bool pMode_ = false, pView_ = false, pReset_ = false, pMark_ = false, pMenu_ = false, pTrack_ = false, pStatic_ = false, pClip_ = false;
   float key_[4] = {};
